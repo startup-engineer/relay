@@ -209,6 +209,59 @@ static NSDictionary *initialPages(RelayProject *next,const SampleBatch &batch,do
 }
 @end
 
+// Built once per track-list change. Keep references to the views that
+// change during playback instead of rediscovering them by class or tag.
+@interface TrackStrip:Canvas {
+ RelayButton *_selectKey;
+}
+@property(nonatomic,readonly) Monitor *meter;
+@property(nonatomic,strong) ClipLane *wave;
+-(instancetype)initWithIndex:(unsigned)i;
+-(void)showSelection:(BOOL)selected;
+@end
+@implementation TrackStrip
+-(instancetype)initWithIndex:(unsigned)i{
+ using namespace Layout;
+ if(!(self=[super initWithFrame:NSMakeRect(0,i*row,width,row)]))return nil;
+ self.wantsLayer=YES;
+ auto t=engine.project.tracks[i];
+ auto &v=*engine.voices[i];
+ _selectKey=keyFace(self,RelayKey::Track,t[@"name"],NSMakeRect(12,4,124,27),@selector(selectRow:),i);
+ _selectKey.trackNumber=[NSString stringWithFormat:@"%02u",i+1];
+ _selectKey.toolTip=t[@"name"];
+ _selectKey.accessibilityLabel=[@"Select " stringByAppendingString:t[@"name"]];
+ auto source=cap(self,v.instrument.unit?@"Editor":v.playing?@"Loop on":@"Loop off",NSMakeRect(10,30,75,26),@selector(play:),i);
+ source.toolTip=v.instrument.unit?@"Open instrument":@"Toggle full sample playback independently of the sequencer";
+ label(self,v.instrument.unit?@"AU":@"SAMPLER",NSMakeRect(89,36,95,16),10,muted);
+ _meter=[[Monitor alloc]initWithFrame:NSMakeRect(13,55,187,18)];
+ _meter.wantsLayer=YES;_meter.index=i;_meter.toolTip=@"Stereo peak after level and pan, dBFS";[self addSubview:_meter];
+ _wave=[[ClipLane alloc]initWithFrame:NSMakeRect(sidebar,0,lane,row)];
+ _wave.index=i;
+ _wave.wantsLayer=YES;_wave.toolTip=@"Select track · Double-click to edit notes";[self addSubview:_wave];
+ for(int j=0;j<2;j++){
+  NSString *key=j?@"pan":@"gain";
+  auto value=[t[key] doubleValue];
+  auto slider=[[RelayFader alloc]initWithFrame:NSMakeRect(sidebar+lane+11,16+j*25,99,19) pan:j];
+  slider.doubleValue=faderPosition(j,value);slider.tag=2*i+j;
+  slider.target=NSApp.delegate;slider.action=@selector(slide:);
+  slider.continuous=YES;slider.toolTip=j?@"Pan":@"Level (dB)";
+  slider.accessibilityLabel=slider.toolTip;[self addSubview:slider];
+  auto readout=label(self,mixReadout(j,value),NSMakeRect(sidebar+lane+112,19+j*25,46,18),11,graphite);
+  readout.font=[NSFont monospacedSystemFontOfSize:11 weight:NSFontWeightRegular];
+  readout.alignment=NSTextAlignmentRight;readout.tag=1000+j;
+  NSString *flag=j?@"solo":@"mute";
+  auto b=keyFace(self,j?RelayKey::Solo:RelayKey::Mute,j?@"S":@"M",NSMakeRect(139+j*31,5,26,25),@selector(toggle:),2*i+j);
+  b.toolTip=j?@"Solo":@"Mute";b.accessibilityLabel=b.toolTip;
+  b.state=[t[flag] boolValue];
+ }
+ return self;
+}
+-(void)showSelection:(BOOL)selected{
+ _selectKey.state=selected;
+ self.layer.backgroundColor=ink(selected?Layout::paper:Layout::casework).CGColor;
+}
+@end
+
 @interface Ruler:Canvas {
  Playhead *cursor;
  double first;
@@ -237,15 +290,12 @@ static Ruler *ruler;
   first=page.first;revision=documentRevision;
   bool solo=false;
   for(unsigned i=0;i<engine.published;i++)solo|=engine.voices[i]->mix.solo.load();
-  for(NSView *strip in [scroll.documentView subviews]){
-   for(NSView *view in strip.subviews)if([view isKindOfClass:ClipLane.class]){
-    ClipLane *laneView=(ClipLane*)view;
-    if(laneView.index>=engine.published)continue;
-    auto &mix=engine.voices[laneView.index]->mix;
-    laneView.quiet=mix.mute||(solo&&!mix.solo);
-    laneView.first=first;
-    if(![laneView pageIsCurrent])laneView.needsDisplay=YES;
-   }
+  for(TrackStrip *strip in scroll.rows){
+   ClipLane *wave=strip.wave;
+   auto &mix=engine.voices[wave.index]->mix;
+   wave.quiet=mix.mute||(solo&&!mix.solo);
+   wave.first=first;
+   if(![wave pageIsCurrent])wave.needsDisplay=YES;
   }
  }
  moveLine(cursor,engine.published?sidebar+lane*page.fraction(now):-1);

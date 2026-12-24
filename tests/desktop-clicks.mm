@@ -35,21 +35,18 @@ static void press(RelayButton *key){
 static void scrollPlayback(){
  auto rows=scroll.documentView;
  NSMutableArray<RetinaTestLane*> *lanes=[NSMutableArray array];
- for(NSView *strip in rows.subviews){
-  for(NSView *child in strip.subviews){
-   if(![child isKindOfClass:ClipLane.class])continue;
-   auto lane=[[RetinaTestLane alloc]initWithFrame:child.frame];
-   lane.index=((ClipLane*)child).index;
-   [strip replaceSubview:child with:lane];
-   [lanes addObject:lane];
-   auto &track=*engine.voices[lane.index];
-   track.playing=true;
-   auto &pcm=track.sample.pcm;
-   pcm.resize(2*720000);
-   for(size_t i=0;i<pcm.size();i++)pcm[i]=(i&2)?.85f:-.85f;
-   track.sample.waveform.build(pcm);
-   break;
-  }
+ for(TrackStrip *strip in scroll.rows){
+  auto lane=[[RetinaTestLane alloc]initWithFrame:strip.wave.frame];
+  lane.index=strip.wave.index;
+  [strip replaceSubview:strip.wave with:lane];
+  strip.wave=lane;
+  [lanes addObject:lane];
+  auto &track=*engine.voices[lane.index];
+  track.playing=true;
+  auto &pcm=track.sample.pcm;
+  pcm.resize(2*720000);
+  for(size_t i=0;i<pcm.size();i++)pcm[i]=(i&2)?.85f:-.85f;
+  track.sample.waveform.build(pcm);
  }
  assert(lanes.count==8);
  auto space=CGColorSpaceCreateDeviceRGB();
@@ -190,5 +187,18 @@ int main(){@autoreleasepool{
  std::sort(times.begin(),times.end());
  printf("PASS: 500 play/pause pairs, stable scroll and zoom, loop, mute, solo and 64 track selections. Handler pair p95 %.1f us\n",times[474]);
  scrollPlayback();
+ engine.removeTrack(0);
+ [studio refresh];
+ assert(scroll.rows.count==7);
+ for(unsigned i=0;i<7;i++){
+  TrackStrip *strip=scroll.rows[i];
+  assert(strip.meter.index==i&&strip.wave.index==i);
+  assert(strip.superview==scroll.documentView);
+ }
+ engine.replaceProject([RelayProject new]);
+ [studio refresh];
+ assert(!scroll.rows.count);
+ [studio presentFrame:0 atTime:5];
+ puts("PASS: row controls follow removal and empty project replacement");
  engine.shutdown();
 }}

@@ -35,7 +35,9 @@ static NSPopUpButton *picker;
  return result;
 }
 @end
+@class TrackStrip;
 @interface TrackList:NSScrollView
+@property(nonatomic,copy) NSArray<TrackStrip*> *rows;
 @end
 @implementation TrackList
 -(void)scrollWheel:(NSEvent*)event{
@@ -189,63 +191,29 @@ static void markSaved(NSString *path){
   label(list,@"Start with a sound",NSMakeRect(30,64,500,36),24,graphite);
   label(list,@"Add an instrument or load a sample. Select its track to play from your keyboard.",NSMakeRect(30,110,760,25),14,muted);
  }
+ NSInteger selected=engine.selected();
+ NSMutableArray *rows=[NSMutableArray arrayWithCapacity:engine.published.load()];
  for(unsigned i=0;i<engine.published;i++){
-  auto t=engine.project.tracks[i];auto &v=*engine.voices[i];BOOL active=engine.selected()==i;
-  auto strip=panel(list,NSMakeRect(0,i*row,width,row),active?paper:casework);
-  strip.layer.cornerRadius=0;
-  auto select=keyFace(strip,RelayKey::Track,t[@"name"],NSMakeRect(12,4,124,27),@selector(selectRow:),i);
-  select.trackNumber=[NSString stringWithFormat:@"%02u",i+1];
-  select.state=active;select.toolTip=t[@"name"];
-  select.accessibilityLabel=[@"Select " stringByAppendingString:t[@"name"]];
-  auto source=cap(strip,v.instrument.unit?@"Editor":v.playing?@"Loop on":@"Loop off",NSMakeRect(10,30,75,26),@selector(play:),i);
-  source.toolTip=v.instrument.unit?@"Open instrument":@"Toggle full sample playback independently of the sequencer";
-  label(strip,v.instrument.unit?@"AU":@"SAMPLER",NSMakeRect(89,36,95,16),10,muted);
-  Monitor *meter=[[Monitor alloc]initWithFrame:NSMakeRect(13,55,187,18)];
-  meter.wantsLayer=YES;meter.index=i;meter.toolTip=@"Stereo peak after level and pan, dBFS";[strip addSubview:meter];
-  ClipLane *wave=[[ClipLane alloc]initWithFrame:NSMakeRect(sidebar,0,lane,row)];
-  wave.index=i;
-  [wave seedImage:(__bridge CGImageRef)pages[@(i)] scale:scale];
-  wave.wantsLayer=YES;wave.toolTip=@"Select track · Double-click to edit notes";[strip addSubview:wave];
-  for(int j=0;j<2;j++){
-   NSString *key=j?@"pan":@"gain";
-   auto value=[t[key] doubleValue];
-   auto slider=[[RelayFader alloc]initWithFrame:NSMakeRect(sidebar+lane+11,16+j*25,99,19) pan:j];
-   slider.doubleValue=faderPosition(j,value);slider.tag=2*i+j;
-   slider.target=self;slider.action=@selector(slide:);
-   slider.continuous=YES;slider.toolTip=j?@"Pan":@"Level (dB)";
-   slider.accessibilityLabel=slider.toolTip;[strip addSubview:slider];
-   auto readout=label(strip,mixReadout(j,value),NSMakeRect(sidebar+lane+112,19+j*25,46,18),11,graphite);
-   readout.font=[NSFont monospacedSystemFontOfSize:11 weight:NSFontWeightRegular];
-   readout.alignment=NSTextAlignmentRight;readout.tag=1000+j;
-   NSString *flag=j?@"solo":@"mute";
-   auto b=keyFace(strip,j?RelayKey::Solo:RelayKey::Mute,j?@"S":@"M",NSMakeRect(139+j*31,5,26,25),@selector(toggle:),2*i+j);
-   b.toolTip=j?@"Solo":@"Mute";b.accessibilityLabel=b.toolTip;
-   b.state=[t[flag] boolValue];
-  }
+  TrackStrip *strip=[[TrackStrip alloc]initWithIndex:i];
+  [strip showSelection:i==selected];
+  [strip.wave seedImage:(__bridge CGImageRef)pages[@(i)] scale:scale];
+  [list addSubview:strip];
+  [rows addObject:strip];
  }
+ scroll.rows=rows;
  scroll.hasVerticalScroller=NSHeight(list.frame)>available;
  scroll.documentView=list;
- if(engine.selected()!=NSNotFound)[list scrollRectToVisible:NSMakeRect(0,engine.selected()*row,width,row)];
+ if(selected!=NSNotFound)[list scrollRectToVisible:scroll.rows[selected].frame];
  [ruler showTick:displayedFrame()/BeatClock{rate,double(engine.transport.bpm())}.framesPerTick() force:YES];
 }
 -(void)selectRow:(id)sender{[self focusRow:[sender tag]];}
 -(void)focusRow:(NSInteger)index{
  if(index<0||index>=engine.published)return;
  auto old=engine.selected();
- for(NSView *strip in scroll.documentView.subviews){
-  for(NSView *view in strip.subviews){
-   if(![view isKindOfClass:RelayButton.class])continue;
-   auto button=(RelayButton*)view;
-   if(button.role!=RelayKey::Track)continue;
-   if(button.tag==index||button.tag==old){
-    BOOL selected=button.tag==index;
-    button.state=selected;
-    strip.layer.backgroundColor=ink(selected?Layout::paper:Layout::casework).CGColor;
-    if(selected)[strip scrollRectToVisible:strip.bounds];
-   }
-   break;
-  }
- }
+ if(old!=NSNotFound&&old!=index)[scroll.rows[old] showSelection:NO];
+ TrackStrip *strip=scroll.rows[index];
+ [strip showSelection:YES];
+ [strip scrollRectToVisible:strip.bounds];
  if(index==old)return;
  engine.project.selected=engine.project.tracks[index][@"id"];
  engine.focusTrack();
@@ -501,10 +469,8 @@ static void discoverInstruments(NSPopUpButton *menu){
   updateLabel(counts,box?[NSString stringWithFormat:@"MIDI   %u on   /   %u off",box->on.load(),box->off.load()]:@"No MIDI target");
   updateLabel(master,startingDevices?@"Connecting audio…":output?[NSString stringWithFormat:@"MASTER    %.1f dBFS",20*log10(std::max(.00001f,engine.masterPeak.load()))]:@"Audio unavailable   /   Reopen Relay to retry");
   NSRect visible=scroll.documentVisibleRect;
-  for(NSView *row in [scroll.documentView subviews]){
-   if(!NSIntersectsRect(row.frame,visible))continue;
-   for(NSView *m in row.subviews)if([m isKindOfClass:Monitor.class])[(Monitor*)m tick];
-  }
+  for(TrackStrip *strip in scroll.rows)
+   if(NSIntersectsRect(strip.frame,visible))[strip.meter tick];
   for(unsigned i=0;i<engine.published;i++)if(engine.voices[i]->error.load())master.stringValue=[NSString stringWithFormat:@"Track %d render error %d",i+1,engine.voices[i]->error.load()];
 }
 @end
