@@ -5,7 +5,6 @@
 // (loader before publication, main thread after). No render path uses it.
 struct RustProject;
 template<class T> struct ProjectSpan {const T *data;size_t len;};
-struct ProjectNote {uint32_t tick,duration;uint8_t key,velocity;};
 struct ProjectRow {
  ProjectSpan<char> id,name,source;
  double gain,pan;

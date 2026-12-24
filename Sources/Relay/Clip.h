@@ -4,6 +4,9 @@
 #include <array>
 #include <bitset>
 
+#ifdef RELAY_RUST
+#include "LiveClip.h"
+#else
 // Immutable after publication. Compile on the control thread only.
 struct Clip {
     static constexpr unsigned limit=256;
@@ -92,3 +95,4 @@ public:
         }
     }
 };
+#endif
