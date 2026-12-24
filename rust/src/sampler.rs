@@ -94,6 +94,16 @@ impl Voice {
             n = n.min(self.release);
         }
         let ramp = fade.min((self.end - self.begin) / 2);
+        // Most spans are entirely between fades. A fixed gain and two contiguous
+        // slices let the compiler vectorize without testing the envelope per frame.
+        if self.release == 0 && self.pos >= self.begin + ramp && self.pos + n <= self.end - ramp {
+            for (dst, src) in output[..n].iter_mut().zip(&source[self.pos..self.pos + n]) {
+                dst[0] += src[0] * self.gain;
+                dst[1] += src[1] * self.gain;
+            }
+            self.pos += n;
+            return;
+        }
         for (i, frame) in output[..n].iter_mut().enumerate() {
             let p = self.pos + i;
             let dist = (p - self.begin).min(self.end - 1 - p);
@@ -141,14 +151,28 @@ pub struct State {
     pub tails: bool,
 }
 
+/// Voice state that can persist while the host lends PCM for one block at a time.
+#[derive(Default)]
+pub struct Playback {
+    voices: [Voice; MAX_VOICES],
+    choke: bool,
+    serial: u64,
+    last_slice: usize,
+    frames: usize,
+}
+
+impl Playback {
+    pub fn triggers(&self) -> (u64, usize) {
+        (self.serial, self.last_slice)
+    }
+}
+
 pub struct Sampler<'a> {
     loop_cursor: usize,
     source: &'a [[f32; 2]],
     map: SliceMap,
-    voices: [Voice; MAX_VOICES],
     fade: usize,
-    choke: bool,
-    serial: u64,
+    playback: Playback,
 }
 
 impl<'a> Sampler<'a> {
@@ -159,16 +183,32 @@ impl<'a> Sampler<'a> {
         Ok(Self {
             source,
             map,
-            voices: [Voice::default(); MAX_VOICES],
+            playback: Playback {
+                frames: source.len(),
+                ..Playback::default()
+            },
             fade: fade.into(),
-            choke: false,
-            serial: 0,
             loop_cursor: 0,
         })
     }
 
+    pub fn triggers(&self) -> (u64, usize) {
+        self.playback.triggers()
+    }
+
+    /// Exchange only owned voice state. A source length change invalidates old positions.
+    pub fn swap_playback(&mut self, state: &mut Playback) {
+        if state.frames != self.source.len() {
+            *state = Playback {
+                frames: self.source.len(),
+                ..Playback::default()
+            };
+        }
+        std::mem::swap(&mut self.playback, state);
+    }
+
     fn release_others(&mut self, keep: Option<u64>) {
-        for v in &mut self.voices {
+        for v in &mut self.playback.voices {
             if v.active() && Some(v.serial) != keep && v.release == 0 {
                 // Simultaneous hits haven't emitted a sample to fade yet.
                 v.fade_out(if v.pos == v.begin { 0 } else { self.fade });
@@ -181,7 +221,7 @@ impl<'a> Sampler<'a> {
             Hit::Live(e) => (e, false),
             Hit::Sequence(e) => (e, true),
             Hit::Stop(_) => {
-                self.voices.fill(Voice::default());
+                self.playback.voices.fill(Voice::default());
                 return;
             }
         };
@@ -194,7 +234,7 @@ impl<'a> Sampler<'a> {
         }
         if event.velocity == 0 {
             if gated {
-                for v in &mut self.voices {
+                for v in &mut self.playback.voices {
                     if v.active() && v.gated && v.slice == slice {
                         v.fade_out(self.fade);
                     }
@@ -202,28 +242,29 @@ impl<'a> Sampler<'a> {
             }
             return;
         }
-        if self.choke {
+        if self.playback.choke {
             self.release_others(None);
         }
         let mut slot = 0;
-        for (i, v) in self.voices.iter().enumerate() {
+        for (i, v) in self.playback.voices.iter().enumerate() {
             if !v.active() {
                 slot = i;
                 break;
             }
-            if v.serial < self.voices[slot].serial {
+            if v.serial < self.playback.voices[slot].serial {
                 slot = i;
             }
         }
-        self.serial = self.serial.wrapping_add(1);
+        self.playback.serial = self.playback.serial.wrapping_add(1);
+        self.playback.last_slice = slice;
         let begin = self.map.edges[slice];
-        self.voices[slot] = Voice {
+        self.playback.voices[slot] = Voice {
             begin,
             pos: begin,
             end: self.map.edges[slice + 1],
             slice,
             gain: f32::from(event.velocity) / 127.0,
-            serial: self.serial,
+            serial: self.playback.serial,
             release: 0,
             gated,
         };
@@ -233,7 +274,7 @@ impl<'a> Sampler<'a> {
         if span.is_empty() {
             return;
         }
-        for v in &mut self.voices {
+        for v in &mut self.playback.voices {
             if v.active() {
                 v.mix(self.source, span, self.fade);
             }
@@ -281,7 +322,7 @@ impl<'a> Sampler<'a> {
     ) -> State {
         debug_assert!(Self::validate(output.len(), hits).is_ok());
         if block.rewind {
-            self.voices.fill(Voice::default());
+            self.playback.voices.fill(Voice::default());
             self.loop_cursor = 0;
         }
         if block.running && loop_enabled {
@@ -316,8 +357,9 @@ impl<'a> Sampler<'a> {
     }
 
     fn mix_hits(&mut self, output: &mut [[f32; 2]], hits: &[Hit], choke: bool) -> State {
-        if choke && !self.choke {
+        if choke && !self.playback.choke {
             let keep = self
+                .playback
                 .voices
                 .iter()
                 .filter(|v| v.active() && v.release == 0)
@@ -325,7 +367,7 @@ impl<'a> Sampler<'a> {
                 .max();
             self.release_others(keep);
         }
-        self.choke = choke;
+        self.playback.choke = choke;
         let mut frame = 0;
         for hit in hits {
             let next = hit.offset();
@@ -336,7 +378,7 @@ impl<'a> Sampler<'a> {
         self.mix(&mut output[frame..]);
         let mut state = State::default();
         let mut newest = 0;
-        for v in &self.voices {
+        for v in &self.playback.voices {
             if !v.active() {
                 continue;
             }

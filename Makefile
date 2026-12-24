@@ -55,10 +55,14 @@ build/RelayChooser: Sources/Chooser/main.mm
 	$(CXX) -std=c++17 -O2 -Wall -fobjc-arc -framework Cocoa -framework UniformTypeIdentifiers $< -o $@
 
 CHOOSER := Relay.app/Contents/Helpers/RelayChooser.app
-app: build/relay build/RelayChooser Sources/Relay/Info.plist Sources/Chooser/Info.plist
+APP_HOST := build/relay
+ifeq ($(ENGINE),rust)
+APP_HOST := build/live-relay
+endif
+app: $(APP_HOST) build/RelayChooser Sources/Relay/Info.plist Sources/Chooser/Info.plist
 	mkdir -p Relay.app/Contents/MacOS
 	cp Sources/Relay/Info.plist Relay.app/Contents/Info.plist
-	cp build/relay Relay.app/Contents/MacOS/Relay
+	cp $(APP_HOST) Relay.app/Contents/MacOS/Relay
 	mkdir -p $(CHOOSER)/Contents/MacOS
 	cp Sources/Chooser/Info.plist $(CHOOSER)/Contents/Info.plist
 	cp build/RelayChooser $(CHOOSER)/Contents/MacOS/RelayChooser
@@ -140,10 +144,17 @@ build/live-relay: Sources/Relay/main.mm $(HOST_SOURCES) live-lib
 	@mkdir -p build
 	$(CXX) $(LIVE_FLAGS) $< $(CONTROLS) $(LIVE_LIB) -o $@
 
-test-live: build/live-midi build/live-engine build/live-relay
+test-live: build/sampler-test build/live-midi build/live-engine build/live-relay build/live-sampler build/live-control build/live-desktop-clicks build/live-concurrency
+	cargo test --manifest-path rust/live-midi/Cargo.toml --offline --locked --release
+	cargo test --manifest-path rust/live-au/Cargo.toml --offline --locked --release
 	cargo test --manifest-path rust/live/Cargo.toml --offline --locked --release
 	python3 tests/engine.py build/live-engine
 	./build/live-midi
+	./build/live-sampler
+	python3 tests/sampler_parity.py
+	./build/live-concurrency
+	./build/live-control
+	./build/live-desktop-clicks
 
 build/test-live-au: tests/live-au.cpp Sources/Relay/LiveAU.h live-lib
 	@mkdir -p build
@@ -153,6 +164,6 @@ build/test-live-au: tests/live-au.cpp Sources/Relay/LiveAU.h live-lib
 test-live-au: build/test-live-au
 	./build/test-live-au
 
-build/live-midi: tests/midi.cpp Sources/Relay/Midi.h Sources/Relay/Scheduler.h live-lib
+build/live-midi build/live-sampler build/live-concurrency: build/live-%: tests/%.cpp $(HOST_SOURCES) live-lib
 	@mkdir -p build
 	$(CXX) $(LIVE_FLAGS) $< $(LIVE_LIB) -o $@

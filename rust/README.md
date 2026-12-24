@@ -1,6 +1,14 @@
 # Relay engine in Rust
 
-This independent library implements Relay's 960 PPQ beat clock, transport requests, callback advancement, presentation-time interpolation, clip validation, per-track scheduling, sampler voices and multitrack mixing. The desktop app still runs the existing engine. There is no plug-in host, audio device, MIDI input or project migration here.
+This independent library implements Relay's 960 PPQ beat clock, transport requests, callback advancement, presentation-time interpolation, clip validation, per-track scheduling, sampler voices and multitrack mixing. The core library forbids unsafe code. The optional desktop integration uses the separate live, live-midi and live-au crates to isolate native calls.
+
+## Desktop test engine
+
+From the repository root with Cargo and rustc available, run `make test-live`. This links the actual desktop code against Rust for sampler rendering, stereo mixing and limiting, MIDI ingestion and timing, and AUv2 MIDI delivery and rendering. It runs offscreen desktop, client, mixer, MIDI, concurrency, sampler parity and mocked AU checks without opening devices. The optional `make test-live-au` uses the installed Apple sampler offline. Compare silent 32-track loads with `make build/benchmark build/live-benchmark` followed by `python3 tests/compare.py build/benchmark --candidate build/live-benchmark`.
+
+When Relay is closed, `make app ENGINE=rust` packages this path in the usual app. `make app` packages the native fallback. Each uses the same checkout and host lock. Check the `backend` field of `./relay status` after launch. Never launch a second host. No restart or app replacement is required for offline tests.
+
+The shared Objective-C++ host owns Core Audio and Core MIDI device setup, AU discovery, state, editor windows, graph lifetime, transport and clip scheduling, note and pedal ownership, file decoding and the UI. The Rust render path borrows PCM only during each callback. Persistent voices, events and scratch space are owned by a per-track handle prepared before publication and freed on retirement. Plug-ins still execute in process and can stall or crash it. Before primary use, verify real keyboard timing, sustain and panic, device deadlines, switching while playing, capture and plug-in editor save/recall on hardware.
 
 Create the controller and render cursor together during setup. Move the cursor to the render thread and keep the controller on the control thread. The requested mode distinguishes stopped, playing and paused even at frame zero. Stop and tempo changes immediately report frame zero until the audio thread publishes the matching rewind. A stop followed by play before the next callback still rewinds. Playing callbacks publish presentation timing with atomic stores. Pause preserves the final presentation timestamp until queued frames drain. Resume bounds the display at the start of the new run. Only the reader retries. Keep both endpoints alive until output has stopped so final deallocation occurs off the callback.
 
@@ -57,7 +65,7 @@ The sampler test reuses the arithmetic fixture from the native sampler tests. Ac
 
 Run `cargo run --offline --release --example publication_cost` to time the start of 10,000 callbacks with and without full-capacity updates. This measures the reader and initial scheduling only. It excludes publication on the control thread, thread contention, device I/O, plug-in work and event dispatch.
 
-Next, measure multiple tracks under concurrent edit load before host integration. Preserve a separate plug-in isolation plan because native plug-ins can terminate their process.
+Measure concurrent project edits under real device load before promoting the desktop test engine. Preserve a separate plug-in isolation plan because native plug-ins can terminate their process.
 
 ## Read-only project comparison on macOS
 
@@ -69,4 +77,4 @@ RELAY_TEST_PROJECT="/absolute/path/to/session.relayproject" cargo test --offline
 
 The opt-in test uses Relay's existing project reader and sample decoder at 44.1 kHz. It rejects instrument tracks before loading any plug-ins. Prepared PCM, normalized cuts, clip and mixer settings and a native reference mix pass through a private pipe. Rust builds a separate session and checks both channels of every frame plus each block's pre-clamp peak within 0.00001. The test runs 512-frame blocks through the first wrap of the longest source. It keeps decoded samples and both engines' test data in memory, so larger projects require extra RAM. Nothing is played, exported or saved to the project.
 
-This validates offline rendering of already decoded material. A primary live engine still needs device and MIDI integration, plug-in hosting, project changes during playback, and hardware tests for callback deadlines and latency. The test does not measure those or independently validate the shared decoder.
+This validates offline rendering of already decoded material. This test does not exercise the live desktop integration, hardware latency, plug-in hosting or project changes during playback, or independently validate the shared decoder.

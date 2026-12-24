@@ -4,6 +4,8 @@ Local macOS audio host for a producer and a programmatic collaborator. Phase 1 u
 
 See the [complete desktop CLI and JSON interface](CONTROL.md) for project, track, mixer, sampler and async commands. Run `./relay commands` against a compatible desktop build.
 
+See the [Rust desktop test engine](rust/README.md#desktop-test-engine) for build options, native boundaries and hardware checks.
+
 ## Relay desktop
 
 Double-click Relay.app in the checkout. Keep the bundle here so the local control client and app share .local/session. Pin the app to the Dock for quick access. Developers can build it with `make app` after closing Relay. The app and CLI share one host lock.

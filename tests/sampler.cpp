@@ -2,10 +2,11 @@
 #include <cassert>
 #include <cstdio>
 #include <random>
+#include <cstring>
 
 // A one-frame reference catches changes to hit ordering, voice stealing,
 // gate lengths and choke tails when the same input is delivered in larger blocks.
-static void checkBlockEquivalence(){
+static void checkBlockEquivalence(bool dump){
     constexpr unsigned size=1024;
     float pcm[256],a[size]{},b[size]{},c[size]{},d[size]{};
     for(unsigned i=0;i<256;++i)pcm[i]=float(int(i%13)-6)/7;
@@ -39,11 +40,18 @@ static void checkBlockEquivalence(){
         start+=n;
     }
     for(unsigned i=0;i<size;i++)assert(fabs(a[i]-c[i])<1e-5&&fabs(b[i]-d[i])<1e-5);
+    if(dump){
+        assert(fwrite(c,sizeof(float),size,stdout)==size);
+        assert(fwrite(d,sizeof(float),size,stdout)==size);
+        return;
+    }
     puts("PASS: deterministic stereo output across irregular callback partitions");
 }
 
-int main(){
-    checkBlockEquivalence();
+int main(int argc,char **argv){
+    const bool dump=argc==2&&!strcmp(argv[1],"--fixture");
+    checkBlockEquivalence(dump);
+    if(dump)return 0;
     SliceMap m;
     assert(m.divide(4)&&m.valid(32));
     assert(m.split(.125)&&m.slice(.125)==1&&m.edge[2]==.25);

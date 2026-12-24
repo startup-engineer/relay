@@ -36,12 +36,13 @@ def summarize(results):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", type=Path)
+    parser.add_argument("--candidate", type=Path, default=Path("build/benchmark"))
     parser.add_argument("plugins", nargs="*")
     parser.add_argument("--runs", type=int, default=4)
     args = parser.parse_args()
     if args.runs < 1:
         parser.error("Use at least one trial")
-    builds = {"before": args.baseline, "after": Path("build/benchmark")}
+    builds = {"before": args.baseline, "after": args.candidate}
     results = {side: [] for side in builds}
     for trial in range(args.runs):
         order = list(builds)

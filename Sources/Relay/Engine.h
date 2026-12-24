@@ -122,7 +122,11 @@ OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n
    if(timeline.rewind){v.position=0;v.sampler->stop();}
    const bool idle=v.sampler->idle();
    if(timeline.running&&v.playing.load()){
+#ifdef RELAY_RUST
+    v.position=2*relay_loop(v.sample.pcm.data(),v.length(),timeline.start,a,b,n);
+#else
     v.position=2*v.sample.readLoop(timeline.start,a,b,n);
+#endif
    }else if(idle){
     v.mix.peak=0;
     continue;

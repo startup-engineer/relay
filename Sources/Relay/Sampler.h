@@ -4,6 +4,10 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#ifdef RELAY_RUST
+#include "LiveSampler.h"
+#include <memory>
+#endif
 
 struct SliceMap {
     static constexpr unsigned limit=32;
@@ -55,16 +59,22 @@ class Sampler {
     static constexpr unsigned dirty=4;
     unsigned writer=1, reader=0;
     std::atomic<unsigned> middle{2};
+#ifdef RELAY_RUST
+    using Hit=LiveHit;
+    std::unique_ptr<LiveSampler,decltype(&relay_sampler_destroy)> live{relay_sampler_create(),relay_sampler_destroy};
+#else
     struct Hit { unsigned frame,key,velocity; bool sequenced=false; };
+#endif
     Hit hits[4096];
     unsigned pending=0;
-    struct Voice { unsigned begin=0,pos=0,end=0,slice=0; float gain=0; uint64_t age=0; unsigned release=0; bool sequenced=false; };
-    Voice voices[16];
-    uint64_t serial=0;
     std::atomic<int> audition{-1};
     std::atomic<bool> silence{false};
 
     bool tailPending=false;
+#ifndef RELAY_RUST
+    struct Voice { unsigned begin=0,pos=0,end=0,slice=0; float gain=0; uint64_t age=0; unsigned release=0; bool sequenced=false; };
+    Voice voices[16];
+    uint64_t serial=0;
     bool exclusive=false; // Audio-thread copy, stable for one block.
     void releaseOthers(unsigned fade,uint64_t keep=0) {
         for (auto &v:voices) {
@@ -128,6 +138,7 @@ class Sampler {
             }
         }
     }
+#endif
 public:
     std::atomic<bool> choke{false};
     std::atomic<unsigned> activeMask{0},triggerCount{0};
@@ -162,11 +173,21 @@ public:
     }
     // Add one-shots to the optional full loop. Note-off leaves the hit intact.
     void render(const float *pcm,unsigned length,float *l,float *r,unsigned n,unsigned fade) {
-        if (middle.load()&dirty) {
-            reader=middle.exchange(reader)&~dirty;
-            resetVoices();
-        }
-        if (silence.exchange(false)) resetVoices();
+        const bool edited=middle.load()&dirty;
+        if (edited) reader=middle.exchange(reader)&~dirty;
+        const bool reset=silence.exchange(false)||edited;
+#ifdef RELAY_RUST
+        const auto &map=maps[reader];
+        auto state=relay_sampler_render(live.get(),pcm,length,l,r,n,fade,map.edge.data(),
+            map.count,map.root,hits,pending,audition.exchange(-1),reset,choke.load());
+        pending=0;
+        if(state.triggers){lastSlice=int(state.lastSlice);triggerCount+=state.triggers;}
+        cursor=state.cursor;
+        activeVoices=state.voices;
+        activeMask=state.mask;
+        tailPending=state.tails;
+#else
+        if (reset) resetVoices();
         bool enabled=choke.load();
         if (enabled && !exclusive) {
             uint64_t newest=0;
@@ -199,5 +220,6 @@ public:
         cursor=head;
         activeVoices=active;
         activeMask=mask;
+#endif
     }
 };
