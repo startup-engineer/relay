@@ -17,6 +17,19 @@ test-core: build/paint-test build/waveform-test build/clip-test build/sampler-te
 
 test: test-core
 	python3 tests/check.py
+
+.PHONY: test-all test-desktop test-rust
+test-all: test test-desktop test-rust
+
+test-desktop: build/desktop-clicks
+	./build/desktop-clicks
+
+test-rust:
+	cargo test --manifest-path rust/Cargo.toml --offline --locked --release
+ifdef RELAY_TEST_PROJECT
+	cargo test --manifest-path rust/Cargo.toml --offline --locked --release --test project -- --ignored --nocapture
+endif
+
 run: build/relay
 	./relay open Serum2
 .PHONY: test test-core run

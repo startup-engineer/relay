@@ -91,6 +91,8 @@ Each press remembers its source, channel, key and original track. Matching relea
 
 Run `make test` for project, scheduling, routing, concurrency, offline mixing and plug-in checks. The mixer benchmark uses silent sample fixtures at 48 kHz and reports elapsed times for 3000 blocks each at 64, 128 and 256 frames. It measures the mixer and capture path, excluding hardware and third-party DSP. Timing is informational because scheduler load varies.
 
+Run `make test-all` with Cargo on PATH for the native suite, offscreen desktop controls and Rust release tests. Use `make test-desktop` or `make test-rust` for just one suite. With a trusted sampler-only project, `RELAY_TEST_PROJECT="/absolute/path/to/session.relayproject" make test-all` also compares Rust and native output offline using the shared decoder. See [Rust validation](rust/README.md) for coverage and limits.
+
 Run `make undefined-check`, `make thread-check` and `make address-check` separately for instrumentation. On this Mac the MIDI undefined-behavior check passed. ThreadSanitizer failed interceptor initialization and AddressSanitizer stalled in shadow memory setup before the tests started. Both checks remain unverified. Hardware acceptance includes playing repeated keys, switching between instruments with a key held, releasing sustain after switching, checking audible tails, and monitoring counters. Offline Pro-Q state capture still fails with -1.
 
 ### Live check on the stabilized desktop build
