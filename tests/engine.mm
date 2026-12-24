@@ -338,18 +338,18 @@ int main(int argc,char **argv){@autoreleasepool{
  auto invalid=[RelayProject new];[invalid add:@"/missing.wav" kind:@"sample"];
  @try{engine.replaceProject(invalid);assert(false);}@catch(NSException *e){assert(engine.voices.size()==1&&[engine.project.selected isEqual:key]);}
  puts("PASS: sample decode, simultaneous mix, save, reopen, missing source");
- // Only pre-render regular full loops at the requested display scale.
+ // A solo must not push the other tracks back onto the main-thread painter.
  auto preview=[RelayProject new];
- [preview add:path kind:@"sample"];assert([preview update:0 values:@{@"loopEnabled":@YES}]);
- SampleBatch audio=loadSamples(preview.tracks,rate);
- auto pages=initialPages(preview,audio,rate,2,1);
- auto image=(__bridge CGImageRef)pages[@0];
- assert(image&&CGImageGetWidth(image)==2*Layout::lane);
- assert([preview update:0 values:@{@"mute":@YES}]);assert(initialPages(preview,audio,rate,2,1).count==0);
- assert(([preview update:0 values:@{@"mute":@NO,@"solo":@YES}]));assert(initialPages(preview,audio,rate,2,1).count==0);
- assert(([preview update:0 values:@{@"solo":@NO,@"loopEnabled":@NO}]));assert(initialPages(preview,audio,rate,2,1).count==0);
- assert(initialPages(preview,audio,rate,2,0).count==0);
- puts("PASS: worker page scale and eligibility for visible unmuted loops");
+ [preview add:path kind:@"sample"];[preview add:path kind:@"sample"];
+ assert([preview update:0 values:@{@"loopEnabled":@YES}]);
+ assert(([preview update:1 values:@{@"solo":@YES,@"loopEnabled":@NO}]));
+ TrackGraph staged;
+ engine.stageProject(staged,preview,nullptr,rate);
+ assert(anySolo(staged)&&quietLane(*staged[0],true)&&!quietLane(*staged[1],true));
+ auto pages=initialPages(preview,staged,rate,2);
+ assert(pages.count==2);
+ for(id image in pages.allValues)assert(CGImageGetWidth((__bridge CGImageRef)image)==2*Layout::lane);
+ puts("PASS: first pages cover quiet loops and soloed source previews at display scale");
  auto next=[RelayProject read:[NSDictionary dictionaryWithContentsOfFile:dest]];
  uint64_t revision=documentRevision;
  __block bool loaded=false;

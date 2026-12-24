@@ -87,7 +87,13 @@ Neither measures physical scanout. Worker timings may overlap.
 
 Compare `./relay status` before and after a cold sampler-only open, a warm
 reload, then the same operations with one AU. Compare `uiStages` count and
-totalMs deltas for each step. Include a separate snapshot, restore, detailed
+totalMs deltas for each step. Record `workerStages` before the next import
+replaces it. With one soloed AU and several sampler tracks, verify AU creation
+and restore appear on the worker, and check the main-thread lane paint cost
+against a sampler-only reload. Compare three alternating opens of each project
+and three consecutive sampler reloads with the same window and display scale.
+Report intervals above 50 ms separately from command round-trip time, which
+includes worker preparation and polling. Include a separate snapshot, restore, detailed
 track query and editor open. Check `recentTimelineGaps` for matching
 `stageMs` entries. A preceding event alone does not identify the cause.
 Monitor audio overruns separately. The engine tests use synthetic timestamps
