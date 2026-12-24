@@ -247,6 +247,13 @@ int main(){@autoreleasepool{
  @try{
   NSString *sample=[dir stringByAppendingPathComponent:@"silent fixture.wav"];
   writeSilence(sample);
+#ifdef RELAY_RUST
+  assert([success(@{@"op":@"status"})[@"backend"] isEqual:@"rust"]);
+  puts("PASS: Rust desktop backend");
+#else
+  assert([success(@{@"op":@"status"})[@"backend"] isEqual:@"native"]);
+  puts("PASS: native desktop backend");
+#endif
   checkWire(dir);
   checkClient(dir);
   finishOperation(beginOperation(@{@"op":@"project-new",@"revision":revision()}));

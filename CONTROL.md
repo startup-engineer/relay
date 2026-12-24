@@ -108,4 +108,4 @@ Use the checkout's .local/session or the client's RELAY_HOME for fixtures. Hold 
 
 The CLI prints result and exits nonzero on errors. Failures have string error and code. Common codes include invalid_request, unknown_command, not_found, conflict, busy, unsaved, exists, file_changed, io and request_failed. Client errors include invalid_arguments, no_host, timeout, io_error and build_failed. A timeout does not cancel an accepted action. Read back state before retrying.
 
-Run `make test RELAY_NO_HOST=1` for the in-process integration suite and isolated CLI fixtures without starting a second host. The normal `make test` also runs standalone AU restart checks when appropriate.
+Run `make test RELAY_NO_HOST=1` for the Rust-backed desktop integration suite and isolated CLI fixtures without starting a second host. Use `make test-all RELAY_NO_HOST=1` for both backends. With Relay closed, omit `RELAY_NO_HOST=1` to include the standalone AU restart checks.

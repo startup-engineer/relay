@@ -1,10 +1,10 @@
 # Relay
 
-Local macOS audio host for a producer and a programmatic collaborator. Phase 1 uses Objective-C++, Audio Units v2, Core Audio, Core MIDI and a local JSON control client. Requires Xcode command-line tools, Python 3 and installed licensed plug-ins. No hosted service, bundled plug-ins, microphone recording or network listener.
+Local macOS audio host for a producer and a programmatic collaborator. The default desktop combines a Rust audio backend with an Objective-C++ macOS host, Audio Units v2, Core Audio, Core MIDI and a local JSON control client. Requires Xcode command-line tools, stable Rust with Cargo, Python 3 and the plug-ins used by your projects. No hosted service, bundled plug-ins, microphone recording or network listener.
 
 See the [complete desktop CLI and JSON interface](CONTROL.md) for project, track, mixer, sampler and async commands. Run `./relay commands` against a compatible desktop build.
 
-See the [Rust desktop test engine](rust/README.md#desktop-test-engine) for build options, native boundaries and hardware checks.
+Rust is the default for `make`, `make app`, `make test`, `make test-desktop`, `make benchmark` and `make compare`. Append `ENGINE=native` to use the Objective-C++ fallback. Use `make test-all RELAY_NO_HOST=1` to exercise both implementations while a session is active. The [Rust desktop notes](rust/README.md#desktop-test-engine) describe which pieces run in each language and what still needs hardware testing.
 
 ## Relay desktop
 
@@ -83,7 +83,7 @@ On the development machine, the restricted process could not reach the audio dev
 
 The local client atomically exchanges JSON files, with one outstanding request and a single host lock per session. Reads query the current AU value on demand. No push events yet. Plug-in state and values edited through Relay are stored in private local property lists. Live and offline sessions have separate slots. Clean shutdown saves last and startup recalls it. Force quits may lose changes.
 
-make test uses a temporary session and exercises Serum discovery, set/get, restore and a fresh process restart. Hardware acceptance is still pending. Check editor opening, moving a knob in both directions, physical MIDI input, increasing frame count, audible stereo output, playback of recent.wav and reopening after a clean quit. Pro-Q needs a second test with the system host.
+With Relay closed, `make test` also uses a temporary standalone session and exercises Serum discovery, set/get, restore and a fresh process restart. Hardware acceptance is still pending. Check editor opening, moving a knob in both directions, physical MIDI input, increasing frame count, audible stereo output, playback of recent.wav and reopening after a clean quit. Pro-Q needs a second test with the system host.
 
 ## Engine checkpoints
 
@@ -95,7 +95,7 @@ Each press remembers its source, channel, key and original track. Matching relea
 
 Run `make test` for project, scheduling, routing, concurrency, offline mixing and plug-in checks. The mixer benchmark uses silent sample fixtures at 48 kHz and reports elapsed times for 3000 blocks each at 64, 128 and 256 frames. It measures the mixer and capture path, excluding hardware and third-party DSP. Timing is informational because scheduler load varies.
 
-Run `make test-all` with Cargo on PATH for the native suite, offscreen desktop controls and Rust release tests. Use `make test-desktop` or `make test-rust` for just one suite. With a trusted sampler-only project, `RELAY_TEST_PROJECT="/absolute/path/to/session.relayproject" make test-all` also compares Rust and native output offline using the shared decoder. See [Rust validation](rust/README.md) for coverage and limits.
+Run `make test-all` for both desktop suites and Rust release tests. Use `make test-desktop` or `make test-rust` for just one suite. With a trusted sampler-only project, `RELAY_TEST_PROJECT="/absolute/path/to/session.relayproject" make test-all` also compares Rust and native output offline using the shared decoder. See [Rust validation](rust/README.md) for coverage and limits.
 
 Run `make undefined-check`, `make thread-check` and `make address-check` separately for instrumentation. On this Mac the MIDI undefined-behavior check passed. ThreadSanitizer failed interceptor initialization and AddressSanitizer stalled in shadow memory setup before the tests started. Both checks remain unverified. Hardware acceptance includes playing repeated keys, switching between instruments with a key held, releasing sustain after switching, checking audible tails, and monitoring counters. Offline Pro-Q state capture still fails with -1.
 

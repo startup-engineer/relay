@@ -142,7 +142,7 @@ def run(op, args):
         if len(args) != 1:
             raise ValueError("Supply the plugin basename")
         os.chdir(base)
-        subprocess.run(["make", "-s"], check=True)
+        subprocess.run(["make", "-s", "build/relay"], check=True)
         if op != "probe":
             guard = lock("host.lock")
             os.set_inheritable(guard.fileno(), True)

@@ -1,12 +1,12 @@
 # Relay engine in Rust
 
-This independent library implements Relay's 960 PPQ beat clock, transport requests, callback advancement, presentation-time interpolation, clip validation, per-track scheduling, sampler voices and multitrack mixing. The core library forbids unsafe code. The optional desktop integration uses the separate live, live-midi and live-au crates to isolate native calls.
+This independent library implements Relay's 960 PPQ beat clock, transport requests, callback advancement, presentation-time interpolation, clip validation, per-track scheduling, sampler voices and multitrack mixing. The core library forbids unsafe code. The default desktop integration uses the separate live, live-midi and live-au crates to isolate native calls.
 
 ## Desktop test engine
 
 From the repository root with Cargo and rustc available, run `make test-live`. This links the actual desktop code against Rust for sampler rendering, stereo mixing and limiting, MIDI ingestion and timing, and AUv2 MIDI delivery and rendering. It runs offscreen desktop, client, mixer, MIDI, concurrency, sampler parity and mocked AU checks without opening devices. The optional `make test-live-au` uses the installed Apple sampler offline. Compare silent 32-track loads with `make build/benchmark build/live-benchmark` followed by `python3 tests/compare.py build/benchmark --candidate build/live-benchmark`.
 
-When Relay is closed, `make app ENGINE=rust` packages this path in the usual app. `make app` packages the native fallback. Each uses the same checkout and host lock. Check the `backend` field of `./relay status` after launch. Never launch a second host. No restart or app replacement is required for offline tests.
+When Relay is closed, `make app` packages the Rust backend in the usual app. `make app ENGINE=native` packages the native fallback. The build uses Cargo on PATH or the local rustup installation in `rust/.toolchain` when available. A missing Rust toolchain fails the default build. Standalone AU probe and offline commands continue to build their own native executable. Each uses the same checkout and host lock. Check the `backend` field of `./relay status` after launch. Never launch a second host. No restart or app replacement is required for offline tests.
 
 The shared Objective-C++ host owns Core Audio and Core MIDI device setup, AU discovery, state, editor windows, graph lifetime, transport and clip scheduling, note and pedal ownership, file decoding and the UI. The Rust render path borrows PCM only during each callback. Persistent voices, events and scratch space are owned by a per-track handle prepared before publication and freed on retirement. Plug-ins still execute in process and can stall or crash it. Before primary use, verify real keyboard timing, sustain and panic, device deadlines, switching while playing, capture and plug-in editor save/recall on hardware.
 
