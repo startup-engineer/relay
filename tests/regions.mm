@@ -75,6 +75,15 @@ static void verify(NSDictionary *fixture,NSString *directory){
  }
  printf("13 bit-exact stereo stems, 72 sibling WAVs, %u frames, mix peak %.9g max error %.9g\n",loop*2,peak,err);
  assert(err<=2e-7); // Float accumulation versus an independent double sum.
+ for(unsigned frame:{311294u,loop-73,loop+450001,0u}){
+  assert(engine.transport.seek(frame));
+  assert(!engine.mixTracks(nullptr,nullptr,512,(AudioBufferList*)&io));
+  for(unsigned j=0;j<512;++j){
+   auto src=&sum[2*((frame+j)%loop)];
+   assert(std::abs(src[0]-l[j])<=2e-7&&std::abs(src[1]-r[j])<=2e-7);
+  }
+ }
+ puts("PASS: mixed seek at drop, across seam, mid-region and back to zero");
 }
 int main(){@autoreleasepool{
  @try{

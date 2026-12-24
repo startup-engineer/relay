@@ -93,6 +93,12 @@ static id legacyCommand(NSDictionary *q){
  auto track=engine.current();
  auto au=track?&track->instrument:nullptr;
  if([op isEqual:@"clip"]||[op isEqual:@"clip-set"]||[op isEqual:@"clip-double"])return clipCommand(q);
+ if([op isEqual:@"seek"]){
+  require(integerIn(q[@"tick"],0,UINT32_MAX),@"Provide a nonnegative timeline tick");
+  BeatClock clock{rate,double(engine.transport.bpm())};
+  require(engine.transport.seek(clock.frame([q[@"tick"] unsignedIntValue])),@"Position outside seek range");
+  return desktopCommand(@{@"op":@"status"});
+ }
  if([op isEqual:@"tempo"]){
   require(integerIn(q[@"bpm"],30,300),@"Use an integer tempo from 30 to 300");
   changeTempo([q[@"bpm"] unsignedIntValue]);changed(@"Agent   /   Tempo updated");[roll bind];
@@ -461,7 +467,7 @@ static void discoverInstruments(NSPopUpButton *menu){
  editorSwitch=cap(v,@"Sequencer",NSMakeRect(469,69,106,31),@selector(sequence:));
  cap(v,@"Panic",NSMakeRect(580,69,60,31),@selector(panic:)).keyEquivalent=@"\033";
  ruler=[[Ruler alloc]initWithFrame:NSMakeRect(0,top-25,width,24)];[v addSubview:ruler];
- ruler.toolTip=@"Drag horizontally to pan or down to zoom in · Double-click to reveal playhead";
+ ruler.toolTip=@"Click to seek · Option-click for free placement · Drag to pan or zoom";
  for(int i=0;i<3;i++){
   auto key=cap(v,(@[@"−",@"Fit",@"+"])[i],NSMakeRect(953+29*i+(i==2?8:0),69,i==1?37:29,31),@selector(zoomControl:),i-1);
   key.target=ruler;

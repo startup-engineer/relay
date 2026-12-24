@@ -282,6 +282,39 @@ static void presentationMotion(){
  puts("PASS: coordinated UI motion, independent waveform, supersession, manual override, beat pause and rewind");
 }
 
+static void checkRulerSeek(){
+ auto before=engine.project.selected;
+ auto revision=documentRevision;
+ [ruler setViewport:Timeline{3840,7680}];
+ auto mouse=[](NSEventType type,double fraction,NSEventModifierFlags flags=0){
+  auto p=[ruler convertPoint:NSMakePoint(Layout::sidebar+fraction*Layout::lane,12) toView:nil];
+  return [NSEvent mouseEventWithType:type location:p modifierFlags:flags timestamp:0 windowNumber:mainWindow.windowNumber
+           context:nil eventNumber:0 clickCount:1 pressure:1];
+ };
+ [ruler mouseDown:mouse(NSEventTypeLeftMouseDown,.505)];
+ [ruler mouseUp:mouse(NSEventTypeLeftMouseUp,.505)];
+ BeatClock clock{rate,double(engine.transport.bpm())};
+ assert(!engine.transport.running()&&engine.transport.position()==clock.frame(7680));
+ engine.transport.play();
+ assert(engine.transport.advance(512).start==clock.frame(7680));
+ [ruler mouseDown:mouse(NSEventTypeLeftMouseDown,.26,NSEventModifierFlagOption)];
+ [ruler mouseUp:mouse(NSEventTypeLeftMouseUp,.26,NSEventModifierFlagOption)];
+ auto jump=engine.transport.advance(512);
+ assert(jump.running&&jump.rewind&&jump.start==uint64_t(llround((3840+.26*7680)*clock.framesPerTick())));
+ auto pos=engine.transport.position();
+ [ruler mouseDown:mouse(NSEventTypeLeftMouseDown,.5)];
+ [ruler mouseDragged:mouse(NSEventTypeLeftMouseDragged,.4)];
+ [ruler mouseUp:mouse(NSEventTypeLeftMouseUp,.4)];
+ assert(ruler.first>3840&&engine.transport.position()==pos);
+ engine.transport.pause();
+ NSDictionary *receipt=desktopCommand(@{@"op":@"seek",@"tick":@15360});
+ assert([receipt[@"bar"] intValue]==5&&!engine.transport.running());
+ assert(desktopCommand(@{@"op":@"seek",@"tick":@(-1)})[@"error"]);
+ assert(revision==documentRevision&&[before isEqual:engine.project.selected]);
+ engine.transport.stop();engine.transport.advance(512);
+ [ruler setViewport:Timeline{}];
+ puts("PASS: ruler seek, free click, play, pan isolation and paused CLI seek");
+}
 static void checkRegionGestures(){
  NSString *route=engine.project.selected;
  NSString *track=engine.project.tracks[0][@"id"];
@@ -343,7 +376,7 @@ int main(){@autoreleasepool{
   engine.addTrack(@"offline.wav",@"sample",&silence);
  }
  [studio buildWindow];
- checkRegionGestures();
+ checkRulerSeek();checkRegionGestures();
  presentationControls();presentationMotion();
  auto file=projectMenu(studio);
  auto save=[file itemWithTitle:@"Save"],saveAs=[file itemWithTitle:@"Save As…"];

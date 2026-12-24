@@ -24,7 +24,7 @@ arguments = {
     "track-mix": "track revision patch", "sampler-set": "track revision patch",
     "sampler-preview": "track revision slice",
     "select": "track", "clip": "track", "clip-set": "track revision clip",
-    "clip-double": "track revision", "tempo": "bpm", "get": "id",
+    "clip-double": "track revision", "tempo": "bpm", "seek": "tick", "get": "id",
     "set": "id value", "save": "slot", "restore": "slot", "capture": "seconds",
     "status": "", "play": "", "pause": "", "stop": "", "panic": "",
     "tracks": "", "quit": "",
@@ -112,7 +112,7 @@ def command(op, args):
         raise ValueError("Choose sample or instrument")
     for field in fields:
         value = q[field]
-        if field in ("index", "slice", "id", "bpm"):
+        if field in ("index", "slice", "id", "bpm", "tick"):
             q[field] = int(value)
         elif field in ("value", "seconds"):
             q[field] = float(value)

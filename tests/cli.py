@@ -58,6 +58,7 @@ with tempfile.TemporaryDirectory() as tmp:
         (["ui", "state"], {"action": "state"}),
         (["ui", "reveal", "Two Step", "--align", "top"], {"action": "reveal", "track": "Two Step", "align": "top"}),
         (["ui", "zoom", "--bars", "5:9"], {"action": "zoom", "tick": 15360, "span": 15360}),
+        (["seek", "15360"], {"tick": 15360}),
         (["commands"], {}), (["project"], {}), (["track", "abc"], {"track": "abc"}),
         (["operation", "id"], {"operation": "id"}),
         (["project-new", "0001"], rev),

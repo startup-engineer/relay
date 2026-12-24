@@ -452,7 +452,7 @@ static double arrangementLength(){
  Playhead *cursor;
  double dragX,dragY,anchor,gestureZoom;
  Timeline dragStart;
- BOOL dragging;
+ BOOL dragging,panned;
  uint64_t revision;
 }
 @property(nonatomic) BOOL following;
@@ -559,7 +559,7 @@ static TrackList *scroll;
 -(void)scrollWheel:(NSEvent*)event{[scroll scrollWheel:event];}
 -(void)mouseDown:(NSEvent*)event{
  auto point=[self convertPoint:event.locationInWindow fromView:nil];
- dragX=point.x;dragY=point.y;
+ panned=NO;dragX=point.x;dragY=point.y;
  anchor=(dragX-Layout::sidebar)/Layout::lane;
  dragging=anchor>=0&&anchor<1;
  if(dragging){cancelMotion(self);self.following=NO;}
@@ -572,12 +572,25 @@ static TrackList *scroll;
 -(void)mouseDragged:(NSEvent*)event{
  if(!dragging)return;
  auto point=[self convertPoint:event.locationInWindow fromView:nil];
+ if(!panned&&hypot(point.x-dragX,point.y-dragY)<3)return;
+ panned=YES;
  double steps=round((point.y-dragY)/12);
  auto view=dragStart.zoom(exp2(steps/4),anchor,[self maximumDuration]);
  view.first=std::max(0.,view.first+(dragX-point.x)*view.duration/Layout::lane);
  [self setViewport:view];
 }
--(void)mouseUp:(NSEvent*)event{dragging=NO;}
+-(void)mouseUp:(NSEvent*)event{
+ if(!dragging)return;
+ dragging=NO;
+ auto p=[self convertPoint:event.locationInWindow fromView:nil];
+ if(panned||hypot(p.x-dragX,p.y-dragY)>=3)return;
+ double tick=dragStart.first+anchor*dragStart.duration;
+ BeatClock clock{rate,double(engine.transport.bpm())};
+ uint64_t frame=(event.modifierFlags&NSEventModifierFlagOption)
+    ?std::llround(tick*clock.framesPerTick()):clock.frame(std::llround(tick/240)*240);
+ if(engine.transport.seek(frame))[self showTick:clock.tick(frame) force:NO];
+ else activity.stringValue=@"Position outside seek range";
+}
 -(void)drawRect:(NSRect)rect{
  using namespace Layout;
  type(@"PEAK   /   dBFS",14,4,muted);

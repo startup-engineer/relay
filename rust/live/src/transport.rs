@@ -47,6 +47,10 @@ pub extern "C" fn relay_transport_pause(c: &mut Controller) {
     c.pause();
 }
 #[no_mangle]
+pub extern "C" fn relay_transport_seek(c: &mut Controller, frame: u64) -> bool {
+    c.seek(frame)
+}
+#[no_mangle]
 pub extern "C" fn relay_transport_stop(c: &mut Controller) {
     c.stop();
 }

@@ -5,6 +5,24 @@
 #include <thread>
 #include <cstdio>
 int main(){
+    Transport transport;
+    assert(transport.seek(12345)&&!transport.running()&&transport.position()==12345);
+    assert(transport.displayFrame(42,1)==12345);
+    transport.play();
+    auto jump=transport.advance(128,100);
+    assert(jump.rewind&&jump.start==12345&&jump.running);
+    assert(transport.seek(12345)&&transport.running());
+    jump=transport.advance(128,200);
+    assert(jump.rewind&&jump.start==12345&&transport.displayFrame(100,1)==12345);
+    transport.pause();
+    assert(transport.seek(555)&&transport.seek(777));
+    jump=transport.advance(128);
+    assert(jump.rewind&&!jump.running&&jump.start==777&&transport.position()==777);
+    assert(!transport.seek(UINT64_MAX)&&transport.position()==777);
+    transport.play();
+    assert(transport.advance(128).start==777);
+    transport.stop();transport.play();
+    assert(transport.advance(128).start==0);
     auto page=Timeline::at(10*BeatClock::bar);
     assert(page.first==8*BeatClock::bar&&page.fraction(12*BeatClock::bar)==.5);
     Timeline full{0,20*BeatClock::bar};
