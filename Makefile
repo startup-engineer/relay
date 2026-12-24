@@ -4,17 +4,19 @@ HOST_SOURCES := $(wildcard Sources/Relay/*.h Sources/Relay/*.mm)
 build/relay: Sources/Relay/main.mm $(HOST_SOURCES) Makefile
 	@mkdir -p build
 	$(CXX) $(FLAGS) $< -o $@
-test: build/clip-test build/sampler-test build/concurrency-test build/midi-test build/relay build/project-test build/engine-test
+test-core: build/clip-test build/sampler-test build/concurrency-test build/midi-test build/relay build/project-test build/engine-test
 	./build/clip-test
 	./build/sampler-test
 	./build/concurrency-test
 	./build/midi-test
 	python3 tests/engine.py
 	./build/project-test
+
+test: test-core
 	python3 tests/check.py
 run: build/relay
 	./relay open Serum2
-.PHONY: test run
+.PHONY: test test-core run
 
 build/project-test: tests/project.mm Sources/Relay/Project.h Sources/Relay/Clip.h Sources/Relay/ClipDocument.h Sources/Relay/Transport.h Sources/Relay/BeatClock.h
 	@mkdir -p build
@@ -70,3 +72,8 @@ build/benchmark: tests/benchmark.mm build/relay
 .PHONY: benchmark
 benchmark: build/benchmark
 	./build/benchmark
+
+.PHONY: compare
+compare: build/benchmark
+	@test -n "$(BASELINE)" || (echo "Provide BASELINE=path/to/saved/benchmark"; exit 1)
+	python3 tests/compare.py "$(BASELINE)" $(PLUGINS)

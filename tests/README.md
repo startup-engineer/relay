@@ -1,0 +1,38 @@
+# Relay test bench
+
+Run from the checkout root. The offline engine tests create no audio device or MIDI connection. Keep local projects, recordings, benchmark binaries and raw measurements outside Git.
+
+| Command | Coverage |
+| --- | --- |
+| `make test-core` | Deterministic tests without installed instruments |
+| `make test` | Core suite plus isolated plugin probes and Serum2 save, restore and restart |
+| `make benchmark` | Offline sampler render timings |
+| `make compare BASELINE=.local/benchmarks/before` | Alternating baseline and current measurements |
+| `make compare BASELINE=.local/benchmarks/before PLUGINS="Serum2 BA-1"` | Installed AU instruments together, without notes or editors |
+| `make build/sample-file-test` then `build/sample-file-test "/path/to/file.wav"` | Local stereo slice recall, boundary samples and silence |
+| `make undefined-check`, `make address-check`, `make thread-check` | Optional sanitizer runs. Check that instrumentation actually starts. |
+
+## Before changing the renderer
+
+Build the benchmark once on the original revision. Preserve that executable throughout the change.
+
+```sh
+make build/benchmark
+mkdir -p .local/benchmarks
+cp -n build/benchmark .local/benchmarks/before
+```
+
+After editing, run the tests and compare. Use a fresh name for each baseline. Compare only matching benchmark implementations on the same machine with similar power, display and background loads. Run the comparison in isolation from other test jobs. Each pair alternates execution order. The table summarizes four trials by taking the median of each metric and summing overrun counts. Raw trials go in timestamped CSV files under `.local/benchmarks`. Record the two revisions with results in the change description.
+
+Each workload uses 48 kHz, 100 warm-up callbacks and 3,000 timed callbacks per buffer size. Timing includes the renderer and capture ring. The 32 sampler tracks use silent stereo data. Idle tracks do no playback, loops stream full samples, and mono, four and full use 1, 4 and 16 active voices per track. AU timings reflect idle patches. Offline timings exclude hardware scheduling. Investigate repeatable regressions and deadline overruns. Do not treat a single noisy timing as a correctness failure.
+
+## Adding a regression
+
+Reproduce a bug with the smallest deterministic fixture and assert observable output. Keep the failing case when the bug is fixed. Test boundaries on both sides of a buffer and include a negative case when rejecting input. Add new suites to `test-core` if they need no plugins or private assets.
+
+- `sampler.cpp` checks slice boundaries, releases, choke, idle transitions and block-size equivalence.
+- `clip.cpp`, `midi.cpp` and `concurrency.cpp` cover timing, event ownership, publication and recovery.
+- `engine.mm` covers the integrated offline graph, loading, revision conflicts, transport, timing counters and silent capture. `engine.py` creates its temporary fixture.
+- `project.mm` covers document validation and mixer behavior. `check.py` probes local plugins in an isolated temporary session.
+
+For live acceptance, compare the same saved project, selected track, visible editors and display rate. Inspect the DSP indicator and `./relay status` during playback. Verify moving playheads, preview while looping, keyboard input and audible tails separately. Keep the hardware, plugin and listening limits in the report.
