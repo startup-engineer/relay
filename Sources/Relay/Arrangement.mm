@@ -45,6 +45,18 @@ static double tick(){return displayedFrame()/BeatClock{rate,double(engine.transp
   [ink(!enabled?0xd5d4cb:selected?0xfaf9f4:0xe8e7df)setFill];[path fill];
   [ink(selected?0x717269:0xb2b0a6)setStroke];path.lineWidth=1;[path stroke];
  };
+ // Fit the entire trace inside its outline. Cropping would drop the
+ // transient on the downbeat. Keep the same transform across page breaks.
+ auto beginContent=[&](double start,double length){
+  [NSGraphicsContext saveGraphicsState];
+  double left=x(start),span=x(start+length)-left;
+  if(span<=6)return;
+  auto transform=[NSAffineTransform transform];
+  [transform translateXBy:left+2 yBy:0];
+  [transform scaleXBy:(span-5)/span yBy:1];
+  [transform translateXBy:-left yBy:0];
+  [transform concat];
+ };
  auto trace=[&](double start,WaveView source,NSRect band,double velocity){
   double left=x(start),span=source.count/fpt*w/Timeline::span;
   if(left>=w||left+span<=0||span<=0)return;
@@ -59,6 +71,18 @@ static double tick(){return displayedFrame()/BeatClock{rate,double(engine.transp
  };
  const bool audio=v.sampler&&v.playing;
  NSRect band=self.bounds;
+ // An unsequenced sampler still has a source. Show it once, outside
+ // transport time, so it cannot be mistaken for a repeating clip.
+ if(v.sampler&&!audio&&!notes.count){
+  NSRect well=NSMakeRect(6,6,222,h-12);
+  [ink(0x96968e)setStroke];
+  CGFloat dash[]={3,3};
+  auto border=[NSBezierPath bezierPathWithRect:NSInsetRect(well,.5,.5)];
+  [border setLineDash:dash count:2 phase:0];[border stroke];
+  type(@"SOURCE   /   LOOP OFF",15,9,muted);
+  auto preview=stereoPath(v.sample,{0,v.length()},NSMakeRect(15,26,204,h-36),scale,1);
+  [ink(0x85857c)setStroke];[preview stroke];
+ }
  if(audio){
   if(notes.count)band.size.height=h/2;
   double length=v.length()/fpt;
@@ -68,7 +92,9 @@ static double tick(){return displayedFrame()/BeatClock{rate,double(engine.transp
    type(@"Short loop",8,NSMidY(band)-7,muted);
   }else page.cycles(length,true,[&](double start){
    outline(start,start+length,band,true);
+   beginContent(start,length);
    [ink(_quiet?0xa4a399:graphite)setStroke];trace(start,{0,v.length()},band,1);
+   [NSGraphicsContext restoreGraphicsState];
   });
   band.origin.y=h/2;
  }
@@ -81,6 +107,7 @@ static double tick(){return displayedFrame()/BeatClock{rate,double(engine.transp
   }
   page.cycles(length,[clip[@"loop"] boolValue],[&](double start){
    outline(start,start+length,band,enabled);
+   beginContent(start,length);
    unsigned tone=_quiet||!enabled?0x9e9d95:graphite;
    [ink(tone)setStroke];[ink(tone)setFill];
    for(NSDictionary *note in notes){
@@ -97,6 +124,7 @@ static double tick(){return displayedFrame()/BeatClock{rate,double(engine.transp
      trace(tick,{a,std::min(b-a,unsigned(std::round(duration*fpt)))},band,[note[@"velocity"] doubleValue]/127.);
     }
    }
+   [NSGraphicsContext restoreGraphicsState];
   });
  }
  for(int i=1;i<32;i++){

@@ -1,13 +1,13 @@
 // Native button tracking, focus and accessibility with a matte keycap.
 @interface Keycap:NSButton
-@property BOOL lit,transport;
+@property BOOL lit,transport,toggleKey;
 @end
 @implementation Keycap
 -(void)drawRect:(NSRect)dirtyRect{
- BOOL down=self.highlighted||self.lit;
+ BOOL down=self.highlighted||self.lit||(self.toggleKey&&self.state==NSControlStateValueOn);
  NSRect box=NSInsetRect(self.bounds,2,2);
- auto shape=[NSBezierPath bezierPathWithRoundedRect:box xRadius:4 yRadius:4];
- NSColor *top=ink(down?0x464741:0xfaf9f5),*base=ink(down?0x2f302b:0xe5e3db);
+ auto shape=[NSBezierPath bezierPathWithRoundedRect:box xRadius:1 yRadius:1];
+ NSColor *top=ink(down?0x464741:0xf6f5ee),*base=ink(down?0x2f302b:0xeae9e1);
  if(self.lit&&[self.title isEqual:@"S"])top=base=ink(0xa64015);
  [[[NSGradient alloc]initWithStartingColor:top endingColor:base]drawInBezierPath:shape angle:90];
  [ink(down?0x30322e:0xaba99f)setStroke];shape.lineWidth=.75;[shape stroke];
@@ -40,3 +40,53 @@ static NSString *mixReadout(BOOL pan,double value){
  if(pan)return fabs(value)<.005?@"C":[NSString stringWithFormat:@"%@ %.0f",value<0?@"L":@"R",100*fabs(value)];
  return value>0?[NSString stringWithFormat:@"%.1f",20*log10(value)]:@"−∞";
 }
+
+static Keycap *toggleKey(NSView *view,NSString *name,NSRect frame,SEL action){
+ auto key=cap(view,name,frame,action);
+ key.target=view;key.toggleKey=YES;
+ [key setButtonType:NSButtonTypeToggle];
+ return key;
+}
+
+// Keep AppKit's hit testing, keyboard increments and value accessibility.
+@interface FaderCell:NSSliderCell
+@end
+@implementation FaderCell
+-(void)drawBarInside:(NSRect)rect flipped:(BOOL)flipped{
+ NSRect rail=NSMakeRect(NSMinX(rect),floor(NSMidY(rect))-1,NSWidth(rect),2);
+ [ink(0x99998f)setFill];NSRectFill(rail);
+ CGFloat value=(self.doubleValue-self.minValue)/(self.maxValue-self.minValue);
+ CGFloat origin=self.minValue<0?.5:0;
+ [ink(0x464741)setFill];
+ NSRectFill(NSMakeRect(NSMinX(rail)+NSWidth(rail)*std::min(origin,value),rail.origin.y,
+                       NSWidth(rail)*fabs(value-origin),2));
+}
+-(void)drawKnob:(NSRect)rect{
+ CGFloat x=round(NSMidX(rect)),y=round(NSMidY(rect));
+ [ink(0x363731)setFill];NSRectFill(NSMakeRect(x-5,y-8,10,16));
+ [ink(0xecebe4)setFill];NSRectFill(NSMakeRect(x-.5,y-6,1,12));
+}
+@end
+@interface Fader:NSSlider
+@end
+@implementation Fader
++(Class)cellClass{return FaderCell.class;}
+@end
+
+@interface SelectorKey:NSPopUpButton
+@end
+@implementation SelectorKey
+-(void)drawRect:(NSRect)dirty{
+ NSRect box=NSInsetRect(self.bounds,2,2);
+ [ink(0xf3f2eb)setFill];NSRectFill(box);
+ [ink(0x9b9b91)setFill];NSFrameRect(box);
+ NSDictionary *attrs=@{NSFontAttributeName:[NSFont systemFontOfSize:12 weight:NSFontWeightMedium],
+                       NSForegroundColorAttributeName:ink(0x292a26)};
+ [self.titleOfSelectedItem drawInRect:NSMakeRect(10,round(NSMidY(box))-8,NSWidth(box)-26,16) withAttributes:attrs];
+ CGFloat x=NSMaxX(box)-11,y=NSMidY(box);
+ auto arrow=[NSBezierPath bezierPath];
+ [arrow moveToPoint:NSMakePoint(x-4,y-2)];[arrow lineToPoint:NSMakePoint(x,y+2)];
+ [arrow lineToPoint:NSMakePoint(x+4,y-2)];arrow.lineWidth=1.5;
+ [ink(0x363731)setStroke];[arrow stroke];
+}
+@end

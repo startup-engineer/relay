@@ -13,7 +13,8 @@ static NSString *noteName(unsigned key){
  SliceMap draft;
  WaveView view;
  unsigned focused;
- NSSegmentedControl *zoom;
+ NSInteger zoomMode;
+ Keycap *zoomKeys[3];
  CGFloat cachedScale,cachedWidth;
  NSSlider *amplitude;
  NSTextField *heading,*hint;
@@ -35,20 +36,28 @@ static SliceEditor *editorPanel;
  return 16+[self span]*view.fraction(std::round(e*t->length()));
 }
 -(void)scale:(id)sender{waveform=nil;displayedKey=-2;self.needsDisplay=YES;}
--(void)zoom:(id)sender{
+-(void)showZoom:(NSInteger)mode{
+ zoomMode=mode;
+ for(int i=0;i<3;i++){
+  zoomKeys[i].lit=i==mode;
+  zoomKeys[i].needsDisplay=YES;
+ }
+}
+-(void)zoom:(NSButton*)sender{
+ if(sender)[self showZoom:sender.tag];
  auto t=[self track];if(!t)return;
  unsigned a=t->slices.boundary(focused,t->length());
  unsigned b=t->slices.boundary(focused+1,t->length());
  view={0,t->length()};
- if(zoom.selectedSegment==1)view={a,b-a};
- if(zoom.selectedSegment==2)view={a,std::min(b-a,800u)};
+ if(zoomMode==1)view={a,b-a};
+ if(zoomMode==2)view={a,std::min(b-a,800u)};
  [self scale:nil];
 }
 -(void)zoomAt:(NSEvent*)e factor:(double)factor{
  auto t=[self track];if(!t||drag)return;
  auto p=[self convertPoint:e.locationInWindow fromView:nil];
  view=view.zoom((p.x-16)/[self span],factor,t->length());
- zoom.selectedSegment=-1;[self scale:nil];
+ [self showZoom:-1];[self scale:nil];
 }
 -(void)magnifyWithEvent:(NSEvent*)e{[self zoomAt:e factor:exp(-e.magnification)];}
 -(void)scrollWheel:(NSEvent*)e{
@@ -56,7 +65,7 @@ static SliceEditor *editorPanel;
  if(fabs(e.scrollingDeltaX)>fabs(e.scrollingDeltaY)){
   double shift=e.scrollingDeltaX*view.count/[self span];
   view.start=unsigned(std::clamp(round(view.start-shift),0.,double(t->length()-view.count)));
-  zoom.selectedSegment=-1;[self scale:nil];
+  [self showZoom:-1];[self scale:nil];
  }else [self zoomAt:e factor:exp(-e.scrollingDeltaY*(e.hasPreciseScrollingDeltas?.01:.18))];
 }
 -(void)viewDidChangeBackingProperties{[super viewDidChangeBackingProperties];[self scale:nil];}
@@ -67,7 +76,7 @@ static SliceEditor *editorPanel;
  if(self.hidden){trackID=0;return;}
  if(trackID!=t->port.id){
   view={0,t->length()};focused=0;waveform=nil;
-  zoom.selectedSegment=0;
+  [self showZoom:0];
  }
  focused=std::min(focused,t->slices.count-1);
  trackID=t->port.id;
@@ -75,34 +84,37 @@ static SliceEditor *editorPanel;
  if(!heading){
   line=playhead(self,50,155,white);
   heading=label(self,@"",NSMakeRect(16,15,311,24),15,Layout::graphite);
-  chokeButton=[NSButton checkboxWithTitle:@"Choke" target:self action:@selector(toggleChoke:)];
-  chokeButton.frame=NSMakeRect(334,13,91,25);
+  chokeButton=toggleKey(self,@"Choke",NSMakeRect(334,11,78,29),@selector(toggleChoke:));
   chokeButton.toolTip=@"Each new chop fades out the previous chop on this sampler only.";
-  [self addSubview:chokeButton];
+
   label(self,@"FIRST KEY",NSMakeRect(420,19,70,16),10,Layout::muted);
-  first=[[NSPopUpButton alloc]initWithFrame:NSMakeRect(487,10,139,32) pullsDown:NO];
+  first=[[SelectorKey alloc]initWithFrame:NSMakeRect(487,10,139,32) pullsDown:NO];
   first.target=self;first.action=@selector(rootChanged:);[self addSubview:first];
-  useKey=button(self,@"Use last key",NSMakeRect(625,10,123,32),@selector(lastKey:));
+  useKey=cap(self,@"Use last key",NSMakeRect(625,10,123,32),@selector(lastKey:));
   useKey.target=self;
-  undo=button(self,@"Undo",NSMakeRect(748,10,76,32),@selector(undoCut:));undo.target=self;
+  undo=cap(self,@"Undo",NSMakeRect(748,10,76,32),@selector(undoCut:));undo.target=self;
   label(self,@"DIVIDE",NSMakeRect(16,223,58,20),11,Layout::muted);
   int i=0;
   for(int n:{1,4,8,16,32}){
    NSString *text=n==1?@"Reset":[NSString stringWithFormat:@"%d",n];
-   NSButton *b=button(self,text,NSMakeRect(68+i*64,215,65,31),@selector(divide:),n);
+   NSButton *b=cap(self,text,NSMakeRect(68+i*64,215,65,31),@selector(divide:),n);
    b.target=self;++i;
   }
   hint=label(self,@"",NSMakeRect(398,222,645,20),13,Layout::muted);
   hint.alignment=NSTextAlignmentRight;
-  zoom=[NSSegmentedControl segmentedControlWithLabels:@[@"Full",@"Slice",@"Attack"] trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(zoom:)];
-  zoom.frame=NSMakeRect(838,12,206,28);zoom.selectedSegment=0;[self addSubview:zoom];
-  amplitude=[NSSlider sliderWithValue:1 minValue:.25 maxValue:4 target:self action:@selector(scale:)];
+  NSArray *modes=@[@"Full",@"Slice",@"Attack"];
+  for(int i=0;i<3;i++){
+   zoomKeys[i]=cap(self,modes[i],NSMakeRect(836+69*i,11,69,29),@selector(zoom:),i);
+   zoomKeys[i].target=self;
+  }
+  [self showZoom:0];
+  amplitude=[Fader sliderWithValue:1 minValue:.25 maxValue:4 target:self action:@selector(scale:)];
   amplitude.frame=NSMakeRect(116,251,115,24);amplitude.toolTip=@"Waveform gain (display only)";
   [self addSubview:amplitude];
   label(self,@"DISPLAY GAIN",NSMakeRect(16,258,96,18),10,Layout::muted);
   label(self,@"Double-click to zoom  ·  Scroll to zoom or pan  ·  Option-click to split  ·  Drag to move  ·  Right-click to merge",NSMakeRect(261,255,775,22),12,Layout::muted);
  }
- if(zoom.selectedSegment>0)[self zoom:nil];
+ if(zoomMode>0)[self zoom:nil];
  heading.stringValue=[NSString stringWithFormat:@"SAMPLER    /    %.2f s    /    %@",t->length()/rate,engine.project.tracks[engine.selected()][@"name"]];
  chokeButton.state=t->sampler->choke.load()?NSControlStateValueOn:NSControlStateValueOff;
  [first removeAllItems];
@@ -227,7 +239,7 @@ static SliceEditor *editorPanel;
  drag=[self marker:x];
  if(!drag){
   focused=draft.slice(x);displayedKey=-2;self.needsDisplay=YES;
-  if(e.clickCount==2){zoom.selectedSegment=1;[self zoom:nil];}
+  if(e.clickCount==2){[self showZoom:1];[self zoom:nil];}
   else t->sampler->preview(focused);
  }
 }

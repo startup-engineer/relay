@@ -40,15 +40,14 @@ static PianoRoll *roll;
 static Keycap *editorSwitch;
 @implementation PianoRoll
 -(NSButton*)control:(NSString*)title x:(int)x y:(int)y width:(int)w action:(SEL)action {
- auto b=button(self,title,NSMakeRect(x,y,w,30),action);b.target=self;return b;
+ auto b=cap(self,title,NSMakeRect(x,y,w,30),action);b.target=self;return b;
 }
 -(NSPopUpButton*)menuAt:(int)x width:(int)w action:(SEL)action {
- auto m=[[NSPopUpButton alloc]initWithFrame:NSMakeRect(x,5,w,28) pullsDown:NO];
+ auto m=[[SelectorKey alloc]initWithFrame:NSMakeRect(x,5,w,28) pullsDown:NO];
  m.target=self;m.action=action;[self addSubview:m];return m;
 }
 -(NSButton*)check:(NSString*)title at:(int)x{
- auto b=[NSButton checkboxWithTitle:title target:self action:@selector(options:)];
- b.frame=NSMakeRect(x,7,84,24);[self addSubview:b];return b;
+ return toggleKey(self,title,NSMakeRect(x,5, [title isEqual:@"Loop"]?62:84,28),@selector(options:));
 }
 -(instancetype)initWithFrame:(NSRect)frame {
  if(!(self=[super initWithFrame:frame]))return nil;
@@ -72,7 +71,7 @@ static Keycap *editorSwitch;
  [self control:@"−" x:942 y:4 width:40 action:@selector(keys:)].tag=-12;
  [self control:@"+" x:994 y:4 width:40 action:@selector(keys:)].tag=12;
  velocityLabel=label(self,@"",NSMakeRect(16,258,112,24),13,mint);
- velocity=[NSSlider sliderWithValue:100 minValue:1 maxValue:127 target:self action:@selector(level:)];
+ velocity=[Fader sliderWithValue:100 minValue:1 maxValue:127 target:self action:@selector(level:)];
  velocity.frame=NSMakeRect(133,252,161,26);velocity.continuous=NO;[self addSubview:velocity];
  [self control:@"Delete note" x:303 y:250 width:120 action:@selector(remove:)];
  hint=label(self,@"",NSMakeRect(439,258,450,24),12,dim);

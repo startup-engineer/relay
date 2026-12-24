@@ -28,6 +28,17 @@ static constexpr unsigned mint=0xe1e1d5,white=0xf7f6ee,dim=0xbcbcb1,bg=0x1c1d1a;
 static NSTextField *activity,*master,*titleLabel;
 static NSWindow *mainWindow;
 static NSPopUpButton *picker;
+// Non-overlay scroll bars can reduce the viewport by a few points.
+// Always pin the channel strips to the ruler, including during momentum.
+@interface TrackViewport:NSClipView
+@end
+@implementation TrackViewport
+-(NSRect)constrainBoundsRect:(NSRect)proposed{
+ NSRect result=[super constrainBoundsRect:proposed];
+ result.origin.x=0;
+ return result;
+}
+@end
 static NSScrollView *scroll;
 static NSString *currentPath;
 static BOOL dirty;
@@ -151,7 +162,7 @@ static id desktopCommand(NSDictionary *q){
   for(int j=0;j<2;j++){
    NSString *key=j?@"pan":@"gain";
    auto value=[t[key] doubleValue];
-   auto slider=[NSSlider sliderWithValue:value minValue:j?-1:0 maxValue:1 target:self action:@selector(slide:)];
+   auto slider=[Fader sliderWithValue:value minValue:j?-1:0 maxValue:1 target:self action:@selector(slide:)];
    slider.frame=NSMakeRect(sidebar+lane+10,10+j*29,99,25);slider.tag=2*i+j;
    slider.continuous=YES;slider.toolTip=j?@"Pan":@"Level (dB)";
    slider.accessibilityLabel=slider.toolTip;[strip addSubview:slider];
@@ -163,6 +174,7 @@ static id desktopCommand(NSDictionary *q){
    [b setButtonType:NSButtonTypeToggle];b.state=[t[flag] boolValue];b.lit=b.state;
   }
  }
+ scroll.hasVerticalScroller=NSHeight(list.frame)>available;
  scroll.documentView=list;
  if(engine.selected()!=NSNotFound)[list scrollRectToVisible:NSMakeRect(0,engine.selected()*row,width,row)];
  [ruler advance:nil];
@@ -298,7 +310,7 @@ static void buildWindow(){
  }
  auto speed=label(header,@"",NSMakeRect(658,17,123,32),20,graphite);
  master=label(header,@"",NSMakeRect(780,23,257,24),13,graphite);master.alignment=NSTextAlignmentRight;
- picker=[[NSPopUpButton alloc]initWithFrame:NSMakeRect(12,71,160,29) pullsDown:NO];
+ picker=[[SelectorKey alloc]initWithFrame:NSMakeRect(12,71,160,29) pullsDown:NO];
  NSString *dir=@"/Library/Audio/Plug-Ins/Components";
  for(NSString *file in [[[NSFileManager defaultManager]contentsOfDirectoryAtPath:dir error:nil] sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)]){
   if(![file.pathExtension isEqual:@"component"])continue;
@@ -318,7 +330,11 @@ static void buildWindow(){
  cap(v,@"Save As…",NSMakeRect(950,69,96,31),@selector(saveAs:));
  ruler=[[Ruler alloc]initWithFrame:NSMakeRect(0,top-25,width,24)];[v addSubview:ruler];
  scroll=[[NSScrollView alloc]initWithFrame:NSMakeRect(0,top,width,height-top-324)];
- scroll.drawsBackground=NO;scroll.hasVerticalScroller=YES;scroll.scrollerStyle=NSScrollerStyleOverlay;[v addSubview:scroll];
+ scroll.contentView=[[TrackViewport alloc]initWithFrame:scroll.bounds];
+ scroll.hasHorizontalScroller=NO;
+ scroll.horizontalScrollElasticity=NSScrollElasticityNone;
+ scroll.verticalScrollElasticity=NSScrollElasticityAutomatic;
+ scroll.drawsBackground=NO;scroll.hasVerticalScroller=NO;scroll.scrollerStyle=NSScrollerStyleOverlay;[v addSubview:scroll];
  editorPanel=[[SliceEditor alloc]initWithFrame:NSMakeRect(0,height-323,width,287)];
  editorPanel.wantsLayer=YES;editorPanel.layer.backgroundColor=ink(paper).CGColor;
  roll=[[PianoRoll alloc]initWithFrame:editorPanel.frame];
