@@ -1,5 +1,7 @@
 //! Validated clips and per-track callback scheduling.
+mod publication;
 use crate::{BeatClock, Block, BAR};
+pub use publication::{clip_channel, ClipPublisher, PublishedPlayer};
 
 pub const MAX_NOTES: usize = 256;
 
