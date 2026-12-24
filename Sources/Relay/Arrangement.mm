@@ -174,7 +174,7 @@ static bool quietLane(const Track &track,bool solo){
 static NSDictionary *initialPages(RelayProject *next,const TrackGraph &graph,double sampleRate,CGFloat scale){
  using namespace Layout;
  NSMutableDictionary *pages=[NSMutableDictionary dictionary];
- NSRect box=NSMakeRect(0,0,lane,row-1);
+ NSRect box=NSMakeRect(0,0,lane,row);
  bool solo=anySolo(graph);
  for(unsigned i=0;i<graph.size();i++)@autoreleasepool{
   auto &v=*graph[i];
@@ -348,6 +348,9 @@ static bool interpolatingScale=false;
 -(void)animateMix:(Timing)timing;
 -(void)showName:(NSString*)name;
 @end
+static NSRect trackNameFace(bool singleLine){
+ return NSMakeRect(10,singleLine?0:5,134,singleLine?Layout::row:24);
+}
 static NSMenu *colorMenu(NSString *track,NSString *region,bool clip);
 @implementation TrackStrip
 -(NSMenu*)menuForEvent:(NSEvent*)event{return _selectKey.contextMenu();}
@@ -356,7 +359,7 @@ static NSMenu *colorMenu(NSString *track,NSString *region,bool clip);
  if(!(self=[super initWithFrame:NSMakeRect(0,i*row,width,row)]))return nil;
  self.wantsLayer=YES;
  auto t=engine.project.tracks[i];
- _selectKey=keyFace(self,RelayKey::Track,t[@"name"],NSMakeRect(10,5,134,24),@selector(selectRow:),i);
+ _selectKey=keyFace(self,RelayKey::Track,t[@"name"],trackNameFace(false),@selector(selectRow:),i);
  _selectKey.trackNumber=[NSString stringWithFormat:@"%02u",i+1];
  NSString *key=t[@"id"];
  _selectKey.contextMenu=^{return colorMenu(key,nil,false);};
@@ -364,7 +367,7 @@ static NSMenu *colorMenu(NSString *track,NSString *region,bool clip);
  [self showName:t[@"name"]];
  _meter=[[Monitor alloc]initWithFrame:NSMakeRect(sidebar+lane+10,25,68,8)];
  _meter.wantsLayer=YES;_meter.index=i;_meter.toolTip=@"Stereo peak after level and pan, dBFS";[self addSubview:_meter];
- _wave=[[ClipLane alloc]initWithFrame:NSMakeRect(sidebar,0,lane,row-1)];
+ _wave=[[ClipLane alloc]initWithFrame:NSMakeRect(sidebar,0,lane,row)];
  _wave.index=i;
  _wave.wantsLayer=YES;_wave.toolTip=@"Select track · Double-click to edit notes";[self addSubview:_wave];
  return self;
@@ -424,11 +427,12 @@ static NSMenu *colorMenu(NSString *track,NSString *region,bool clip);
  auto t=engine.project.tracks[_wave.index];
  _selectKey.trackColor=TrackColors::base(t);_selectKey.needsDisplay=YES;
  _wave.toolTip=v.regions.loop?@"Drag to move or trim · Double-click to split · Option bypasses snap · Right-click for actions":@"Select track · Double-click to edit notes";
- if(!v.instrument.unit)_source.toolTip=v.regions.loop?@"Fit the shared audio loop":@"Toggle full sample playback independently of the sequencer";
- if(v.regions.loop){
-  unsigned long count=[t[@"regions"] count];
-  _source.title=[NSString stringWithFormat:@"%lu region%@",count,count==1?@"":@"s"];
- }else _source.title=v.instrument.unit?@"Editor":v.playing?@"Loop on":@"Loop off";
+ bool arranged=v.regions.loop!=0;
+ if(_source.hidden!=arranged){
+  _source.hidden=arranged;
+  _selectKey.frame=NSInsetRect(trackNameFace(arranged),-2,-4);
+ }
+ _source.title=v.instrument.unit?@"Editor":v.playing?@"Loop on":@"Loop off";
  _source.accessibilityLabel=_source.title;
  for(int j=0;j<2;j++){
   double value=[t[j?@"pan":@"gain"] doubleValue];

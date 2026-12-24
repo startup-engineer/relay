@@ -258,7 +258,7 @@ static void redrawTheme(NSView *view){
   @try{showPlugin(v,true);}
   @catch(NSException *e){alert(e.reason);}
  }else{
-  if(v.regions.loop){[ruler zoomControl:nil];return;}
+  if(v.regions.loop)return;
   setSampleLoop(unsigned(b.tag),!v.playing);
   [scroll.rows[b.tag] syncMix];
   changed(v.playing?@"Full loop enabled":@"Full loop disabled   /   Keyboard chops remain active");

@@ -97,7 +97,7 @@ static double laneHeight(unsigned i){
  double scale=[self framesPerPoint];
  page.cycles(clock.tick(plan.loop),true,[&](double origin){
   double x=page.fraction(origin)*NSWidth(self.bounds)+span.start/scale;
-  NSRect box=NSMakeRect(x,0,(span.end-span.start)/scale,laneHeight(_index)-1);
+  NSRect box=NSMakeRect(x,0,(span.end-span.start)/scale,laneHeight(_index));
   if(preview){
    [[ink(0xbc4815) colorWithAlphaComponent:.15]setFill];
    NSRectFillUsingOperation(box,NSCompositingOperationSourceOver);
