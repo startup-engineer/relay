@@ -41,20 +41,17 @@ struct Track {
  }
 };
 #include "TrackGraph.h"
-// A single engine owns the active document and its matching render objects.
-// Control thread only. Prepare resources first, publish while exclusive,
-// and destroy retired tracks after the callback can use the new graph.
-// If a callback is already in flight, Core Audio provides the lifecycle
-// barrier. Never wait or take a lock on the render thread.
-template<class Publish>
-static void publishGraph(Publish publish){
- RenderAccess::Claim claim(renderAccess);
- if(claim){publish();return;}
- require(output!=nullptr,@"Audio engine is busy");
- check(AudioOutputUnitStop(output),@"Stop playback");
- @try{publish();}
- @finally{check(AudioOutputUnitStart(output),@"Restart playback");}
-}
+// Control thread only. A stopped output unit is retained for a Play retry.
+struct GraphOutput {
+ decltype(&AudioOutputUnitStop) stop=AudioOutputUnitStop;
+ decltype(&AudioOutputUnitStart) start=AudioOutputUnitStart;
+ OSStatus restartError=noErr;
+ bool available() const {return output&&!restartError;}
+ bool retry(){
+  if(restartError&&output)restartError=start(output);
+  return restartError==noErr;
+ }
+};
 
 // One callback borrows the device timestamp and reusable stereo scratch.
 struct RenderBlock {
@@ -138,6 +135,24 @@ struct Engine {
  RelayProject *project=nil;
  uint64_t nextID=1;
  TrackGraph voices;
+ GraphOutput audio;
+
+ // Prepare first, publish while exclusive, then retire old tracks off render.
+ // Stop failure precedes the commit. Restart failure cannot undo publication:
+ // let the caller finalize revision, save target and UI before any further edit.
+ template<class Publish>
+ void publishGraph(Publish publish){
+  RenderAccess::Claim claim(renderAccess);
+  if(claim){publish();return;}
+  require(audio.available(),@"Audio engine is busy");
+  check(audio.stop(output),@"Stop playback");
+  @try{publish();}
+  @finally{
+   audio.restartError=audio.start(output);
+   if(audio.restartError)transport.pause();
+  }
+ }
+
 float scratch[2][blockLimit];
 std::atomic<float> masterPeak{0};
 OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n,AudioBufferList *io){

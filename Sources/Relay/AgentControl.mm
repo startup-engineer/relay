@@ -80,7 +80,8 @@ static NSDictionary *readProject(){
  NSMutableArray *rows=[NSMutableArray array];
  for(unsigned i=0;i<engine.voices.size();i++)[rows addObject:readTrack(i,false)];
  NSDictionary *status=legacyCommand(@{@"op":@"status"});
- return @{@"transport":[status dictionaryWithValuesForKeys:@[@"transportMode",@"transportFrame",@"bar",@"beat",@"tick",@"running"]],
+ return @{@"audio":status[@"audio"],@"audioRestartError":status[@"audioRestartError"],
+          @"transport":[status dictionaryWithValuesForKeys:@[@"transportMode",@"transportFrame",@"bar",@"beat",@"tick",@"running"]],
           @"revision":projectRevision(),@"path":currentPath?:@"",@"selected":engine.project.selected,
           @"tracks":rows,@"dirty":@(dirty),@"needsSave":@(needsSavePrompt()),@"bpm":@(engine.project.bpm),
           @"ppq":@(BeatClock::ppq),@"rate":@(rate),@"version":@2};
@@ -100,6 +101,7 @@ static NSDictionary *scheduleOperation(NSString *op,void (^start)(MediaCompletio
   NSMutableDictionary *r=[receipt mutableCopy];
   r[@"status"]=error?@"failed":@"succeeded";
   r[@"revision"]=projectRevision();
+  if(engine.audio.restartError)r[@"audioRestartError"]=@(engine.audio.restartError);
   if(error)[r addEntriesFromDictionary:controlError(error)];
   else{r[@"selected"]=engine.project.selected;r[@"path"]=currentPath?:@"";}
   operations[operations.count-1]=[r copy];

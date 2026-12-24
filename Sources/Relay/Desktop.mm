@@ -122,7 +122,7 @@ static id legacyCommand(NSDictionary *q){
   return @{@"backend":renderBackend,@"revision":projectRevision(),@"path":currentPath?:@"",@"recentTimelineGaps":uiStats.recent?:@[],@"startingDevices":@(startingDevices),
    @"loadMs":uiStats.timings(),@"timelineGapsOver50ms":@(uiStats.gaps),@"lastTimelineGapMs":@(uiStats.lastGap),
    @"choosingFile":@(fileChooser!=nil),@"loadingSamples":@(loadingSamples),@"render":render,@"rollRefreshHz":@(roll.refreshHz),@"bpm":@(engine.transport.bpm()),@"bar":@(p.bar),@"beat":@(p.beat),@"tick":@(p.tick),@"sampler":sampler,@"transportMode":state,@"running":@(mode==Transport::Mode::Playing),@"transportFrame":@(frame),@"midiOn":@(box?box->on.load():0),@"midiOff":@(box?box->off.load():0),
-   @"midiDrops":@(input.drops.load()),@"held":@(input.held.load()),@"unmatched":@(input.unmatched.load()),@"resets":@(input.resets.load()),@"midiErrors":@(box?box->failures.load():0),@"peak":@(engine.masterPeak.load()),@"tracks":rows,@"selected":engine.project.selected,@"plugin":au&&au->plugin?au->plugin:@"",@"parameters":@(au?au->params.count:0),@"audio":@(output!=nullptr),@"rate":@(rate),@"frames":@(frames.load()),@"midiSources":@(sources),@"pid":@(getpid()),@"dirty":@(dirty)};
+   @"midiDrops":@(input.drops.load()),@"held":@(input.held.load()),@"unmatched":@(input.unmatched.load()),@"resets":@(input.resets.load()),@"midiErrors":@(box?box->failures.load():0),@"peak":@(engine.masterPeak.load()),@"tracks":rows,@"selected":engine.project.selected,@"plugin":au&&au->plugin?au->plugin:@"",@"parameters":@(au?au->params.count:0),@"audio":@(engine.audio.available()),@"audioRestartError":@(engine.audio.restartError),@"rate":@(rate),@"frames":@(frames.load()),@"midiSources":@(sources),@"pid":@(getpid()),@"dirty":@(dirty)};
  }
  if([op isEqual:@"select"]){
   require([[engine.project.tracks valueForKey:@"id"] containsObject:q[@"track"]],@"Unknown track");
@@ -130,7 +130,10 @@ static id legacyCommand(NSDictionary *q){
   return desktopCommand(@{@"op":@"status"});
  }
  if([op isEqual:@"quit"]){dispatch_async(dispatch_get_main_queue(),^{[NSApp terminate:nil];});return @{@"ok":@YES};}
- if([op isEqual:@"capture"])return capture([q[@"seconds"] doubleValue]);
+ if([op isEqual:@"capture"]){
+  require(!engine.audio.restartError,@"Audio offline. Press Play to retry.");
+  return capture([q[@"seconds"] doubleValue]);
+ }
  require(au&&au->unit,@"Select an instrument track first");
  if([op isEqual:@"save"]||[op isEqual:@"restore"]){
   require([q[@"slot"] isKindOfClass:NSString.class]&&[q[@"slot"] length]&&[q[@"slot"] length]<=14,@"Use up to 14 characters for desktop snapshots");
@@ -474,11 +477,19 @@ static void discoverInstruments(NSPopUpButton *menu){
   }
   updateLabel(speed,[NSString stringWithFormat:@"%u BPM",engine.transport.bpm()]);
   updateLabel(counts,box?[NSString stringWithFormat:@"MIDI   %u on   /   %u off",box->on.load(),box->off.load()]:@"No MIDI target");
-  updateLabel(master,startingDevices?@"Connecting audio…":output?[NSString stringWithFormat:@"MASTER    %.1f dBFS",20*log10(std::max(.00001f,engine.masterPeak.load()))]:@"Audio unavailable   /   Reopen Relay to retry");
+  if(startingDevices)updateLabel(master,@"Connecting audio…");
+  else if(engine.audio.restartError)updateLabel(master,@"Audio offline · Play to retry");
+  else if(!output)updateLabel(master,@"Audio unavailable   /   Reopen Relay to retry");
+  else updateLabel(master,[NSString stringWithFormat:@"MASTER    %.1f dBFS",20*log10(std::max(.00001f,engine.masterPeak.load()))]);
   NSRect visible=scroll.documentVisibleRect;
   for(TrackStrip *strip in scroll.rows)
    if(NSIntersectsRect(strip.frame,visible))[strip.meter tick];
-  for(unsigned i=0;i<engine.voices.size();i++)if(engine.voices[i]->error.load())master.stringValue=[NSString stringWithFormat:@"Track %d render error %d",i+1,engine.voices[i]->error.load()];
+  if(engine.audio.available()){
+   for(unsigned i=0;i<engine.voices.size();i++){
+    int error=engine.voices[i]->error.load();
+    if(error)master.stringValue=[NSString stringWithFormat:@"Track %d render error %d",i+1,error];
+   }
+  }
 }
 @end
 // A callback may run during device setup but cannot access the unpublished engine.
