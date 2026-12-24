@@ -90,3 +90,10 @@ The engine tests cover exclusive graph publication, bounded silence during a
 handoff, stale loads, failed decoding and first-page eligibility. Desktop tests
 also check preservation of dirty sessions and changed selections. Test actual
 hardware startup, file authorization dialogs and third-party AU startup manually.
+
+To compare UI revisions, run `make build/desktop-clicks build/paint-test build/lane-redraw`
+on each version. Copy the baseline binaries into a separate directory before
+rebuilding. Run `python3 tests/compare_ui.py BASELINE_DIRECTORY --project PATH`
+to alternate five pairs of trials. Omit the project for synthetic fixtures only.
+The summary reports medians of each trial's statistic, including its worst
+scroll step. Use the same machine and project for both builds.

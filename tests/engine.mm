@@ -301,14 +301,20 @@ int main(int argc,char **argv){@autoreleasepool{
  auto next=[RelayProject read:[NSDictionary dictionaryWithContentsOfFile:dest]];
  uint64_t revision=documentRevision;
  __block bool loaded=false;
- @try{readProject(path);assert(false);}@catch(NSException *e){assert(engine.published==1);}
- prepareMedia(dest,nil,^(RelayProject *prepared,SampleBatch &batch,NSDictionary *,CGFloat){
+ @try{PreparedProject{}.read(path,rate);assert(false);}@catch(NSException *e){assert(engine.published==1);}
+ const double sampleRate=rate;
+ loadMedia<PreparedProject>(@"Loading",^(PreparedProject &media){
+  assert(!NSThread.isMainThread);
+  media.read(dest,sampleRate);
+ },^(PreparedProject &media){
+  auto prepared=media.project;
+  auto &batch=media.samples;
   assert(prepared!=next&&[prepared.document isEqual:next.document]);
   assert([NSThread isMainThread]&&batch.size()==2);
   auto pcm=batch[0].pcm.data();
-  @try{installProject(prepared,batch,revision);assert(false);}
+  @try{installProject(media,revision);assert(false);}
   @catch(NSException *e){assert(engine.published==1&&engine.project!=next);}
-  installProject(prepared,batch,documentRevision);
+  installProject(media,documentRevision);
   assert(engine.voices[0]->sample.pcm.data()==pcm);
   loaded=true;
  });
@@ -318,6 +324,17 @@ int main(int argc,char **argv){@autoreleasepool{
  while(!loaded&&deadline.timeIntervalSinceNow>0)
   [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.01]];
  assert(loaded&&!loadingSamples&&engine.published==2);
+ __block bool imported=false;
+ loadMedia<SampleData>(@"Import",^(SampleData &sample){
+  assert(!NSThread.isMainThread);
+  sample=decodeSample(path,sampleRate);
+ },^(SampleData &sample){
+  assert(NSThread.isMainThread&&!sample.pcm.empty());
+  imported=true;
+ });
+ while(!imported&&deadline.timeIntervalSinceNow>0)
+  [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.01]];
+ assert(imported&&!loadingSamples);
  @try{loadSamples(invalid.tracks,rate);assert(false);}
  @catch(NSException *e){assert([engine.project.document isEqual:next.document]);}
  engine.removeTrack(1);

@@ -57,6 +57,7 @@ static void alert(NSString *message){
 static void updateLabel(NSTextField *field,NSString *text){
  if(![field.stringValue isEqualToString:text])field.stringValue=text;
 }
+static double mediaReadMs,mediaDecodeMs,mediaPageMs,mediaInstallMs,mediaRefreshMs;
 static double windowMs,deviceMs,discoveryMs,startOutputMs;
 static bool startingDevices=false;
 static double launchTime,refreshTime,firstDisplayMs;
@@ -71,13 +72,13 @@ static void updateDeviceControls(){
  newButton.enabled=openButton.enabled=sampleButton.enabled=!startingDevices;
  instrumentButton.enabled=picker.enabled=!startingDevices&&picker.numberOfItems>0;
 }
+#include "SampleLoader.mm"
 #include "FileChooser.mm"
 #include "StereoPath.mm"
 #include "Hardware.mm"
 #include "Monitor.mm"
 #include "Playhead.mm"
 #include "Arrangement.mm"
-#include "SampleLoader.mm"
 #include "SliceEditor.mm"
 #include "PianoRoll.mm"
 @interface Studio:NSObject<NSApplicationDelegate,NSWindowDelegate>
@@ -158,6 +159,24 @@ static bool needsSavePrompt(){
  if(!currentPath||![engine.project.selected isEqual:savedSelection])return true;
  for(unsigned i=0;i<engine.published;i++)if(engine.voices[i]->instrument.unit)return true;
  return false;
+}
+// Keep presentation work out of the media loader. Page images are optional
+// and the arrangement retains only the images it can use at its current scale.
+struct ProjectOpen {
+ PreparedProject media;
+ NSDictionary *pages=nil;
+ double pageMs=0;
+};
+static void installProject(PreparedProject &media,uint64_t expectedRevision){
+ require(expectedRevision==documentRevision,@"The session changed during loading. Open the project again to continue.");
+ engine.replaceProject(media.project,&media.samples);
+ ++documentRevision;
+}
+static void markSaved(NSString *path){
+ currentPath=path;
+ savedSelection=engine.project.selected;
+ dirty=NO;
+ mainWindow.documentEdited=NO;
 }
 @implementation Studio
 -(void)sequence:(id)sender{presentEditor(sender!=editorSwitch||roll.hidden);}
@@ -277,8 +296,11 @@ static bool needsSavePrompt(){
  NSString *source=picker.titleOfSelectedItem;
  if(b.tag==1){
   chooseFile(@"sample",^(NSString *path){
-   prepareMedia(nil,@[@{@"kind":@"sample",@"source":path}],^(RelayProject *,SampleBatch &samples,NSDictionary *,CGFloat){
-    engine.addTrack(path,@"sample",&samples[0]);
+   const double sampleRate=rate;
+   loadMedia<SampleData>(@"Loading sample…",^(SampleData &sample){
+    sample=decodeSample(path,sampleRate);
+   },^(SampleData &sample){
+    engine.addTrack(path,@"sample",&sample);
     changed([@"Added   /   " stringByAppendingString:path.lastPathComponent]);[self refresh];
    });
   });
@@ -290,7 +312,7 @@ static bool needsSavePrompt(){
 }
 -(BOOL)write:(NSString*)path{
  @try{
-  engine.saveProject(path);++documentRevision;currentPath=path;savedSelection=engine.project.selected;dirty=NO;mainWindow.documentEdited=NO;
+  engine.saveProject(path);++documentRevision;markSaved(path);
   titleLabel.stringValue=path.lastPathComponent.stringByDeletingPathExtension;
   activity.stringValue=[@"Saved   /   " stringByAppendingString:path];return YES;
  }@catch(NSException *e){alert(e.reason);return NO;}
@@ -312,12 +334,22 @@ static bool needsSavePrompt(){
  if(loadingSamples){alert(@"Finish loading samples before changing projects.");return;}
  if(![self canLeave])return;
  const auto revision=documentRevision;
- prepareMedia(path,nil,^(RelayProject *next,SampleBatch &samples,NSDictionary *pages,CGFloat scale){
-  markLoad(@"install");
-  installProject(next,samples,revision);
-  currentPath=path;savedSelection=engine.project.selected;dirty=NO;mainWindow.documentEdited=NO;
+ const double sampleRate=rate;
+ const CGFloat scale=std::max(1.,mainWindow.backingScaleFactor);
+ const unsigned capacity=unsigned(ceil(NSHeight(scroll.contentView.bounds)/Layout::row));
+ loadMedia<ProjectOpen>(@"Loading project…",^(ProjectOpen &job){
+  job.media.read(path,sampleRate);
   double start=CACurrentMediaTime();
-  activity.stringValue=path?:@"New session";[self refreshWithPages:pages scale:scale];
+  job.pages=initialPages(job.media.project,job.media.samples,sampleRate,scale,capacity);
+  job.pageMs=(CACurrentMediaTime()-start)*1000;
+ },^(ProjectOpen &job){
+  markLoad(@"install");
+  installProject(job.media,revision);
+  mediaInstallMs=(CACurrentMediaTime()-lastLoadTime)*1000;
+  mediaReadMs=job.media.readMs;mediaDecodeMs=job.media.decodeMs;mediaPageMs=job.pageMs;
+  markSaved(path);
+  double start=CACurrentMediaTime();
+  activity.stringValue=path?:@"New session";[self refreshWithPages:job.pages scale:scale];
   mediaRefreshMs=(CACurrentMediaTime()-start)*1000;
   markLoad(@"refresh");refreshTime=lastLoadTime;firstDisplayMs=0;
  });
