@@ -192,10 +192,12 @@ static void markSaved(NSString *path,NSData *bytes=nil){
   label(list,@"Add an instrument or load a sample. Select its track to play from your keyboard.",NSMakeRect(30,110,760,25),14,muted);
  }
  NSInteger selected=engine.selected();
+ bool solo=anySolo(engine.voices);
  NSMutableArray<TrackStrip*> *rows=[NSMutableArray arrayWithCapacity:engine.voices.size()];
  for(unsigned i=0;i<engine.voices.size();i++){
   TrackStrip *strip=[[TrackStrip alloc]initWithIndex:i];
   [strip showSelection:i==selected];
+  strip.wave.quiet=quietLane(*engine.voices[i],solo);
   [strip.wave seedImage:(__bridge CGImageRef)pages[@(i)] scale:scale];
   [list addSubview:strip];
   [rows addObject:strip];
@@ -318,13 +320,12 @@ static void markSaved(NSString *path,NSData *bytes=nil){
  const auto revision=documentRevision;
  const double sampleRate=rate;
  const CGFloat scale=std::max(1.,mainWindow.backingScaleFactor);
- const unsigned capacity=unsigned(ceil(NSHeight(scroll.contentView.bounds)/Layout::row));
  loadMedia<ProjectOpen>(@"Loading project…",^(ProjectOpen &job){
   job.media.read(path,sampleRate);
-  double start=CACurrentMediaTime();
-  job.pages=initialPages(job.media.project,job.media.samples,sampleRate,scale,capacity);
-  job.pageMs=(CACurrentMediaTime()-start)*1000;
   engine.stageProject(job.media.staged,job.media.project,&job.media.samples,sampleRate);
+  double start=CACurrentMediaTime();
+  job.pages=initialPages(job.media.project,job.media.staged,sampleRate,scale);
+  job.pageMs=(CACurrentMediaTime()-start)*1000;
  },^(ProjectOpen &job){
   double start=CACurrentMediaTime();
   uiStats.mark(@"install",start);

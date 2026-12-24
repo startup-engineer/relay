@@ -120,25 +120,26 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
  }
 }
 
-// Seed only the visible, unmuted full loops. Mixed clip lanes need the
-// validated slice map from the live track and use the usual lazy path.
-static NSDictionary *initialPages(RelayProject *next,const SampleBatch &batch,double sampleRate,
-                                  CGFloat scale,unsigned capacity){
+static bool anySolo(const TrackGraph &graph){
+ for(unsigned i=0;i<graph.size();i++)if(graph[i]->mix.solo)return true;
+ return false;
+}
+static bool quietLane(const Track &track,bool solo){
+ return track.mix.mute||(solo&&!track.mix.solo);
+}
+
+// AppKit may draw offscreen layers when attaching a new document. Prepare
+// one page per strip from the validated graph, including chopped and MIDI lanes.
+static NSDictionary *initialPages(RelayProject *next,const TrackGraph &graph,double sampleRate,CGFloat scale){
  using namespace Layout;
- if(!capacity||!next.tracks.count)return @{};
- unsigned selected=0;
- for(unsigned i=0;i<next.tracks.count;i++){
-  if([next.tracks[i][@"solo"] boolValue])return @{};
-  if([next.tracks[i][@"id"] isEqual:next.selected])selected=i;
- }
  NSMutableDictionary *pages=[NSMutableDictionary dictionary];
  NSRect box=NSMakeRect(0,0,lane,row);
- unsigned start=selected>=capacity?selected-capacity+1:0;
- for(unsigned i=start;i<next.tracks.count&&i<start+capacity;i++){
-  NSDictionary *track=next.tracks[i];
-  if(batch[i].pcm.empty()||track[@"clip"]||![track[@"loopEnabled"] boolValue]||[track[@"mute"] boolValue])continue;
+ bool solo=anySolo(graph);
+ for(unsigned i=0;i<graph.size();i++)@autoreleasepool{
+  auto &v=*graph[i];
   auto image=laneBitmap(box.size,scale,[&]{
-   paintLane(batch[i],SliceMap{},true,true,false,nil,0,box,scale,sampleRate,next.bpm);
+   paintLane(v.sample,v.slices,v.sampler!=nullptr,v.playing.load(),quietLane(v,solo),
+             next.tracks[i][@"clip"],0,box,scale,sampleRate,next.bpm);
   });
   if(image)pages[@(i)]=CFBridgingRelease(image);
  }
@@ -219,7 +220,8 @@ static NSDictionary *initialPages(RelayProject *next,const SampleBatch &batch,do
  pageImage=CGImageRetain(image);
  imageSize=self.bounds.size;imageScale=scale;
  imageRevision=engine.voices[_index]->laneRevision;
- imageTempo=engine.transport.bpm();imageFirst=0;imageQuiet=NO;imageLoop=YES;
+ imageTempo=engine.transport.bpm();imageFirst=0;imageQuiet=_quiet;
+ imageLoop=engine.voices[_index]->playing.load();
 }
 @end
 
@@ -367,12 +369,10 @@ static Ruler *ruler;
  if(first!=page.first||revision!=documentRevision||force){
   if(first!=page.first)self.needsDisplay=YES;
   first=page.first;revision=documentRevision;
-  bool solo=false;
-  for(unsigned i=0;i<engine.voices.size();i++)solo|=engine.voices[i]->mix.solo.load();
+  bool solo=anySolo(engine.voices);
   for(TrackStrip *strip in scroll.rows){
    ClipLane *wave=strip.wave;
-   auto &mix=engine.voices[wave.index]->mix;
-   wave.quiet=mix.mute||(solo&&!mix.solo);
+   wave.quiet=quietLane(*engine.voices[wave.index],solo);
    wave.first=first;
    if(![wave pageIsCurrent])wave.needsDisplay=YES;
   }
