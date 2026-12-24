@@ -29,15 +29,29 @@ impl PartialOrd for Pending {
     }
 }
 
-struct Clock {
+#[repr(C)]
+pub struct Clock {
     frames_per_tick: f64,
+    lead: u64,
     previous: u64,
     previous_frames: u32,
-    lead: u64,
 }
 
 impl Clock {
-    fn start(&mut self, presentation: u64, now: u64, frames: u32) -> u64 {
+    pub fn new(frames_per_tick: f64) -> Self {
+        Self {
+            frames_per_tick,
+            lead: 0,
+            previous: 0,
+            previous_frames: 0,
+        }
+    }
+
+    pub fn frame(time: u64, start: u64, frames_per_tick: f64) -> f64 {
+        (time.saturating_sub(start) as f64 * frames_per_tick).round()
+    }
+
+    pub fn start(&mut self, presentation: u64, now: u64, frames: u32) -> u64 {
         let presentation = if presentation == 0 { now } else { presentation };
         let elapsed = presentation.saturating_sub(self.previous) as f64 * self.frames_per_tick;
         if self.previous == 0
@@ -49,7 +63,7 @@ impl Clock {
         }
         self.previous = presentation;
         self.previous_frames = frames;
-        presentation - self.lead
+        presentation.saturating_sub(self.lead)
     }
 }
 
@@ -68,12 +82,7 @@ impl Scheduler {
             return None;
         }
         Some(Self {
-            clock: Clock {
-                frames_per_tick,
-                previous: 0,
-                previous_frames: 0,
-                lead: 0,
-            },
+            clock: Clock::new(frames_per_tick),
             pending: BinaryHeap::with_capacity(MAX_LIVE),
             ready: Vec::with_capacity(MAX_LIVE),
             order: 0,
@@ -136,8 +145,7 @@ impl Scheduler {
             return (&self.ready, overflow);
         }
         while let Some(next) = self.pending.peek() {
-            let frame =
-                (next.time.saturating_sub(start) as f64 * self.clock.frames_per_tick).round();
+            let frame = Clock::frame(next.time, start, self.clock.frames_per_tick);
             if frame >= f64::from(frames) {
                 break;
             }

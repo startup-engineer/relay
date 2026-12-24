@@ -3,6 +3,11 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#ifdef RELAY_RUST
+#include <cstddef>
+struct MidiClock;
+extern "C" uint64_t relay_midi_start(MidiClock *,uint64_t,uint64_t,uint32_t);
+#endif
 
 struct MidiBlock {
     uint64_t start;
@@ -23,6 +28,10 @@ struct MidiClock {
     unsigned previousFrames = 0;
 
     MidiBlock block(uint64_t presentation, uint64_t now, unsigned n) {
+#ifdef RELAY_RUST
+        const auto start=relay_midi_start(this,presentation,now,n);
+        return {start,framesPerTick,n};
+#else
         if (!presentation) presentation = now;
         if (!previous || presentation <= previous ||
             std::abs((presentation - previous) * framesPerTick - previousFrames) > 2) {
@@ -32,6 +41,7 @@ struct MidiClock {
         previous = presentation;
         previousFrames = n;
         return {presentation - lead, framesPerTick, n};
+#endif
     }
 };
 
@@ -45,6 +55,26 @@ struct MidiEvent {
     }
 };
 
+#ifdef RELAY_RUST
+// ABI shared with rust/live-midi. The consumer owns the producer storage.
+// Only the producer pointer may be used concurrently with dispatch.
+struct RelayMidiProducer;
+struct RelayMidiConsumer;
+struct RelayMidiHandles { const RelayMidiProducer *producer; RelayMidiConsumer *consumer; };
+struct RelayMidiDelivery { MidiEvent event; uint32_t frame; };
+struct RelayMidiBatch { const RelayMidiDelivery *events; size_t count; };
+static_assert(sizeof(MidiClock)==32 && offsetof(MidiClock,previousFrames)==24);
+static_assert(sizeof(MidiEvent)==32 && offsetof(MidiEvent,sequence)==16);
+static_assert(sizeof(RelayMidiDelivery)==40 && offsetof(RelayMidiDelivery,frame)==32);
+extern "C" {
+    RelayMidiHandles relay_midi_create();
+    void relay_midi_destroy(RelayMidiConsumer *);
+    bool relay_midi_push(const RelayMidiProducer *,uint32_t,uint64_t,uint32_t,uint64_t);
+    RelayMidiBatch relay_midi_dispatch(RelayMidiConsumer *,uint64_t,double,uint32_t);
+    void relay_midi_discard(RelayMidiConsumer *);
+}
+#endif
+
 // Producers never wait. The consumer alone owns the pending min-heap.
 // Limit the total backlog (including future events) to the same fixed budget.
 class Scheduler {
@@ -53,6 +83,30 @@ public:
     std::atomic<unsigned> drops{0};
     std::atomic<bool> panic{false};
 
+#ifdef RELAY_RUST
+    Scheduler() = default;
+    Scheduler(const Scheduler &) = delete;
+    Scheduler &operator=(const Scheduler &) = delete;
+    ~Scheduler() { relay_midi_destroy(handles.consumer); }
+
+    void push(uint32_t word, uint64_t time = 0, uint32_t source = 0, uint64_t target = 0) {
+        if (!relay_midi_push(handles.producer,word,time,source,target)) overflow();
+    }
+
+    template<class F>
+    void dispatch(MidiBlock block, F deliver) {
+        // Rust retains this batch until the next consumer call. Never expose
+        // the borrowed memory to the router or invoke a callback from Rust.
+        const auto batch=relay_midi_dispatch(handles.consumer,block.start,block.framesPerTick,block.frames);
+        for (size_t i=0; i<batch.count; ++i)
+            deliver(batch.events[i].event,batch.events[i].frame);
+    }
+
+    void discard() { relay_midi_discard(handles.consumer); }
+
+private:
+    const RelayMidiHandles handles=relay_midi_create();
+#else
     void push(uint32_t word, uint64_t time = 0, uint32_t source = 0, uint64_t target = 0) {
         if (writing.test_and_set()) {
             overflow();
@@ -95,6 +149,7 @@ private:
     std::atomic_flag writing = ATOMIC_FLAG_INIT;
     uint64_t read = 0;
     unsigned size = 0;
+#endif
 
     void overflow() {
         ++drops;

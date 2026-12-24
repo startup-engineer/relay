@@ -1,0 +1,15 @@
+[package]
+name = "relay-live-midi"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "relay_live_midi"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+relay-engine = { path = ".." }
+
+[profile.release]
+panic = "abort"

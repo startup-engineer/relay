@@ -2,7 +2,7 @@
 mod scheduling;
 use super::MAX_LIVE;
 use crate::{clip::Event, mixer::TRACKS, sampler::Hit};
-pub use scheduling::Scheduler;
+pub use scheduling::{Clock, Scheduler};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 pub const MAX_HELD: usize = 512;
