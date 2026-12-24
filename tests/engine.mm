@@ -3,6 +3,16 @@
 #include "../Sources/Relay/main.mm"
 #undef main
 #include <cassert>
+@interface CountingLane:ClipLane
+@property unsigned paints;
+@end
+@implementation CountingLane
+-(void)paintPage:(CGFloat)scale{
+ self.paints++;
+ [super paintPage:scale];
+}
+@end
+
 // Render into a wider backing store just as a row does. The leading and
 // trailing three-bar cycles both cross the second eight-bar page.
 static bool laneContained(){
@@ -18,7 +28,7 @@ static bool laneContained(){
  bool playing=voice.playing.exchange(true);
  track[@"clip"]=@{@"bars":@3,@"loop":@YES,@"enabled":@YES,
                   @"notes":@[@{@"key":@48,@"tick":@0,@"duration":@480,@"velocity":@96}]};
- auto lane=[[ClipLane alloc]initWithFrame:NSMakeRect(0,0,Layout::lane,height)];
+ auto lane=[[CountingLane alloc]initWithFrame:NSMakeRect(0,0,Layout::lane,height)];
  lane.first=Timeline::span;
  std::vector<uint32_t> pixels(width*height);
  auto space=CGColorSpaceCreateDeviceRGB();
@@ -29,6 +39,20 @@ static bool laneContained(){
  [NSGraphicsContext saveGraphicsState];
  NSGraphicsContext.currentContext=[NSGraphicsContext graphicsContextWithCGContext:ctx flipped:YES];
  [lane drawRect:lane.bounds];
+ auto expected=pixels;
+ std::fill(pixels.begin(),pixels.end(),0);
+ [lane drawRect:lane.bounds];
+ assert(lane.paints==1&&pixels==expected);
+ lane.first+=Timeline::span;
+ [lane drawRect:lane.bounds];
+ assert(lane.paints==2&&pixels!=expected);
+ lane.quiet=YES;
+ [lane drawRect:lane.bounds];
+ assert(lane.paints==3);
+ ++documentRevision;
+ [lane drawRect:lane.bounds];
+ assert(lane.paints==4);
+ std::copy(expected.begin(),expected.end(),pixels.begin());
  [NSGraphicsContext restoreGraphicsState];
  CGContextRelease(ctx);
  voice.playing=playing;

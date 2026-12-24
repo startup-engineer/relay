@@ -35,7 +35,16 @@ static NSPopUpButton *picker;
  return result;
 }
 @end
-static NSScrollView *scroll;
+@interface TrackList:NSScrollView
+@end
+@implementation TrackList
+-(void)scrollWheel:(NSEvent*)event{
+ // Do not start a momentum gesture when the timeline is already fully visible.
+ if(NSHeight(self.documentView.frame)<=NSHeight(self.contentView.bounds))return;
+ [super scrollWheel:event];
+}
+@end
+static TrackList *scroll;
 static NSString *currentPath;
 static BOOL dirty;
 static uint64_t documentRevision;
@@ -149,7 +158,7 @@ static id desktopCommand(NSDictionary *q){
   source.toolTip=v.instrument.unit?@"Open instrument":@"Toggle full sample playback independently of the sequencer";
   label(strip,v.instrument.unit?@"AU":@"SAMPLER",NSMakeRect(89,36,95,16),10,muted);
   Monitor *meter=[[Monitor alloc]initWithFrame:NSMakeRect(13,55,187,18)];
-  meter.index=i;meter.toolTip=@"Stereo peak after level and pan, dBFS";[strip addSubview:meter];
+  meter.wantsLayer=YES;meter.index=i;meter.toolTip=@"Stereo peak after level and pan, dBFS";[strip addSubview:meter];
   ClipLane *wave=[[ClipLane alloc]initWithFrame:NSMakeRect(sidebar,0,lane,row)];
   wave.index=i;wave.wantsLayer=YES;wave.toolTip=@"Select track · Double-click to edit notes";[strip addSubview:wave];
   for(int j=0;j<2;j++){
@@ -325,11 +334,11 @@ static void buildWindow(){
  cap(v,@"Save",NSMakeRect(884,69,64,31),@selector(save:)).keyEquivalent=@"s";
  cap(v,@"Save As…",NSMakeRect(950,69,96,31),@selector(saveAs:));
  ruler=[[Ruler alloc]initWithFrame:NSMakeRect(0,top-25,width,24)];[v addSubview:ruler];
- scroll=[[NSScrollView alloc]initWithFrame:NSMakeRect(0,top,width,height-top-324)];
+ scroll=[[TrackList alloc]initWithFrame:NSMakeRect(0,top,width,height-top-324)];
  scroll.contentView=[[TrackViewport alloc]initWithFrame:scroll.bounds];
  scroll.hasHorizontalScroller=NO;
  scroll.horizontalScrollElasticity=NSScrollElasticityNone;
- scroll.verticalScrollElasticity=NSScrollElasticityAutomatic;
+ scroll.verticalScrollElasticity=NSScrollElasticityNone;
  scroll.drawsBackground=NO;scroll.hasVerticalScroller=NO;scroll.scrollerStyle=NSScrollerStyleOverlay;[v addSubview:scroll];
  editorPanel=[[SliceEditor alloc]initWithFrame:NSMakeRect(0,height-323,width,287)];
  editorPanel.wantsLayer=YES;editorPanel.layer.backgroundColor=ink(paper).CGColor;
@@ -343,7 +352,7 @@ static void buildWindow(){
  animateEditor(ruler,@selector(advance:));
  load.toolTip=@"Average render time as a fraction of buffer duration. Overruns since launch.";
  [studio refresh];[mainWindow center];[mainWindow makeKeyAndOrderFront:nil];[NSApp activateIgnoringOtherApps:YES];
- [NSTimer scheduledTimerWithTimeInterval:0.06 repeats:YES block:^(NSTimer *timer){
+ auto displayTimer=[NSTimer timerWithTimeInterval:0.06 repeats:YES block:^(NSTimer *timer){
   if(!roll.hidden)[roll tick];
   if(!(mainWindow.occlusionState&NSWindowOcclusionStateVisible))return;
   auto overruns=renderStats.overruns.load();
@@ -370,6 +379,8 @@ static void buildWindow(){
   }
   for(unsigned i=0;i<engine.published;i++)if(engine.voices[i]->error.load())master.stringValue=[NSString stringWithFormat:@"Track %d render error %d",i+1,engine.voices[i]->error.load()];
  }];
+ // Event tracking switches run-loop modes during scrolling and slider drags.
+ [NSRunLoop.mainRunLoop addTimer:displayTimer forMode:NSRunLoopCommonModes];
 }
 static int desktopMain(){
  [NSApplication sharedApplication];[NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];

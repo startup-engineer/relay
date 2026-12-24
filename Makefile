@@ -83,3 +83,6 @@ compare: build/benchmark
 build/waveform-test: tests/waveform.cpp Sources/Relay/Waveform.h
 	@mkdir -p build
 	$(CXX) -std=c++17 -O2 -Wall $< -o $@
+
+build/lane-redraw: tests/lane-redraw.mm build/relay
+	$(CXX) $(FLAGS) $< $(CONTROLS) -o $@

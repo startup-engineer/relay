@@ -11,7 +11,15 @@ static double tick(){return displayedFrame()/BeatClock{rate,double(engine.transp
 
 // The horizontal origin is always an absolute transport tick. Never stretch an
 // audio loop to a bar boundary; its period is the decoded frame count.
-@interface ClipLane:Canvas
+@interface ClipLane:Canvas {
+ CGImageRef pageImage;
+ CGFloat imageScale;
+ NSSize imageSize;
+ double imageFirst;
+ uint64_t imageRevision;
+ BOOL imageQuiet;
+}
+-(void)paintPage:(CGFloat)scale;
 @property unsigned index;
 @property double first;
 @property BOOL quiet;
@@ -24,18 +32,41 @@ static double tick(){return displayedFrame()/BeatClock{rate,double(engine.transp
  [NSApp sendAction:@selector(selectRow:) to:target from:self];
  if(e.clickCount==2)[NSApp sendAction:@selector(sequence:) to:target from:self];
 }
+-(void)dealloc{CGImageRelease(pageImage);}
 -(void)drawRect:(NSRect)rect{
- using namespace Layout;
- if(_index>=engine.published)return;
- // Partial cycles deliberately start outside the page. AppKit can share
- // a backing store with the surrounding channel strip.
+ if(_index>=engine.published||NSIsEmptyRect(self.bounds))return;
  NSRectClip(self.bounds);
+ CGFloat scale=std::max(1.,self.window.backingScaleFactor);
+ // Keep one backing-resolution page per lane. Scroll exposure only copies
+ // pixels. The cursor and meters are independent siblings.
+ if(!pageImage||imageScale!=scale||!NSEqualSizes(imageSize,self.bounds.size)||
+    imageFirst!=_first||imageQuiet!=_quiet||imageRevision!=documentRevision){
+  CGImageRelease(pageImage);pageImage=nullptr;
+  imageSize=self.bounds.size;imageFirst=_first;imageQuiet=_quiet;
+  imageRevision=documentRevision;imageScale=scale;
+  auto space=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+  auto bitmap=CGBitmapContextCreate(nullptr,ceil(imageSize.width*scale),ceil(imageSize.height*scale),
+                                    8,0,space,kCGImageAlphaPremultipliedLast);
+  CGColorSpaceRelease(space);
+  if(!bitmap){[self paintPage:scale];return;}
+  CGContextScaleCTM(bitmap,scale,scale);
+  [NSGraphicsContext saveGraphicsState];
+  NSGraphicsContext.currentContext=[NSGraphicsContext graphicsContextWithCGContext:bitmap flipped:YES];
+  [self paintPage:scale];
+  [NSGraphicsContext restoreGraphicsState];
+  pageImage=CGBitmapContextCreateImage(bitmap);
+  CGContextRelease(bitmap);
+ }
+ if(pageImage)CGContextDrawImage(NSGraphicsContext.currentContext.CGContext,self.bounds,pageImage);
+ else [self paintPage:scale];
+}
+-(void)paintPage:(CGFloat)scale{
+ using namespace Layout;
  auto &v=*engine.voices[_index];
  NSDictionary *clip=engine.project.tracks[_index][@"clip"];
  NSArray *notes=clip[@"notes"];
  Timeline page{_first};
  double w=NSWidth(self.bounds),h=NSHeight(self.bounds);
- double scale=std::max(1.,self.window.backingScaleFactor);
  double fpt=BeatClock{rate,double(engine.transport.bpm())}.framesPerTick();
  auto x=[&](double tick){return w*page.fraction(tick);};
  // Snap shared edges once in backing pixels. The waveform and notes keep

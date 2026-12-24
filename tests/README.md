@@ -47,3 +47,9 @@ Desktop regression checks for shutdown and the track viewport
 
 - In a test session with a real AU instrument, save while playing, quit with the instrument loaded, check for a new crash report, then reopen. The engine teardown test checks track release and repeated shutdown. It cannot exercise a vendor's process exit handlers.
 - With no notes and Loop off, verify a single labeled source preview. Mute changes must preserve it. Enable the loop and verify timed clips replace the preview. Check horizontal momentum over the lanes leaves the track names aligned with the ruler, including with always-visible macOS scroll bars. Check vertical scrolling with more than four tracks.
+
+### Timeline redraws during playback
+
+Build with `make build/lane-redraw` and run `build/lane-redraw "/path/to/a.relayproject"` with a trusted local sample project. It skips plug-ins, forces a cold draw then 120 repaints of the same lanes at 1× into a bitmap, and reports median and p95 milliseconds. This isolates drawing cost from display refresh, gesture handling and hardware DSP. The engine regression test checks pixel reuse and invalidation on page, mute and edit changes.
+
+For live validation, start playback with four tracks fitting the viewport and check that scrolling cannot bounce the list. On a taller project scroll through multiple rows. Check that meters continue updating, time stays aligned with the ruler, and the sampler retains its independent zoom.
