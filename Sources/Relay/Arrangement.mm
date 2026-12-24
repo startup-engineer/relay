@@ -1,7 +1,7 @@
 #include "Timeline.h"
 namespace Layout {
-constexpr int width=1060,sidebar=208,lane=676,row=76,top=136;
-constexpr unsigned paper=0xeeece4,casework=0xd9d7cd,graphite=0x242521,muted=0x585953;
+constexpr int width=1060,sidebar=208,lane=676,row=58,top=136;
+constexpr unsigned paper=RelayStyle::Surface,casework=RelayStyle::Surface,graphite=RelayStyle::Text,muted=RelayStyle::Secondary;
 static void fill(NSRect r,unsigned color){[ink(color)setFill];NSRectFill(r);}
 static void type(NSString *s,CGFloat x,CGFloat y,unsigned color){
  [s drawAtPoint:NSMakePoint(x,y) withAttributes:@{NSFontAttributeName:[NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightMedium],NSForegroundColorAttributeName:ink(color)}];
@@ -29,7 +29,7 @@ static CGImageRef laneBitmap(NSSize imageSize,CGFloat scale,Draw draw){
 static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampler,bool loop,
                       bool quiet,NSDictionary *clip,double first,NSRect bounds,CGFloat scale,
                       double sampleRate,unsigned tempo,double durationTicks=Timeline::span,
-                      const RegionSchedule *plan=nullptr,NSArray *rows=nil){
+                      const RegionSchedule *plan=nullptr,NSArray *rows=nil,NSDictionary *track=nil){
  using namespace Layout;
  unsigned frames=unsigned(sample.pcm.size()/2);
  NSArray *notes=clip[@"notes"];
@@ -37,19 +37,32 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
  double w=NSWidth(bounds),h=NSHeight(bounds);
  double fpt=BeatClock{sampleRate,double(tempo)}.framesPerTick();
  auto x=[&](double tick){return w*page.fraction(tick);};
+ double majorStep=page.division(),step=majorStep/4;
+ for(double t=ceil(first/step)*step;t<first+page.duration;t+=step){
+  bool major=std::fmod(t,majorStep)==0;
+  [[ink(graphite)colorWithAlphaComponent:major?.15:.045]setFill];
+  NSRectFillUsingOperation(NSMakeRect(round(x(t)*scale)/scale,0,1/scale,h),NSCompositingOperationSourceOver);
+ }
+ unsigned base=TrackColors::base(track);
+ unsigned tint=track[@"clipColor"]?TrackColors::rgb(track[@"clipColor"]):base;
+ unsigned tone=quiet?muted:TrackColors::foreground(tint);
+ auto boundary=[&](NSRect box,unsigned color){
+  if(NSMinX(box)<0||NSWidth(box)<4)return;
+  [[ink(color) colorWithAlphaComponent:.32] setFill];
+  NSRectFillUsingOperation(NSMakeRect(NSMinX(box),NSMinY(box),1/scale,NSHeight(box)),NSCompositingOperationSourceOver);
+ };
  // Snap shared edges once in backing pixels. The waveform and notes keep
  // their absolute time coordinates, including across partial page cycles.
  auto cycle=[&](double start,double length,NSRect band,bool enabled,auto draw){
   double left=round(x(start)*scale)/scale;
   double right=round(x(start+length)*scale)/scale;
   if(right<=left)return;
-  bool alternate=std::llround(start/length)%2!=0;
   NSRect box=NSMakeRect(left,NSMinY(band),right-left,NSHeight(band));
   [NSGraphicsContext saveGraphicsState];
   NSRectClip(box);
-  fill(box,!enabled?0xd5d4cb:alternate?0xe4e2d9:paper);
+  fill(box,quiet||!enabled?RelayStyle::Selected:tint);
   draw();
-  if(left>0&&right-left>=4)fill(NSMakeRect(left,NSMinY(band),1,NSHeight(band)),0x85857c);
+  boundary(box,tone);
   [NSGraphicsContext restoreGraphicsState];
  };
  auto trace=[&](double start,WaveView source,NSRect band,double velocity,unsigned tone){
@@ -72,7 +85,7 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
  if(sampler&&!audio&&!notes.count&&x(0)>-230){
   type(@"SOURCE   /   LOOP OFF",15+x(0),9,muted);
   auto preview=stereoPath(sample,{0,frames},NSMakeRect(15+x(0),26,204,h-36),scale,1);
-  [preview drawWithColor:ink(0x85857c)];
+  [preview drawWithColor:ink(muted)];
  }
  if(audio){
   if(notes.count)band.size.height=h/2;
@@ -92,26 +105,27 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
      if(right<=left)continue;
      NSRect box=NSMakeRect(left,0,right-left,NSHeight(band));
      [NSGraphicsContext saveGraphicsState];NSRectClip(box);
-     fill(box,paper);
+     unsigned color=r[@"color"]?TrackColors::rgb(r[@"color"]):base;
+     unsigned foreground=quiet?muted:TrackColors::foreground(color);
+     fill(box,quiet?RelayStyle::Selected:color);
      auto audioBox=band;
-     if(right-left>=48&&NSHeight(band)>45){
-      fill(NSMakeRect(left,0,right-left,16),0xd1cfc4);
+     if(right-left>=132&&NSHeight(band)>45){
       NSMutableParagraphStyle *style=[NSMutableParagraphStyle new];
       style.lineBreakMode=NSLineBreakByTruncatingTail;
       NSString *name=r[@"name"]?:r[@"id"];
       [name drawInRect:NSMakeRect(left+5,1,right-left-9,15) withAttributes:@{
-       NSFontAttributeName:[NSFont systemFontOfSize:11 weight:NSFontWeightMedium],
-       NSForegroundColorAttributeName:ink(quiet?muted:graphite),NSParagraphStyleAttributeName:style}];
+       NSFontAttributeName:RelayStyle::plex(10),
+       NSForegroundColorAttributeName:ink(foreground),NSParagraphStyleAttributeName:style}];
       audioBox.origin.y+=16;audioBox.size.height-=16;
      }
-     trace(a,{span.source,span.end-span.start},audioBox,1,quiet?0xa4a399:graphite);
-     [ink(0x99988f) setFill];NSFrameRectWithWidth(box,1/scale);
+     trace(a,{span.source,span.end-span.start},audioBox,1,foreground);
+     boundary(box,foreground);
      [NSGraphicsContext restoreGraphicsState];
     }
     return;
    }
    cycle(start,length,band,true,[&]{
-    trace(start,{0,frames},band,1,quiet?0xa4a399:graphite);
+    trace(start,{0,frames},band,1,tone);
    });
   });
   band.origin.y=h/2;
@@ -125,8 +139,8 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
   }
   page.cycles(length,[clip[@"loop"] boolValue],[&](double start){
    cycle(start,length,band,enabled,[&]{
-    unsigned tone=quiet||!enabled?0x9e9d95:graphite;
-    [ink(tone)setFill];
+    unsigned noteColor=enabled?tone:muted;
+    [ink(noteColor)setFill];
     for(NSDictionary *note in notes){
      double tick=start+[note[@"tick"] doubleValue],duration=[note[@"duration"] doubleValue];
      int key=[note[@"key"] intValue];
@@ -138,18 +152,13 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
       unsigned i=unsigned(key)-slices.root;
       if(i>=slices.count)continue;
       unsigned a=slices.boundary(i,frames),b=slices.boundary(i+1,frames);
-      trace(tick,{a,std::min(b-a,unsigned(std::round(duration*fpt)))},band,[note[@"velocity"] doubleValue]/127.,tone);
+      trace(tick,{a,std::min(b-a,unsigned(std::round(duration*fpt)))},band,[note[@"velocity"] doubleValue]/127.,noteColor);
      }
     }
    });
   });
  }
- double majorStep=page.division(),step=majorStep/4;
- for(double t=ceil(first/step)*step;t<first+page.duration;t+=step){
-  bool major=std::fmod(t,majorStep)==0;
-  [[ink(graphite)colorWithAlphaComponent:major?.15:.045]setFill];
-  NSRectFillUsingOperation(NSMakeRect(round(x(t)*scale)/scale,0,1/scale,h),NSCompositingOperationSourceOver);
- }
+
 }
 
 static bool anySolo(const TrackGraph &graph){
@@ -165,13 +174,13 @@ static bool quietLane(const Track &track,bool solo){
 static NSDictionary *initialPages(RelayProject *next,const TrackGraph &graph,double sampleRate,CGFloat scale){
  using namespace Layout;
  NSMutableDictionary *pages=[NSMutableDictionary dictionary];
- NSRect box=NSMakeRect(0,0,lane,row);
+ NSRect box=NSMakeRect(0,0,lane,row-1);
  bool solo=anySolo(graph);
  for(unsigned i=0;i<graph.size();i++)@autoreleasepool{
   auto &v=*graph[i];
   auto image=laneBitmap(box.size,scale,[&]{
    paintLane(v.sample,v.slices,v.sampler!=nullptr,v.playing.load(),quietLane(v,solo),
-             next.tracks[i][@"clip"],0,box,scale,sampleRate,next.bpm,Timeline::span,&v.regions,next.tracks[i][@"regions"]);
+             next.tracks[i][@"clip"],0,box,scale,sampleRate,next.bpm,Timeline::span,&v.regions,next.tracks[i][@"regions"],next.tracks[i]);
   });
   if(image)pages[@(i)]=CFBridgingRelease(image);
  }
@@ -249,15 +258,15 @@ static bool interpolatingScale=false;
   double delta=tick-origins[i];
   if(!delta)return images[i];
   if(track.regions.loop)continue;
-  // Both timing and alternating clip shades must repeat exactly.
+  // Reuse only when the grid and all active loops repeat exactly.
   if(std::fmod(delta,_duration)!=0||std::fmod(delta,Timeline{0,_duration}.division())!=0)continue;
   if(imageLoop){
    double frames=delta*BeatClock{rate,double(imageTempo)}.framesPerTick();
-   if(!track.length()||std::fmod(frames,2.*track.length())!=0)continue;
+   if(!track.length()||std::fmod(frames,track.length())!=0)continue;
   }
   if([clip[@"notes"] count]){
    double length=[clip[@"bars"] doubleValue]*BeatClock::bar;
-   if(![clip[@"loop"] boolValue]||std::fmod(delta,2*length)!=0)continue;
+   if(![clip[@"loop"] boolValue]||std::fmod(delta,length)!=0)continue;
   }else if(track.sampler&&!imageLoop&&(tick==0||origins[i]==0))continue;
   return images[i];
  }
@@ -310,7 +319,7 @@ static bool interpolatingScale=false;
  auto &v=*engine.voices[_index];
  paintLane(v.sample,v.slices,v.sampler!=nullptr,v.playing.load(),_quiet,
            engine.project.tracks[_index][@"clip"],tick,self.bounds,scale,rate,engine.transport.bpm(),_duration,
-           &v.regions,engine.project.tracks[_index][@"regions"]);
+           &v.regions,engine.project.tracks[_index][@"regions"],engine.project.tracks[_index]);
 }
 -(void)seedImage:(CGImageRef)image scale:(CGFloat)scale{
  if(!image||_duration!=Timeline::span)return;
@@ -339,18 +348,23 @@ static bool interpolatingScale=false;
 -(void)animateMix:(Timing)timing;
 -(void)showName:(NSString*)name;
 @end
+static NSMenu *colorMenu(NSString *track,NSString *region,bool clip);
 @implementation TrackStrip
+-(NSMenu*)menuForEvent:(NSEvent*)event{return _selectKey.contextMenu();}
 -(instancetype)initWithIndex:(unsigned)i{
  using namespace Layout;
  if(!(self=[super initWithFrame:NSMakeRect(0,i*row,width,row)]))return nil;
  self.wantsLayer=YES;
  auto t=engine.project.tracks[i];
- _selectKey=keyFace(self,RelayKey::Track,t[@"name"],NSMakeRect(12,4,124,27),@selector(selectRow:),i);
+ _selectKey=keyFace(self,RelayKey::Track,t[@"name"],NSMakeRect(10,5,134,24),@selector(selectRow:),i);
  _selectKey.trackNumber=[NSString stringWithFormat:@"%02u",i+1];
+ NSString *key=t[@"id"];
+ _selectKey.contextMenu=^{return colorMenu(key,nil,false);};
+ _selectKey.trackColor=TrackColors::base(t);
  [self showName:t[@"name"]];
- _meter=[[Monitor alloc]initWithFrame:NSMakeRect(13,55,187,18)];
+ _meter=[[Monitor alloc]initWithFrame:NSMakeRect(sidebar+lane+10,25,68,8)];
  _meter.wantsLayer=YES;_meter.index=i;_meter.toolTip=@"Stereo peak after level and pan, dBFS";[self addSubview:_meter];
- _wave=[[ClipLane alloc]initWithFrame:NSMakeRect(sidebar,0,lane,row)];
+ _wave=[[ClipLane alloc]initWithFrame:NSMakeRect(sidebar,0,lane,row-1)];
  _wave.index=i;
  _wave.wantsLayer=YES;_wave.toolTip=@"Select track · Double-click to edit notes";[self addSubview:_wave];
  return self;
@@ -362,20 +376,21 @@ static bool interpolatingScale=false;
  using namespace Layout;
  unsigned i=_wave.index;
  auto &v=*engine.voices[i];
- _source=cap(self,@"",NSMakeRect(10,30,75,26),@selector(play:),i);
+ _source=cap(self,@"",NSMakeRect(31,28,78,24),@selector(play:),i);
  _source.toolTip=v.instrument.unit?@"Open instrument":@"Toggle full sample playback independently of the sequencer";
- label(self,v.instrument.unit?@"AU":@"SAMPLER",NSMakeRect(89,36,95,16),10,muted);
+ _source.contextMenu=_selectKey.contextMenu;
  for(int j=0;j<2;j++){
-  auto slider=[[RelayFader alloc]initWithFrame:NSMakeRect(sidebar+lane+11,16+j*25,99,19) pan:j];
+  NSRect face=j?NSMakeRect(sidebar+lane+127,11,40,36):NSMakeRect(sidebar+lane+10,17,68,24);
+  auto slider=[[RelayFader alloc]initWithFrame:face pan:j];slider.overMeter=!j;
   _faders[j]=slider;slider.tag=2*i+j;
   slider.target=NSApp.delegate;slider.action=@selector(slide:);
   slider.continuous=YES;slider.toolTip=j?@"Pan":@"Level (dB)";
-  slider.accessibilityLabel=slider.toolTip;[self addSubview:slider];
-  auto readout=label(self,@"",NSMakeRect(sidebar+lane+112,19+j*25,46,18),11,graphite);
-  readout.font=[NSFont monospacedSystemFontOfSize:11 weight:NSFontWeightRegular];
-  readout.alignment=NSTextAlignmentRight;readout.tag=1000+j;
+  slider.accessibilityLabel=slider.toolTip;
+  auto readout=label(self,@"",NSMakeRect(sidebar+lane+(j?127:79),j?18:22,40,18),11,graphite);
+  readout.font=RelayStyle::plex(11);
+  readout.alignment=j?NSTextAlignmentCenter:NSTextAlignmentRight;[self addSubview:slider];readout.tag=1000+j;
   _readouts[j]=readout;
-  auto b=keyFace(self,j?RelayKey::Solo:RelayKey::Mute,j?@"S":@"M",NSMakeRect(139+j*31,5,26,25),@selector(toggle:),2*i+j);
+  auto b=keyFace(self,j?RelayKey::Solo:RelayKey::Mute,j?@"S":@"M",NSMakeRect(146+j*30,16,25,25),@selector(toggle:),2*i+j);
   b.toolTip=j?@"Solo":@"Mute";b.accessibilityLabel=b.toolTip;
   _flags[j]=b;
  }
@@ -407,9 +422,13 @@ static bool interpolatingScale=false;
  if(!_source)return; // An unexposed strip reads current values on first display.
  auto &v=*engine.voices[_wave.index];
  auto t=engine.project.tracks[_wave.index];
+ _selectKey.trackColor=TrackColors::base(t);_selectKey.needsDisplay=YES;
  _wave.toolTip=v.regions.loop?@"Drag to move or trim · Double-click to split · Option bypasses snap · Right-click for actions":@"Select track · Double-click to edit notes";
  if(!v.instrument.unit)_source.toolTip=v.regions.loop?@"Fit the shared audio loop":@"Toggle full sample playback independently of the sequencer";
- _source.title=v.instrument.unit?@"Editor":v.regions.loop?@"Regions":v.playing?@"Loop on":@"Loop off";
+ if(v.regions.loop){
+  unsigned long count=[t[@"regions"] count];
+  _source.title=[NSString stringWithFormat:@"%lu region%@",count,count==1?@"":@"s"];
+ }else _source.title=v.instrument.unit?@"Editor":v.playing?@"Loop on":@"Loop off";
  _source.accessibilityLabel=_source.title;
  for(int j=0;j<2;j++){
   double value=[t[j?@"pan":@"gain"] doubleValue];
@@ -420,7 +439,7 @@ static bool interpolatingScale=false;
 }
 -(void)showSelection:(BOOL)selected{
  _selectKey.state=selected;
- self.layer.backgroundColor=ink(selected?Layout::paper:Layout::casework).CGColor;
+ self.layer.backgroundColor=ink(selected?RelayStyle::Selected:Layout::casework).CGColor;
 }
 @end
 
@@ -593,14 +612,14 @@ static TrackList *scroll;
 }
 -(void)drawRect:(NSRect)rect{
  using namespace Layout;
- type(@"PEAK   /   dBFS",14,4,muted);
- type(@"LEVEL    /    PAN",sidebar+lane+12,4,muted);
+ type(@"Track",15,4,muted);type(@"Mute / Solo",140,4,muted);
+ type(@"Level · dB",sidebar+lane+12,4,muted);type(@"Pan",sidebar+lane+137,4,muted);
  NSRectClip(NSMakeRect(sidebar,0,lane,NSHeight(self.bounds)));
  Timeline view{_first,_duration};
  double step=view.division();
  for(double tick=floor(_first/step)*step;tick<_first+_duration;tick+=step){
   CGFloat x=sidebar+lane*view.fraction(tick);
-  fill(NSMakeRect(x,9,1,12),0x96968e);
+  fill(NSMakeRect(x,9,1,12),RelayStyle::Rail);
   unsigned bar=unsigned(tick/BeatClock::bar)+1;
   unsigned beat=unsigned(tick/BeatClock::ppq)%4+1;
   unsigned part=unsigned(tick*4/BeatClock::ppq)%4+1;
@@ -612,9 +631,10 @@ static TrackList *scroll;
 }
 -(void)showTick:(double)now force:(BOOL)force{
  using namespace Layout;
- if(!cursor)cursor=playhead(self.superview,top-2,NSHeight(scroll.frame)+2,0xbc4815);
+ if(followKey.state!=_following)followKey.state=_following;
+ if(!cursor)cursor=playhead(self.superview,top-2,NSHeight(scroll.frame)+2,RelayStyle::Accent);
  if(NSHeight(cursor.frame)!=NSHeight(scroll.frame)+2)
-  [cursor setFrameSize:NSMakeSize(2,NSHeight(scroll.frame)+2)];
+  [cursor setFrameSize:NSMakeSize(1,NSHeight(scroll.frame)+2)];
  if(_following){
   double next=std::max(0.,now-_duration/2);
   if(next!=_first){_first=next;self.needsDisplay=YES;force=YES;}

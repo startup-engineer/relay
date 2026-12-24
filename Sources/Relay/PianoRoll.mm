@@ -37,7 +37,7 @@ inline void text(NSString *value,int left,int top,unsigned color){
 -(void)tick;
 @end
 static PianoRoll *roll;
-static RelayButton *editorSwitch;
+static RelayButton *editorSwitch,*samplerTab;
 @implementation PianoRoll
 -(NSButton*)control:(NSString*)title x:(int)x y:(int)y width:(int)w action:(SEL)action {
  auto b=cap(self,title,NSMakeRect(x,y,w,30),action);b.target=self;return b;
@@ -52,9 +52,9 @@ static RelayButton *editorSwitch;
 -(instancetype)initWithFrame:(NSRect)frame {
  if(!(self=[super initWithFrame:frame]))return nil;
  self.wantsLayer=YES;
- self.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
- line=playhead(self,Roll::y-5,Roll::h*Roll::rows+5,0xf8ab66);
- heading=label(self,@"",NSMakeRect(16,10,145,21),14,white);
+
+ line=playhead(self,Roll::y-5,Roll::h*Roll::rows+5,RelayStyle::Accent);
+ heading=label(self,@"",NSMakeRect(16,10,145,21),14,white);heading.font=RelayStyle::plex(13);
  timeLabel=label(self,@"",NSMakeRect(902,258,148,21),12,dim);
  tempo=[self menuAt:166 width:103 action:@selector(tempo:)];
  for(int i=30;i<=300;i++)[tempo addItemWithTitle:[NSString stringWithFormat:@"%d BPM",i]];
@@ -223,16 +223,16 @@ static RelayButton *editorSwitch;
   unsigned slice=unsigned(k)-v->slices.root;
   bool mapped=!v->sampler||slice<v->slices.count;
   bool black=(0x54a>>(k%12))&1;
-  fill(NSMakeRect(18,top,x-21,h-1),mapped?(black?0x282925:0x373834):0x1a1b18);
+  fill(NSMakeRect(18,top,x-21,h-1),mapped?(black?RelayStyle::Selected:RelayStyle::CanvasFill):RelayStyle::Rule);
   text(noteName(k),26,top-1,mapped?white:dim);
   if(v->sampler&&mapped)text([NSString stringWithFormat:@"Cut %02u",slice+1],65,top-1,mint);
   for(int b=0;b<4;b++)fill(NSMakeRect(x+b*w/4,top,w/4,h-1),
-    !mapped?0x1a1b18:(black?0x232421:0x2b2c29)+(b%2?0x040404:0));
+    !mapped?RelayStyle::Rule:(black?RelayStyle::Selected:RelayStyle::CanvasFill));
  }
  int step=grid(snap.indexOfSelectedItem);
  for(int t=0;t<bar;t+=step){
   bool major=t%BeatClock::ppq==0;
-  fill(NSMakeRect(pixel(t),y,1,h*rows),major?0x62625d:0x393a36);
+  fill(NSMakeRect(pixel(t),y,1,h*rows),major?RelayStyle::Rail:RelayStyle::Rule);
   if(major)text([NSString stringWithFormat:@"%d.%d",page+1,1+t/960],pixel(t)+3,y-16,white);
  }
  text(@"KEY",26,y-16,dim);
@@ -245,7 +245,7 @@ static RelayButton *editorSwitch;
   if(k<0||k>=rows||t>=bar||end<=0)continue;
   CGFloat left=pixel(std::max(0,t)),width=std::max(2.,pixel(std::min(bar,end))-left-1);
   int top=y+(rows-1-k)*h;
-  [ink(selected?0xfcb37a:enabled.state?mint:dim)setFill];
+  [ink(selected?RelayStyle::Accent:enabled.state?mint:dim)setFill];
   [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(left,top+1,width,h-3) xRadius:1 yRadius:1]fill];
   if(selected)fill(NSMakeRect(left,top+h-3,width*[n[@"velocity"] doubleValue]/127,1),0xa54112);
 
@@ -265,7 +265,8 @@ static void presentEditor(bool notes,bool collapsed=false){
  bool sampler=v&&v->sampler;
  roll.hidden=collapsed||!v||(sampler&&!notes);
  editorPanel.hidden=collapsed||!sampler||notes;
- editorSwitch.enabled=sampler||(collapsed&&v);
- editorSwitch.title=roll.hidden||!sampler?@"Sequencer":@"Sampler";
+ closeEditor.title=collapsed?@"Show editor":@"Hide editor";
+ samplerTab.enabled=sampler;editorSwitch.enabled=v!=nullptr;
+ samplerTab.state=!editorPanel.hidden;editorSwitch.state=!roll.hidden;
  [roll bind];
 }

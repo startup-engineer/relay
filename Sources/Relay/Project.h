@@ -1,5 +1,6 @@
 #pragma once
 #import "ClipDocument.h"
+#import "TrackColors.h"
 #import <Foundation/Foundation.h>
 #include <atomic>
 #include <algorithm>
@@ -65,10 +66,11 @@ struct MixChannel {
 +(instancetype)read:(NSDictionary *)doc;
 @end
 
-static bool validRow(NSDictionary *t,bool keepClip=false){
+static bool validRow(NSDictionary *t,bool keepClip=false,bool keepRegions=false){
  if(![t isKindOfClass:NSDictionary.class])return false;
  for(NSString *k in @[@"id",@"source",@"name",@"kind"])
   if(![t[k] isKindOfClass:NSString.class]||![t[k] length])return false;
+ for(NSString *key in @[@"color",@"clipColor"])if(t[key]&&!TrackColors::valid(t[key]))return false;
  bool sample=[t[@"kind"] isEqual:@"sample"];
  if(!sample&&![t[@"kind"] isEqual:@"instrument"])return false;
  for(NSString *k in @[@"gain",@"pan",@"mute",@"solo"]){
@@ -77,6 +79,10 @@ static bool validRow(NSDictionary *t,bool keepClip=false){
   if(!std::isfinite(v)||v<([k isEqual:@"pan"]?-1:0)||v>1)return false;
  }
  if(t[@"regions"]&&(!sample||![t[@"regions"] isKindOfClass:NSArray.class]||(t[@"loopEnabled"]&&![t[@"loopEnabled"] isEqual:@NO])))return false;
+ if(!keepRegions&&t[@"regions"]){
+  for(NSDictionary *region in t[@"regions"])
+   if(![region isKindOfClass:NSDictionary.class]||(region[@"color"]&&!TrackColors::valid(region[@"color"])))return false;
+ }
  if(sample){
   for(NSString *k in @[@"choke",@"loopEnabled"])
    if(t[k]&&![t[k] isKindOfClass:NSNumber.class])return false;
@@ -188,7 +194,7 @@ static bool validRow(NSDictionary *t,bool keepClip=false){
  }
  // An omitted clip is unchanged. An explicit null clears it.
  bool keepClip=values[@"clip"]==nil;
- if(!validRow(row,keepClip))return NO;
+ if(!validRow(row,keepClip,!values[@"regions"]))return NO;
 #ifdef RELAY_RUST
  if(!commitRow(_core,i,row,keepClip))return NO;
 #endif

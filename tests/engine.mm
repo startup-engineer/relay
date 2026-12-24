@@ -92,7 +92,9 @@ static bool laneContained(){
  for(int y:{0,height/2,height-1}){
   auto row=pixels.data()+width*y+pad;
   int seam=int(round(Layout::lane/8.));
-  assert(row[20]!=row[100]&&row[20]==row[370]);
+  // Repeated clips inherit one color. Only the shared edge is marked.
+  assert(row[20]==row[100]&&row[20]==row[370]);
+  assert(row[seam-1]==row[20]&&row[seam+1]==row[20]);
   assert(row[seam]!=row[20]&&row[seam]!=row[100]);
  }
  for(int i=0;i<width*height;i++)

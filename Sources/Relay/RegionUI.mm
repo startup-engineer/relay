@@ -7,7 +7,8 @@ static bool submitRegionEdit(NSDictionary *edit,uint64_t revision,NSNumber *loop
    NSMutableDictionary *q=[@{@"op":@"regions-edit",@"edits":@[edit]} mutableCopy];
    if(loop)q[@"loopFrames"]=loop;
    editRegions(q);
-  }else editRegions(@{@"op":@"regions-undo"});
+  }else if(regionHistory.lastObject[@"colors"])editColors(@{@"op":@"colors-undo"});
+  else editRegions(@{@"op":@"regions-undo"});
   return true;
  }@catch(NSException *e){activity.stringValue=e.reason;NSBeep();return false;}
 }
@@ -85,6 +86,8 @@ static double laneHeight(unsigned i){
  auto &plan=engine.voices[_index]->regions;
  if(i>=plan.spans.size()||plan.loop<[self framesPerPoint])return;
  auto span=plan.spans[i];
+ NSString *override=t[@"regions"][i][@"color"];
+ unsigned outline=TrackColors::foreground(override?TrackColors::rgb(override):TrackColors::base(t));
  double hz=[engine.project.arrangement[@"sampleRate"] doubleValue];
  bool preview=pendingEdit&&dragRevision==documentRevision;
  if(preview){span.start=regionFrame(previewStart,hz,rate);span.end=regionFrame(previewEnd,hz,rate);}
@@ -94,27 +97,29 @@ static double laneHeight(unsigned i){
  double scale=[self framesPerPoint];
  page.cycles(clock.tick(plan.loop),true,[&](double origin){
   double x=page.fraction(origin)*NSWidth(self.bounds)+span.start/scale;
-  NSRect box=NSMakeRect(x,0,(span.end-span.start)/scale,laneHeight(_index));
+  NSRect box=NSMakeRect(x,0,(span.end-span.start)/scale,laneHeight(_index)-1);
   if(preview){
    [[ink(0xbc4815) colorWithAlphaComponent:.15]setFill];
    NSRectFillUsingOperation(box,NSCompositingOperationSourceOver);
   }
-  [ink(preview?0xbc4815:Layout::graphite)setFill];
-  NSFrameRectWithWidth(box,1.5);
-  for(double edge:{x,NSMaxX(box)-3})NSRectFill(NSMakeRect(edge,NSMidY(box)-6,3,12));
+  [ink(preview?RelayStyle::Accent:outline)setFill];
+  NSFrameRectWithWidth(box,.8);
+  for(double edge:{x,NSMaxX(box)-1})NSRectFill(NSMakeRect(edge,NSMidY(box)-4,1,8));
  });
 }
 -(NSMenu*)regionMenu:(NSEvent*)event{
- if(_index>=engine.voices.size()||!engine.voices[_index]->sampler)return nil;
+ if(_index>=engine.voices.size())return nil;
  auto t=engine.project.tracks[_index];NSString *track=t[@"id"];
  auto header=engine.project.arrangement;
  unsigned loop=[header[@"loopFrames"] unsignedIntValue];
  auto point=[self convertPoint:event.locationInWindow fromView:nil];
+ if(!engine.voices[_index]->sampler||(t[@"regions"]&&point.y>=laneHeight(_index)))return colorMenu(track,nil,true);
  unsigned at=0;int edge=0;
  auto r=[self hitRegion:point frame:&at edge:&edge];
  at=snapFrame(at,event.modifierFlags&NSEventModifierFlagOption?0:240,header,engine.project.bpm);
  selectRegion(r?@{@"track":track,@"region":r[@"id"]}:nil);
- NSMenu *menu=[NSMenu new];
+ NSMenu *menu=colorMenu(track,r[@"id"],!r&&!t[@"regions"]);
+ [menu addItem:NSMenuItem.separatorItem];
  auto item=[&](NSString *title,NSDictionary *edit){
   auto action=[menu addItemWithTitle:title action:@selector(regionAction:) keyEquivalent:@""];
   action.target=self;action.representedObject=@{@"revision":@(documentRevision),@"edit":edit};

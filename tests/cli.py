@@ -48,6 +48,8 @@ with tempfile.TemporaryDirectory() as tmp:
     rev = {"revision": "0001"}
     track = {"track": "abc", **rev}
     project = {**rev, "path": str(home / "One.relayproject")}
+    changes = {"edits": [{"track": "abc", "color": "#AABBCC"}]}
+    check(["colors-set", "0001", json.dumps(changes)], [({"op": "colors-set", **rev, **changes}, project)])
     clip = {"notes": []}
     (home / "patch.json").write_text('{"gain":0.6}')
     for args, fields in [

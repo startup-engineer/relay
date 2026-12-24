@@ -32,12 +32,15 @@ static unsigned trackIndex(NSDictionary *q){
  expect(i!=NSNotFound,@"not_found",@"Unknown track");
  return unsigned(i);
 }
+#include "ColorControl.mm"
 #include "RegionControl.mm"
 static NSDictionary *readTrack(unsigned i,bool includeParameters){
  auto &v=*engine.voices[i];
  NSDictionary *row=engine.project.tracks[i];
  NSMutableDictionary *r=[[row dictionaryWithValuesForKeys:@[@"id",@"name",@"kind",@"source",@"gain",@"pan",@"mute",@"solo"]] mutableCopy];
  [r addEntriesFromDictionary:@{@"index":@(i),@"revision":projectRevision(),
+   @"color":row[@"color"]?:NSNull.null,@"clipColor":row[@"clipColor"]?:NSNull.null,
+   @"effectiveColor":TrackColors::hex(TrackColors::base(row)),
    @"clip":row[@"clip"]?:emptyClip(),@"clipRevision":v.revision,@"clipTriggers":@(v.player.triggers.load()),
    @"peak":@(v.mix.peak.load()),@"midiOn":@(v.port.on.load()),@"midiOff":@(v.port.off.load()),
    @"midiErrors":@(v.port.failures.load()),@"renderError":@(v.error.load())}];
@@ -90,7 +93,7 @@ static NSDictionary *readProject(){
           @"tracks":rows,@"dirty":@(dirty),@"needsSave":@(needsSavePrompt()),@"bpm":@(engine.project.bpm),
           @"ppq":@(BeatClock::ppq),@"rate":@(rate),@"version":engine.project.arrangement?@3:@2,
           @"arrangement":engine.project.arrangement?:NSNull.null,@"regionSelection":regionSelection?:NSNull.null,
-          @"regionUndoDepth":@(regionHistory.count)};
+          @"regionUndoDepth":@(regionHistory.count),@"undoKind":regionHistory.count?(regionHistory.lastObject[@"colors"]?@"colors":@"regions"):NSNull.null};
 }
 
 // Keep compact receipts, never snapshots of samples, projects or plug-in state.
@@ -195,16 +198,16 @@ static NSDictionary *fileCommand(NSDictionary *q){
 static id dispatchDesktop(NSDictionary *q){
  NSString *op=textField(q,@"op");
  NSArray *files=@[@"regions-import",@"project-new",@"project-open",@"project-save",@"project-save-as",@"track-add"];
- NSArray *edits=@[@"regions-edit",@"regions-undo",@"track-rename",@"track-remove",@"track-move",@"track-mix",@"sampler-set",@"sampler-preview"];
+ NSArray *edits=@[@"colors-set",@"colors-undo",@"regions-edit",@"regions-undo",@"track-rename",@"track-remove",@"track-move",@"track-mix",@"sampler-set",@"sampler-preview"];
  NSArray *legacy=@[@"status",@"tracks",@"seek",@"play",@"pause",@"stop",@"tempo",@"panic",@"select",@"clip",@"clip-set",@"clip-double",
                    @"list",@"get",@"set",@"save",@"restore",@"capture",@"quit"];
  if([op isEqual:@"commands"]){
-  NSMutableArray *names=[@[@"commands",@"project",@"track",@"operation",@"ui"] mutableCopy];
+  NSMutableArray *names=[@[@"commands",@"colors",@"project",@"track",@"operation",@"ui"] mutableCopy];
   [names addObjectsFromArray:files];[names addObjectsFromArray:edits];[names addObjectsFromArray:legacy];
   return @{@"commands":names,@"async":files,@"requiresRevision":[files arrayByAddingObjectsFromArray:edits],
            @"clipRevision":@[@"clip-set",@"clip-double"],@"version":@1,
            @"uiActions":uiFields(),@"fields":@{@"seek":@[@"tick"],@"regions-import":@[@"path",@"discard?"],@"regions-edit":@[@"edits?",@"loopFrames?",@"gridTicks?"],
-             @"regions-undo":@[],@"ui":@[@"action",@"revision?"],@"project-open":@[@"path",@"discard?"],@"project-new":@[@"discard?"],@"project-save-as":@[@"path"],
+             @"colors":@[],@"colors-set":@[@"edits"],@"colors-undo":@[],@"regions-undo":@[],@"ui":@[@"action",@"revision?"],@"project-open":@[@"path",@"discard?"],@"project-new":@[@"discard?"],@"project-save-as":@[@"path"],
              @"track-add":@[@"kind",@"source"],@"track-rename":@[@"track",@"name"],@"track-move":@[@"track",@"index"],
              @"track":@[@"track"],@"track-remove":@[@"track"],@"sampler-preview":@[@"track",@"slice"],
              @"track-mix":@[@"track",@"gain?",@"pan?",@"mute?",@"solo?",@"loop?",@"duration?",@"beats?",@"ease?"],
@@ -217,6 +220,7 @@ static id dispatchDesktop(NSDictionary *q){
   for(NSDictionary *r in operations)if([r[@"operation"] isEqual:token])return r;
   expect(false,@"not_found",@"Unknown or expired operation");
  }
+ if([op isEqual:@"colors"])return colorPalette();
  if([op isEqual:@"project"])return readProject();
  if([op isEqual:@"track"])return readTrack(trackIndex(q),true);
  if([legacy containsObject:op]){
@@ -235,7 +239,8 @@ static id dispatchDesktop(NSDictionary *q){
  expect([projectRevision() isEqual:q[@"revision"]],@"conflict",@"Missing or stale revision. Read project again before editing.");
  expect(![operations.lastObject[@"status"] isEqual:@"pending"],@"busy",@"Wait for the active file operation");
  if([files containsObject:op])return fileCommand(q);
- if([op hasPrefix:@"regions-"])editRegions(q);
+ if([op hasPrefix:@"colors-"])editColors(q);
+ else if([op hasPrefix:@"regions-"])editRegions(q);
  else editTrack(q,trackIndex(q));
  return readProject();
 }

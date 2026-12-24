@@ -3,9 +3,13 @@
 #include <sys/file.h>
 #include <sys/stat.h>
 
-static NSColor *ink(unsigned rgb){
- return [NSColor colorWithSRGBRed:(rgb>>16)/255. green:((rgb>>8)&255)/255. blue:(rgb&255)/255. alpha:1];
-}
+#import "../Controls/RelayControls.h"
+using RelayStyle::ink;
+@interface RelayLabel:NSTextField
+@property unsigned tone;
+@end
+@implementation RelayLabel
+@end
 @interface Canvas:NSView
 @end
 @implementation Canvas
@@ -16,13 +20,14 @@ static Canvas *panel(NSView *parent,NSRect frame,unsigned color){
  v.layer.backgroundColor=ink(color).CGColor;v.layer.cornerRadius=9;[parent addSubview:v];return v;
 }
 static NSTextField *label(NSView *v,NSString *text,NSRect r,int size,unsigned color){
- NSTextField *l=[NSTextField labelWithString:text];l.frame=r;
+ RelayLabel *l=[RelayLabel labelWithString:text];l.tone=color;l.frame=r;
  l.font=[NSFont systemFontOfSize:size weight:size>=15?NSFontWeightSemibold:NSFontWeightMedium];
  l.textColor=ink(color);l.lineBreakMode=NSLineBreakByTruncatingMiddle;[v addSubview:l];return l;
 }
-static constexpr unsigned mint=0xe1e1d5,white=0xf7f6ee,dim=0xbcbcb1,bg=0x1c1d1a;
+static constexpr unsigned mint=RelayStyle::Note,white=RelayStyle::Text,dim=RelayStyle::Secondary,bg=RelayStyle::Surface;
 static NSTextField *activity,*master,*titleLabel;
 static NSWindow *mainWindow;
+static RelayButton *themeKey,*followKey,*closeEditor;
 static NSPopUpButton *picker;
 static NSString *currentPath,*savedSelection;
 static BOOL dirty;
@@ -167,6 +172,7 @@ static bool needsSavePrompt(){
 struct ProjectOpen {
  PreparedProject media;
  NSDictionary *pages=nil;
+ bool dark=false;
  double pageMs=0;
 };
 static void installProject(PreparedProject &media,uint64_t expectedRevision){
@@ -183,9 +189,18 @@ static void markSaved(NSString *path,NSData *bytes=nil){
  mainWindow.documentEdited=NO;
 }
 #include "AgentControl.mm"
+#include "ColorUI.mm"
 #include "RegionUI.mm"
+static void redrawTheme(NSView *view){
+ if([view isKindOfClass:RelayLabel.class]){
+  RelayLabel *field=(RelayLabel*)view;
+  field.textColor=ink(field.tone);
+ }
+ view.needsDisplay=YES;
+ for(NSView *child in view.subviews)redrawTheme(child);
+}
 @implementation Studio
--(void)sequence:(id)sender{presentEditor(sender!=editorSwitch||roll.hidden);}
+-(void)sequence:(id)sender{presentEditor(sender!=samplerTab);}
 -(void)panic:(id)sender{stopNotes();}
 // Recreate views only when the track list changes.
 -(void)refresh{[self refreshWithPages:nil scale:1];}
@@ -257,6 +272,27 @@ static void markSaved(NSString *path,NSData *bytes=nil){
  @try{
   engine.removeTrack(i);regionHistory=nil;regionSelection=nil;[self refresh];changed(@"Track removed");
  }@catch(NSException *e){alert(e.reason);}
+}
+-(void)followTimeline:(id)sender{
+ cancelMotion(ruler);ruler.following=!ruler.following;
+ [ruler showTick:displayedFrame()/BeatClock{rate,double(engine.transport.bpm())}.framesPerTick() force:YES];
+}
+-(void)closeEditorPanel:(id)sender{
+ presentEditor(!roll.hidden,!roll.hidden||!editorPanel.hidden);
+}
+-(void)toggleTheme:(id)sender{
+ bool dark=!RelayStyle::dark();
+ if(desktop)[NSUserDefaults.standardUserDefaults setBool:dark forKey:@"RelayDark"];
+ RelayStyle::setDark(dark);
+ mainWindow.appearance=[NSAppearance appearanceNamed:dark?NSAppearanceNameDarkAqua:NSAppearanceNameAqua];
+ themeKey.title=dark?@"☀":@"☾";
+ mainWindow.contentView.layer.backgroundColor=ink(Layout::casework).CGColor;
+ editorPanel.layer.backgroundColor=ink(Layout::paper).CGColor;
+ for(TrackStrip *strip in scroll.rows){
+  [strip showSelection:strip.wave.index==engine.selected()];
+  ++engine.voices[strip.wave.index]->laneRevision;
+ }
+ redrawTheme(mainWindow.contentView);
 }
 -(void)loops:(RelayButton*)key{requestTransport(key.role);}
 -(void)slide:(NSSlider*)s{
@@ -338,6 +374,7 @@ static void markSaved(NSString *path,NSData *bytes=nil){
   job.media.read(path,sampleRate);
   engine.stageProject(job.media.staged,job.media.project,&job.media.samples,sampleRate);
   double start=CACurrentMediaTime();
+  job.dark=RelayStyle::dark();
   job.pages=initialPages(job.media.project,job.media.staged,sampleRate,scale);
   job.pageMs=(CACurrentMediaTime()-start)*1000;
  },^(ProjectOpen &job){
@@ -350,7 +387,7 @@ static void markSaved(NSString *path,NSData *bytes=nil){
    markSaved(nil);changed(@"Imported regions");
   }else markSaved(path,job.media.bytes);
   activity.stringValue=path?:@"New session";
-  [self refreshWithPages:job.pages scale:scale];
+  [self refreshWithPages:(job.dark==RelayStyle::dark()?job.pages:@{}) scale:scale];
   double refreshed=CACurrentMediaTime();
   uiStats.refreshed({job.media.readMs,job.media.decodeMs,job.pageMs,
                      (installed-start)*1000,(refreshed-installed)*1000},refreshed);
@@ -443,29 +480,37 @@ static void discoverInstruments(NSPopUpButton *menu){
  CGFloat height=std::clamp(NSScreen.mainScreen.visibleFrame.size.height-38,640.,764.);
  mainWindow=[[RelayProjectWindow alloc]initWithContentRect:NSMakeRect(0,0,width,height) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable backing:NSBackingStoreBuffered defer:NO];
  mainWindow.title=@"Relay";mainWindow.delegate=studio;mainWindow.releasedWhenClosed=NO;
- mainWindow.appearance=[NSAppearance appearanceNamed:NSAppearanceNameAqua];
+ id preference=[NSUserDefaults.standardUserDefaults objectForKey:@"RelayDark"];
+ bool dark=preference?[preference boolValue]:[[NSApp.effectiveAppearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua,NSAppearanceNameDarkAqua]] isEqual:NSAppearanceNameDarkAqua];
+ RelayStyle::setDark(dark);
+ mainWindow.appearance=[NSAppearance appearanceNamed:dark?NSAppearanceNameDarkAqua:NSAppearanceNameAqua];
  Canvas *v=panel(nil,NSMakeRect(0,0,width,height),casework);mainWindow.contentView=v;
  v.layer.cornerRadius=0;
  header=[[TransportPanel alloc]initWithFrame:NSMakeRect(0,0,width,64)];[v addSubview:header];
- label(header,@"RELAY",NSMakeRect(18,15,96,32),23,graphite);
- titleLabel=label(header,@"",NSMakeRect(119,22,214,25),14,muted);
- clockLabel=[[TransportClock alloc]initWithFrame:NSMakeRect(339,12,132,40)];
+ label(header,@"Relay",NSMakeRect(47,19,69,28),19,graphite).font=RelayStyle::plex(19,true);
+ titleLabel=label(header,@"",NSMakeRect(123,23,266,22),13,graphite);titleLabel.font=RelayStyle::plex(13);
+ clockLabel=[[TransportClock alloc]initWithFrame:NSMakeRect(519,12,132,40)];
  clockLabel.position=@"001.1.000";[header addSubview:clockLabel];
  constexpr RelayKey roles[]={RelayKey::Play,RelayKey::Pause,RelayKey::Stop};
  for(int i=0;i<3;i++){
-  auto b=keyFace(header,roles[i],(@[@"Play",@"Pause",@"Stop"])[i],NSMakeRect(488+52*i,13.5,46,37),@selector(loops:));
+  auto b=keyFace(header,roles[i],(@[@"Play",@"Pause",@"Stop"])[i],NSMakeRect(i==2?477:430,13.5,37,37),@selector(loops:));
   b.toolTip=b.title;
  }
- speed=label(header,@"",NSMakeRect(658,17,123,32),20,graphite);
- master=label(header,@"",NSMakeRect(780,23,257,24),13,graphite);master.alignment=NSTextAlignmentRight;
+ speed=label(header,@"",NSMakeRect(732,24,92,22),13,graphite);
+ master=label(header,@"",NSMakeRect(830,24,210,24),12,graphite);master.alignment=NSTextAlignmentRight;
  picker=[[SelectorKey alloc]initWithFrame:NSMakeRect(12,71,160,29) pullsDown:NO];
  [v addSubview:picker];
  instrumentButton=cap(v,@"+ Instrument",NSMakeRect(175,69,104,31),@selector(addInstrument:));
  if(desktop)discoverInstruments(picker);
  sampleButton=cap(v,@"+ Sample…",NSMakeRect(281,69,96,31),@selector(addSample:));
  cap(v,@"Remove",NSMakeRect(379,69,73,31),@selector(removeTrack:));
- editorSwitch=cap(v,@"Sequencer",NSMakeRect(469,69,106,31),@selector(sequence:));
- cap(v,@"Panic",NSMakeRect(580,69,60,31),@selector(panic:)).keyEquivalent=@"\033";
+ samplerTab=keyFace(v,RelayKey::Mode,@"Sampler",NSMakeRect(462,72,74,25),@selector(sequence:));
+ editorSwitch=keyFace(v,RelayKey::Mode,@"Sequencer",NSMakeRect(538,72,85,25),@selector(sequence:));
+ cap(v,@"Panic",NSMakeRect(636,69,60,31),@selector(panic:)).keyEquivalent=@"\033";
+ themeKey=cap(v,dark?@"☀":@"☾",NSMakeRect(699,69,38,31),@selector(toggleTheme:));
+ themeKey.accessibilityLabel=@"Toggle light and dark appearance";
+ closeEditor=cap(v,@"Hide editor",NSMakeRect(742,69,102,31),@selector(closeEditorPanel:));
+ followKey=keyFace(v,RelayKey::Mode,@"Follow",NSMakeRect(868,72,72,25),@selector(followTimeline:));
  ruler=[[Ruler alloc]initWithFrame:NSMakeRect(0,top-25,width,24)];[v addSubview:ruler];
  ruler.toolTip=@"Click to seek · Option-click for free placement · Drag to pan or zoom";
  for(int i=0;i<3;i++){
@@ -602,7 +647,7 @@ static int desktopMain(){
  [menu addItemWithTitle:@"File" action:NULL keyEquivalent:@""].submenu=projectMenu(studio);
  NSMenuItem *edit=[menu addItemWithTitle:@"Edit" action:NULL keyEquivalent:@""];
  edit.submenu=[[NSMenu alloc]initWithTitle:@"Edit"];
- [edit.submenu addItemWithTitle:@"Undo Region Edit" action:@selector(undoRegions:) keyEquivalent:@"z"].target=studio;
+ [edit.submenu addItemWithTitle:@"Undo Arrangement Edit" action:@selector(undoRegions:) keyEquivalent:@"z"].target=studio;
  [edit.submenu addItem:NSMenuItem.separatorItem];
  [edit.submenu addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
  [edit.submenu addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];

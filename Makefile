@@ -1,5 +1,5 @@
 CXX := xcrun clang++
-FLAGS := -std=c++17 -O2 -fobjc-arc -Wall -framework Cocoa -framework QuartzCore -framework UniformTypeIdentifiers -framework AudioToolbox -framework CoreMIDI -framework CoreAudio
+FLAGS := -std=c++17 -O2 -fobjc-arc -Wall -framework Cocoa -framework CoreText -framework QuartzCore -framework UniformTypeIdentifiers -framework AudioToolbox -framework CoreMIDI -framework CoreAudio
 CONTROLS := Sources/Controls/RelayControls.mm
 HOST_SOURCES := $(CONTROLS) Sources/Controls/RelayControls.h $(wildcard Sources/Relay/*.h Sources/Relay/*.mm)
 
@@ -81,7 +81,7 @@ run: build/relay
 	./relay open Serum2
 .PHONY: test test-core run
 
-build/project-test: tests/project.mm Sources/Relay/Project.h Sources/Relay/Clip.h Sources/Relay/ClipDocument.h Sources/Relay/Transport.h Sources/Relay/BeatClock.h
+build/project-test: tests/project.mm Sources/Relay/TrackColors.h Sources/Relay/Project.h Sources/Relay/Clip.h Sources/Relay/ClipDocument.h Sources/Relay/Transport.h Sources/Relay/BeatClock.h
 	@mkdir -p build
 	$(CXX) $(FLAGS) $< -o $@
 
