@@ -36,3 +36,9 @@ Reproduce a bug with the smallest deterministic fixture and assert observable ou
 - `project.mm` covers document validation and mixer behavior. `check.py` probes local plugins in an isolated temporary session.
 
 For live acceptance, compare the same saved project, selected track, visible editors and display rate. Inspect the DSP indicator and `./relay status` during playback. Verify moving playheads, preview while looping, keyboard input and audible tails separately. Keep the hardware, plugin and listening limits in the report.
+
+### Timeline and sampler display
+
+Run `make test` for stereo range queries against brute-force PCM, viewport geometry, timeline repeats, pitch fitting and meter behavior. Waveform summaries are built during sample preparation. They are never calculated on the audio callback.
+
+For a desktop check, open a stereo sample with different left and right transients. Check Full, Slice and Attack, pan between cuts and return to Full. Verify that markers line up after zoom, a split and undo. Moving display gain should leave audio levels unchanged. Check the clip outline through trailing silence, repeats and the eight-bar page change. Enable the full loop alongside sequenced chops and check that both remain visible. Check mute, solo and meter decay. Repeat on standard and Retina displays when available. Offline tests cannot verify AppKit drawing, physical MIDI or audible plug-in playback.

@@ -4,7 +4,7 @@
 @end
 @implementation Keycap
 -(void)drawRect:(NSRect)dirtyRect{
- BOOL down=self.highlighted||self.lit||self.state==NSControlStateValueOn;
+ BOOL down=self.highlighted||self.lit;
  NSRect box=NSInsetRect(self.bounds,2,2);
  auto shape=[NSBezierPath bezierPathWithRoundedRect:box xRadius:4 yRadius:4];
  NSColor *top=ink(down?0x464741:0xfaf9f5),*base=ink(down?0x2f302b:0xe5e3db);
@@ -32,6 +32,7 @@
 @end
 static Keycap *cap(NSView *v,NSString *name,NSRect frame,SEL action,int tag=-1){
  Keycap *b=[[Keycap alloc]initWithFrame:frame];
+ [b setButtonType:NSButtonTypeMomentaryPushIn];
  b.target=NSApp.delegate;b.action=action;b.tag=tag;b.title=name;b.bordered=NO;
  [v addSubview:b];return b;
 }

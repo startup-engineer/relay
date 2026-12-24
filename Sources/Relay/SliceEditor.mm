@@ -102,7 +102,8 @@ static SliceEditor *editorPanel;
   label(self,@"DISPLAY GAIN",NSMakeRect(16,258,96,18),10,Layout::muted);
   label(self,@"Double-click to zoom  ·  Scroll to zoom or pan  ·  Option-click to split  ·  Drag to move  ·  Right-click to merge",NSMakeRect(261,255,775,22),12,Layout::muted);
  }
- heading.stringValue=[NSString stringWithFormat:@"SAMPLER    /    %u chops    ·    %.2f s    /    %@",t->slices.count,t->length()/rate,engine.project.tracks[engine.selected()][@"name"]];
+ if(zoom.selectedSegment>0)[self zoom:nil];
+ heading.stringValue=[NSString stringWithFormat:@"SAMPLER    /    %.2f s    /    %@",t->length()/rate,engine.project.tracks[engine.selected()][@"name"]];
  chokeButton.state=t->sampler->choke.load()?NSControlStateValueOn:NSControlStateValueOff;
  [first removeAllItems];
  for(unsigned k=0;k+t->slices.count<=128;k++)
@@ -137,7 +138,7 @@ static SliceEditor *editorPanel;
  }
  if(t->history.size()>=64)t->history.erase(t->history.begin());
  t->history.push_back(before);
- changed([NSString stringWithFormat:@"Sampler   /   %u chops mapped from %@",map.count,noteName(map.root)]);
+ changed([NSString stringWithFormat:@"Sampler   /   %u %@ mapped from %@",map.count,map.count==1?@"chop":@"chops",noteName(map.root)]);
  [self bindSelection];
 }
 -(void)undoCut:(id)sender{

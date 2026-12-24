@@ -6,7 +6,7 @@ Local macOS audio host for a producer and a programmatic collaborator. Phase 1 u
 
 Double-click Relay.app in the checkout. Keep the bundle here so the local control client and app share .local/session. Pin the app to the Dock for quick access. Developers can build it with `make app` after closing Relay. The app and CLI share one host lock.
 
-- Choose an installed AUv2 instrument and click **+ Instrument**. Open its editor from the track. Select routes all startup MIDI sources to one instrument. Selecting a sample routes MIDI to its chops. Panic releases notes and resets sustain. The counters show received note-on and note-off totals, including velocity-zero releases. Panic does not reset totals.
+- Choose an installed AUv2 instrument and click **+ Instrument**. Open its editor from the track. Clicking a track name or number routes all startup MIDI sources to one instrument. Selecting a sample routes MIDI to its chops. Panic releases notes and resets sustain. The counters show received note-on and note-off totals, including velocity-zero releases. Panic does not reset totals.
 - **+ Sample** loads up to two minutes of WAV, AIFF or CAF audio per track into memory. Click **Loop off** to enable the full loop and start playback. Play, Pause and Stop share a sample clock for all enabled loops. Stop rewinds and silences sample voices. Keyboard triggering works independently of transport. Full sample loops keep their recorded speed when BPM changes. There is no warp or effects chain yet.
 - Up to 32 tracks share a stereo output. Each has level, pan, mute and solo. The master peak meter is pre-clamp. Keep levels low. Desktop capture writes the mixed output.
 - **Save** writes a local .relayproject with track identities, selected track, mixer settings, AU state and sample paths. Use **Save As** for versions. Reopen from **Open**. Keep the original samples in place. Playback resumes paused. Only open trusted projects and plug-ins. Save often, especially after manual editor changes, which may not update the dirty flag. The app prompts on exit and does not autosave.
@@ -14,9 +14,11 @@ Double-click Relay.app in the checkout. Keep the bundle here so the local contro
 
 Desktop validation included launch at 44.1 kHz with three MIDI sources, saving and reopening a Serum2 and XO project, and reading Serum parameters. The test suite checks mixer arithmetic, synthetic MIDI event handling, decoding a silent test fixture and saving and reopening sample references. Audible output, sustain behavior across controllers, and full state restoration for other plug-ins require hardware testing. The legacy CLI notes below apply to single-instrument sessions.
 
-## Sequencer
+## Timeline and sequencer
 
-Select a sampler or AU instrument and open **Sequencer**. Each track has one clip, initially empty. Click to add a note, drag to move, drag the right edge to resize, or right-click to delete. The slider sets selected or new note velocity. Use the arrows to page by bar and − / + to shift pitch range. Follow tracks the playhead. Sampler rows show the currently mapped cut. Unmapped keys make no sound. Turn the full sample loop off to hear just the sequenced slices.
+The timeline follows playback in eight-bar pages. Outlines show the entire clip duration including rests. A gap marks each repeat. Full-file loops show stereo audio at the decoded duration and can drift against the beat grid when tempos differ. Sequenced chops show the triggered portion of each waveform. Instrument clips show MIDI notes. If both are active, each has its own strip. Track meters show post-fader stereo peaks. M and S control mute and solo.
+
+The timeline is a read-only overview. Select a track to edit below it. AU instruments show the piano roll directly. For a sampler choose **Sequencer**. Each track has one clip, initially empty. Click to add a note, drag to move, drag the right edge to resize, or right-click to delete. The slider sets selected or new note velocity. Use the arrows to page by bar and − / + to shift pitch range. Follow tracks the playhead. Sampler rows show the currently mapped cut. Unmapped keys make no sound. Turn the full sample loop off to hear just the sequenced slices.
 
 - Set 30–300 integer BPM in 4/4. A tempo change stops and rewinds the shared transport. The editor snaps to eighths, sixteenths or thirty-seconds. Clip storage uses 960 ticks per quarter. Bars and beats display from 1, ticks from 0.
 - A clip has 1–16 bars and up to 256 notes. Enabled controls clip playback separately from full audio loops. With Loop off the clip plays once from transport zero. Pause, replacement and stop release sequenced notes. Resume waits for the next onset. A sequenced sampler note ends at its gate or the slice end, whichever comes first. Choke still applies across the track. Live keyboard hits retain one-shot behavior.
@@ -70,7 +72,7 @@ Check the ID and range first. ID 0 is Main Vol on the tested Serum 2 build. The 
 | ValhallaSupermassive | 18 | Passed |
 | FabFilter Pro-Q 4 | 600 | State read returned -1 |
 
-On the development machine, the restricted process could not reach the audio device or system registry. The offline fallback uses the installed AUv2 factory directly, with no host instance. Some plugins require a valid host and can reject calls or crash. Use the regular system host for final validation. Effects are probe-only. VST3, chains, transport and a timeline are future work.
+On the development machine, the restricted process could not reach the audio device or system registry. The offline fallback uses the installed AUv2 factory directly, with no host instance. Some plugins require a valid host and can reject calls or crash. Use the regular system host for final validation. Effects are probe-only. VST3, chains and arranging multiple independent clips per track are future work.
 
 ## State and tests
 
@@ -97,6 +99,8 @@ With Serum 2 and XO restored at 44.1 kHz, a live switch from Serum to XO left on
 The default output buffer measured 512 frames, about 11.6 ms of scheduling lookback. Total keyboard-to-speaker latency and subjective feel remain unmeasured. The live counters do not identify individual keys or pedal events. Physical sustain behavior and audible tails still require listener confirmation.
 
 ## Playing chops
+
+**Full** shows both channels of the decoded sample. **Slice** fits the selected region. **Attack** focuses on its first 800 frames or fewer. Scroll vertically or pinch to zoom around the pointer and horizontally to pan. Display gain changes the drawing only. Each physical pixel column preserves both extrema per channel. At one or fewer frames per pixel the trace connects individual samples.
 
 Load a sample, select its track and choose **4**, **8**, **16** or **32** to divide the entire file equally. Reset restores a single region. Option-click inside the large waveform to split, drag a marker to move it, or right-click a marker to merge. Click inside a region to audition. Undo reverses up to 64 sampler edits per track during the session.
 

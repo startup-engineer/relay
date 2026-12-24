@@ -2,7 +2,7 @@
 static NSBezierPath *stereoPath(const SampleData &sample,WaveView view,NSRect box,
                                 CGFloat scale,CGFloat gain=1){
  auto path=[NSBezierPath bezierPath];
- if(!view.count||!sample.pcm.size()||NSWidth(box)<=0)return path;
+ if(!view.count||size_t(view.start)+view.count>sample.pcm.size()/2||NSWidth(box)<=0)return path;
  unsigned pixels=std::max(1u,unsigned(std::ceil(NSWidth(box)*scale)));
  path.lineWidth=std::max(.8,1./scale);
  const double half=NSHeight(box)/4.;
