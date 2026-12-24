@@ -63,8 +63,9 @@ int main(int argc,char **argv){@autoreleasepool{
  assert(NSMinY(stereo.bounds)==20&&NSMaxY(stereo.bounds)==60);
  auto coarse=stereoPath(engine.current()->sample,{0,engine.current()->length()},NSMakeRect(0,0,4,80),2);
  assert(NSHeight(coarse.bounds)==40);
- auto pathPreview=waveformPath(*engine.current(),NSMakeRect(0,3,162,44),54,1);
- assert(NSWidth(pathPreview.bounds)==161&&NSHeight(pathPreview.bounds)==1);
+ auto partial=stereoPath(engine.current()->sample,{1,7},NSMakeRect(20,10,40,48),2);
+ assert(NSMinX(partial.bounds)==20&&NSMaxX(partial.bounds)==60);
+ assert(NSMinY(partial.bounds)==22&&NSMaxY(partial.bounds)==46);
  engine.transport.play();engine.voices[0]->playing=true;engine.voices[1]->playing=true;
  engine.voices[0]->sample.pcm[0]=.25;engine.voices[1]->sample.pcm[0]=.5;
  float left[256],right[256];
