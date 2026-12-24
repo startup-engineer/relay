@@ -104,7 +104,7 @@ app: $(APP_HOST) build/RelayChooser Sources/Relay/Info.plist Sources/Chooser/Inf
 	codesign --force --sign - Relay.app
 .PHONY: app
 
-build/midi-test: tests/midi.cpp Sources/Relay/Midi.h Sources/Relay/Scheduler.h
+build/midi-test: tests/midi.cpp Sources/Relay/MidiSources.h Sources/Relay/Midi.h Sources/Relay/Scheduler.h
 	@mkdir -p build
 	$(CXX) -std=c++17 -O2 -Wall $< -o $@
 

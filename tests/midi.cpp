@@ -1,8 +1,63 @@
-#include "../Sources/Relay/Midi.h"
+#include "../Sources/Relay/MidiSources.h"
 #include <cassert>
 #include <vector>
 #include <cstdio>
+
+static void hotplug(){
+ MidiRouter router;
+ MidiSources sources;
+ MidiEndpoint a(1),b(2);
+ router.selected=a.id;
+ unsigned tokens[4]{},connections=0,removals=0;
+ auto scan=[&](std::vector<uint32_t> online,uint32_t removed=0){
+  return sources.reconcile(router,online,removed,[&](unsigned id,unsigned token){
+   if(id==3)return false;
+   tokens[id]=token;++connections;return true;
+  },[&](unsigned){++removals;});
+ };
+ std::vector<unsigned> sent;
+ auto block=[&](unsigned start){
+  router.render({start,1,64},2,[&](unsigned i)->MidiEndpoint&{return i?b:a;},
+   [&](unsigned i,unsigned s,unsigned k,unsigned v,unsigned frame){
+    assert(frame==0);
+    sent.push_back((i<<24)|(s<<16)|(k<<8)|v);
+    return 0;
+   });
+ };
+ assert(scan({1,2,3})==2);
+ auto old=tokens[1],other=tokens[2];
+ assert(scan({2,1})==2&&tokens[1]==old&&tokens[2]==other&&connections==2);
+ // Same key and sustain on the same endpoint. A alone owns sostenuto.
+ for(auto src:{old,other}){
+  router.receive(0x20904050,0,src);
+  router.receive(0x20b0407f,0,src);
+ }
+ router.receive(0x20b0427f,0,old);
+ router.receive(0x20904250,256,old);
+ block(0);
+ assert(a.on==2&&router.held==2);
+ // Disconnect and reconnect before rendering, even reusing the endpoint ID.
+ assert(scan({2,1},1)==2&&tokens[1]!=old&&tokens[2]==other&&removals==1);
+ router.selected=b.id;
+ router.receive(0x20904350,0,old); // In-flight callback from retired connection.
+ router.receive(0x20904050,0,tokens[1]);
+ sent.clear();block(64);
+ assert((sent==std::vector<unsigned>{0x804000,0xb04200,0x1904050}));
+ assert(router.held==2&&a.off==1&&b.on==1);
+ assert(scan({1})==1);
+ sent.clear();block(128);
+ assert((sent==std::vector<unsigned>{0x804000,0xb04000}));
+ assert(router.held==1&&a.off==2);
+ router.receive(0x20904000,0,tokens[1]);
+ sent.clear();block(256);
+ assert((sent==std::vector<unsigned>{0x1804000}));
+ assert(!router.held&&!router.unmatched&&!router.drops&&!router.resets);
+ assert(scan({})==0&&removals==3);
+ puts("PASS: MIDI reordering, removal, shared sustain, reconnect and stale queued events");
+}
+
 int main(){
+ hotplug();
  MidiClock clock;
  clock.framesPerTick=.5;
  auto first=clock.block(3000,2500,100);

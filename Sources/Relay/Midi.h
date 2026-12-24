@@ -24,12 +24,53 @@ class MidiRouter : public Scheduler {
     unsigned count = 0;
     uint64_t down[16][2]{};
 
+    // The low six bits identify a pedal slot. Reuse changes the generation,
+    // so even a delayed CoreMIDI callback cannot target the new connection.
+    std::atomic<uint32_t> generation[64]{};
+    std::atomic<uint64_t> retired{0};
+
+    template<class Endpoint, class Emit>
+    void releaseSources(uint64_t mask, unsigned tracks, Endpoint endpoint, Emit emit) {
+        unsigned keep = 0;
+        for (unsigned j=0; j<count; ++j) {
+            const auto note = notes[j];
+            if (!(mask & (uint64_t(1) << note.source))) {
+                notes[keep++] = note;
+                continue;
+            }
+            for (unsigned i=0; i<tracks; ++i) {
+                if (endpoint(i).id != note.target) continue;
+                if (emit(i,128+note.channel,note.key,0)) ++endpoint(i).off;
+                break;
+            }
+        }
+        count = keep;
+        for (unsigned c=0; c<16; ++c) {
+            for (unsigned p=0; p<2; ++p) {
+                if (!(down[c][p] & mask)) continue;
+                down[c][p] &= ~mask;
+                for (unsigned i=0; i<tracks; ++i) {
+                    auto &owners = endpoint(i).pedals[c][p];
+                    if (!(owners & mask)) continue;
+                    owners &= ~mask;
+                    if (!owners) emit(i,176+c,p ? 66 : 64,0);
+                }
+            }
+        }
+    }
+
 public:
     std::atomic<uint64_t> selected{0};
     std::atomic<unsigned> unmatched{0}, held{0}, resets{0};
-    void receive(uint32_t word, uint64_t time, uint32_t source) {
-        if (source >= 64) { ++drops; panic = true; return; }
-        push(word,time,source,selected.load());
+    uint32_t sourceToken(unsigned slot) const {
+        return generation[slot].load() | slot;
+    }
+    void disconnect(unsigned slot) {
+        generation[slot].fetch_add(64);
+        retired.fetch_or(uint64_t(1) << slot);
+    }
+    void receive(uint32_t word, uint64_t time, uint32_t token) {
+        if (sourceToken(token & 63) == token) push(word,time,token,selected.load());
     }
 
     // Called with audio stopped when installing a different project.
@@ -80,17 +121,23 @@ public:
             }
             return;
         }
-        dispatch(block,[&](MidiEvent e,unsigned offset) {
+        // Snapshot the event queue before claiming retirements. Any events
+        // for a reused slot in this batch must follow its old releases.
+        dispatch(block,[&]{
+            if (retired.load()) releaseSources(retired.exchange(0),tracks,endpoint,emit);
+        },[&](MidiEvent e,unsigned offset) {
+            const unsigned slot = e.source & 63;
+            if (sourceToken(slot) != e.source) return;
             frame = offset;
             unsigned status = (e.word >> 16) & 255, channel = status & 15;
             unsigned kind = status >> 4, key = (e.word >> 8) & 127, v = e.word & 127;
             unsigned target = find(e.target);
-            auto bit = uint64_t(1) << e.source;
+            auto bit = uint64_t(1) << slot;
             if (kind == 8 || (kind == 9 && !v)) {
                 // FIFO pairs overlapping presses without manufacturing a retrigger.
                 for (unsigned j=0; j<count; ++j) {
                     const auto note = notes[j];
-                    if (note.channel != channel || note.key != key || note.source != e.source) continue;
+                    if (note.channel != channel || note.key != key || note.source != slot) continue;
                     std::move(notes.begin()+j+1,notes.begin()+count,notes.begin()+j);
                     --count;
                     unsigned owner = find(note.target);
@@ -109,7 +156,7 @@ public:
                     auto &owners = endpoint(i).pedals[channel][p];
                     bool applies = i == target || (owners & bit);
                     for (unsigned j=0; !applies && j<count; ++j)
-                        applies = notes[j].source == e.source && notes[j].channel == channel &&
+                        applies = notes[j].source == slot && notes[j].channel == channel &&
                                   notes[j].target == endpoint(i).id;
                     if (!applies) continue;
                     if (v >= 64) owners |= bit;
@@ -122,7 +169,7 @@ public:
                 if (count == limit) { ++drops; panic = true; return; }
                 // Keep a placeholder even when no track is armed, so its release
                 // cannot terminate a later press of the same key on another track.
-                notes[count++] = {e.target,e.source,channel,key};
+                notes[count++] = {e.target,slot,channel,key};
                 if (target == tracks) return;
                 auto &port = endpoint(target);
                 auto &sustain = port.pedals[channel][0];

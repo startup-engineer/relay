@@ -83,6 +83,11 @@ public:
     std::atomic<unsigned> drops{0};
     std::atomic<bool> panic{false};
 
+    template<class F>
+    void dispatch(MidiBlock block, F deliver) {
+        dispatch(block, []{}, deliver);
+    }
+
 #ifdef RELAY_RUST
     Scheduler() = default;
     Scheduler(const Scheduler &) = delete;
@@ -93,11 +98,12 @@ public:
         if (!relay_midi_push(handles.producer,word,time,source,target)) overflow();
     }
 
-    template<class F>
-    void dispatch(MidiBlock block, F deliver) {
+    template<class Begin, class F>
+    void dispatch(MidiBlock block, Begin begin, F deliver) {
         // Rust retains this batch until the next consumer call. Never expose
         // the borrowed memory to the router or invoke a callback from Rust.
         const auto batch=relay_midi_dispatch(handles.consumer,block.start,block.framesPerTick,block.frames);
+        begin();
         for (size_t i=0; i<batch.count; ++i)
             deliver(batch.events[i].event,batch.events[i].frame);
     }
@@ -121,9 +127,10 @@ private:
         writing.clear();
     }
 
-    template<class F>
-    void dispatch(MidiBlock block, F deliver) {
+    template<class Begin, class F>
+    void dispatch(MidiBlock block, Begin begin, F deliver) {
         const auto end = head.load();
+        begin();
         while (read < end) {
             pending[size++] = incoming[read++ % capacity];
             std::push_heap(pending, pending + size);
