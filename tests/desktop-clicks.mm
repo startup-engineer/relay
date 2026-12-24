@@ -20,6 +20,66 @@ static void press(RelayButton *key){
  if(key.role!=RelayKey::Action)[key setNextState];
  assert([NSApp sendAction:key.action to:key.target from:key]);
 }
+// Force newly exposed lanes through the actual Retina page cache while
+// transport time advances. This runs without a device or a visible window.
+@interface RetinaTestLane:ClipLane
+@property unsigned paints;
+@end
+@implementation RetinaTestLane
+-(void)paintPage:(CGFloat)scale{
+ self.paints++;
+ [super paintPage:scale];
+}
+@end
+
+static void scrollPlayback(){
+ auto rows=scroll.documentView;
+ NSMutableArray<RetinaTestLane*> *lanes=[NSMutableArray array];
+ for(NSView *strip in rows.subviews){
+  for(NSView *child in strip.subviews){
+   if(![child isKindOfClass:ClipLane.class])continue;
+   auto lane=[[RetinaTestLane alloc]initWithFrame:child.frame];
+   lane.index=((ClipLane*)child).index;
+   [strip replaceSubview:child with:lane];
+   [lanes addObject:lane];
+   auto &track=*engine.voices[lane.index];
+   track.playing=true;
+   auto &pcm=track.sample.pcm;
+   pcm.resize(2*720000);
+   for(size_t i=0;i<pcm.size();i++)pcm[i]=(i&2)?.85f:-.85f;
+   track.sample.waveform.build(pcm);
+   break;
+  }
+ }
+ assert(lanes.count==8);
+ auto space=CGColorSpaceCreateDeviceRGB();
+ auto ctx=CGBitmapContextCreate(nullptr,Layout::lane*2,Layout::row*2,8,0,space,kCGImageAlphaPremultipliedLast);
+ CGColorSpaceRelease(space);assert(ctx);
+ [NSGraphicsContext saveGraphicsState];
+ NSGraphicsContext.currentContext=[NSGraphicsContext graphicsContextWithCGContext:ctx flipped:YES];
+ CGContextScaleCTM(ctx,2,2);
+ requestTransport(RelayKey::Stop);
+ requestTransport(RelayKey::Play);
+ double height=NSHeight(rows.bounds)-NSHeight(scroll.documentVisibleRect);
+ assert(height>0);
+ double worst=0;
+ for(int step=0;step<=64;step++){@autoreleasepool{
+  auto start=CACurrentMediaTime();
+  engine.transport.advance(512);
+  [ruler advance:nil];
+  [scroll.contentView scrollToPoint:NSMakePoint(0,height*(32-abs(step-32))/32)];
+  auto visible=scroll.documentVisibleRect;
+  assert(visible.origin.x==0);
+  for(RetinaTestLane *lane in lanes)
+   if(NSIntersectsRect(lane.superview.frame,visible))[lane drawRect:lane.bounds];
+  CGContextFlush(ctx);
+  worst=std::max(worst,1000*(CACurrentMediaTime()-start));
+ }}
+ for(RetinaTestLane *lane in lanes)assert(lane.paints==1);
+ [NSGraphicsContext restoreGraphicsState];CGContextRelease(ctx);
+ printf("PASS: 65 playback scroll steps, one rasterization per exposed lane. Worst step %.2f ms\n",worst);
+}
+
 int main(){@autoreleasepool{
  [NSApplication sharedApplication];
  engine.project=[RelayProject new];studio=[Studio new];NSApp.delegate=studio;
@@ -104,5 +164,6 @@ int main(){@autoreleasepool{
  }
  std::sort(times.begin(),times.end());
  printf("PASS: 500 play/pause pairs, stable scroll and zoom, loop, mute, solo and 64 track selections. Handler pair p95 %.1f us\n",times[474]);
+ scrollPlayback();
  engine.shutdown();
 }}
