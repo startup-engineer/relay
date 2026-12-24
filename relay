@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Relay's local JSON control client. One running host per checkout."""
+import fcntl,json,os,sys,time,subprocess,uuid
+from pathlib import Path
+base=Path(__file__).resolve().parent
+os.chdir(base)
+os.umask(0o077)
+root=Path(os.environ.get('RELAY_HOME',base/'.local'/'session'))
+root.mkdir(parents=True,exist_ok=True)
+args=sys.argv[1:]
+if not args:
+ sys.exit('relay open|offline|probe PLUGIN / plugins / status / list [filter] / get ID / set ID VALUE / save|restore SLOT / capture SECONDS / quit')
+op=args[0]
+if op=='plugins':
+ print('\n'.join(sorted(p.stem for p in Path('/Library/Audio/Plug-Ins/Components').glob('*.component'))))
+ sys.exit()
+def lock(name):
+ f=(root/name).open('a')
+ try:fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
+ except BlockingIOError:sys.exit('Relay busy: '+name)
+ return f
+if op in ('open','probe','offline'):
+ if len(args)!=2:sys.exit('Supply the plugin basename')
+ subprocess.run(['make','-s'],check=True)
+ if op!='probe':
+  guard=lock('host.lock')
+  os.set_inheritable(guard.fileno(),True)
+  (root/'request.json').unlink(missing_ok=True)
+ os.execv('build/relay',['relay',op,args[1],str(root)])
+guard=lock('client.lock')
+try:
+ f=(root/'host.lock').open('a')
+ fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
+ sys.exit('Start ./relay open Serum2 or ./relay offline Serum2 first')
+except BlockingIOError:pass
+q=dict(op=op,key=uuid.uuid4().hex)
+try:
+ if op in ('get','set'):q['id']=int(args[1])
+ if op=='set':q['value']=float(args[2])
+ if op in ('save','restore'):q['slot']=args[1]
+ if op=='capture':q['seconds']=float(args[1])
+except (IndexError,ValueError):sys.exit('Invalid command arguments')
+tmp=root/'pending'
+tmp.write_text(json.dumps(q,allow_nan=False))
+tmp.replace(root/'request.json')
+for _ in range(250):
+ time.sleep(.02)
+ try:r=json.loads((root/'response.json').read_text())
+ except FileNotFoundError:continue
+ if r['key']!=q['key']:continue
+ result=r['result']
+ if op=='list' and len(args)>1 and isinstance(result,list):
+  result=[p for p in result if args[1].lower() in p['name'].lower()]
+ print(json.dumps(result,indent=2))
+ sys.exit(int(isinstance(result,dict) and 'error' in result))
+sys.exit('Host timeout')

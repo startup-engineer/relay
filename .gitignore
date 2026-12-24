@@ -1,0 +1,7 @@
+build/
+.local/
+*.aupreset
+*.wav
+*.log
+.DS_Store
+__pycache__/
