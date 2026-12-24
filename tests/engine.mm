@@ -188,4 +188,9 @@ int main(int argc,char **argv){@autoreleasepool{
   printf("32 sample tracks, %u frames: p99 %.1f us, max %.1f us, budget %.1f us, misses %td\n",
          n,times[2970],times.back(),deadline,times.end()-std::upper_bound(times.begin(),times.end(),deadline));
  }
+ engine.shutdown();
+ assert(!engine.published&&!engine.current()&&!input.selected);
+ for(auto &voice:engine.voices)assert(!voice);
+ engine.shutdown();
+ puts("PASS: explicit track teardown before process exit");
 }}

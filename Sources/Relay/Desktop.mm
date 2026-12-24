@@ -263,8 +263,16 @@ static id desktopCommand(NSDictionary *q){
 -(BOOL)windowShouldClose:(NSWindow*)sender{[NSApp terminate:nil];return NO;}
 -(NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)app{
  if(![self canLeave])return NSTerminateCancel;
- if(output)AudioOutputUnitStop(output);
- if(midi)MIDIClientDispose(midi);
+ // Dispose plug-ins while their runtimes and AppKit are still alive.
+ // A static Engine destructor runs after plug-in exit handlers may have run.
+ if(midi){MIDIClientDispose(midi);midi=0;}
+ if(output){
+  AudioOutputUnitStop(output);
+  AudioUnitUninitialize(output);
+  AudioComponentInstanceDispose(output);
+  output=nullptr;
+ }
+ engine.shutdown();
  return NSTerminateNow;
 }
 @end

@@ -220,6 +220,13 @@ void replaceProject(RelayProject *next,SampleBatch *samples=nullptr){
  project=next;setBpm(next.bpm);published=next.tracks.count;focusTrack();ring.reset();
  if(output)check(AudioOutputUnitStart(output),@"Restart playback");
 }
+// Main thread only, after disconnecting MIDI and disposing the output unit.
+void shutdown(){
+ input.selected=0;
+ published=0;
+ project=[RelayProject new];
+ for(auto &voice:voices)voice.reset();
+}
 void removeTrack(NSInteger i){
   require(i>=0&&i<published.load(),@"Unknown track");
   if(output)check(AudioOutputUnitStop(output),@"Pause");
