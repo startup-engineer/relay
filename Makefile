@@ -5,8 +5,9 @@ HOST_SOURCES := $(CONTROLS) Sources/Controls/RelayControls.h $(wildcard Sources/
 build/relay: Sources/Relay/main.mm $(HOST_SOURCES) Makefile
 	@mkdir -p build
 	$(CXX) $(FLAGS) $< $(CONTROLS) -o $@
-test-core: build/waveform-test build/clip-test build/sampler-test build/concurrency-test build/midi-test build/relay build/project-test build/engine-test
+test-core: build/paint-test build/waveform-test build/clip-test build/sampler-test build/concurrency-test build/midi-test build/relay build/project-test build/engine-test
 	./build/waveform-test
+	./build/paint-test
 	./build/clip-test
 	./build/sampler-test
 	./build/concurrency-test
@@ -89,3 +90,7 @@ build/lane-redraw: tests/lane-redraw.mm build/relay
 
 build/desktop-clicks: tests/desktop-clicks.mm build/relay
 	$(CXX) $(FLAGS) $< $(CONTROLS) -o $@
+
+build/paint-test: tests/paint.mm Sources/Relay/StereoPath.mm Sources/Relay/Waveform.h Sources/Relay/SampleData.h
+	@mkdir -p build
+	$(CXX) $(FLAGS) $< -o $@
