@@ -50,7 +50,30 @@ static bool laneContained(){
  return true;
 }
 
+static void testMeterBars(){
+ constexpr int width=100,height=10;
+ uint32_t pixels[height][width]={};
+ auto space=CGColorSpaceCreateDeviceRGB();
+ auto ctx=CGBitmapContextCreate(pixels,width,height,8,width*4,space,kCGImageAlphaPremultipliedLast);
+ CGColorSpaceRelease(space);
+ assert(ctx);
+ [NSGraphicsContext saveGraphicsState];
+ NSGraphicsContext.currentContext=[NSGraphicsContext graphicsContextWithCGContext:ctx flipped:YES];
+ RelayStyle::meter(NSMakeRect(0,0,width,height),.25,.75);
+ [NSGraphicsContext restoreGraphicsState];
+ CGContextRelease(ctx);
+ auto lit=pixels[0][0],idle=pixels[0][width-1];
+ assert(lit&&idle&&lit!=idle);
+ for(int x=0;x<width;x++){
+  assert(pixels[0][x]==(x<75?lit:idle));
+  assert(pixels[4][x]==0&&pixels[5][x]==0);
+  assert(pixels[9][x]==(x<25?lit:idle));
+ }
+ puts("PASS: continuous stereo meter fills and independent peak lengths");
+}
+
 int main(int argc,char **argv){@autoreleasepool{
+ testMeterBars();
  for(double gain:{0.,.01,.355,.71,1.})
   assert(fabs(mixerValue(false,faderPosition(false,gain))-gain)<1e-9);
  for(double pan:{-1.,-.32,0.,.24,1.})

@@ -1,7 +1,7 @@
 #pragma once
 #import <Cocoa/Cocoa.h>
 
-// Frames describe the face of the control. Key shadows extend into a
+// Frames describe the face of the control. Keys include a
 // transparent margin. Embedding views should use flipped coordinates.
 enum class RelayKey {Play, Pause, Stop, Mute, Solo, Mode, Toggle, Action, Track};
 @interface RelayButton : NSButton

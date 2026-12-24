@@ -30,44 +30,29 @@ void counter(NSString *value,NSRect rect){
  text(value,rect,17,0xedeedf,true,NSFontWeightRegular,NSTextAlignmentCenter,1);
 }
 void meter(NSRect rect,double left,double right){
+ const CGFloat gap=2;
+ rect.size.height=(rect.size.height-gap)/2;
  for(double value:{left,right}){
-  double level=std::clamp(value,0.,1.)*rect.size.width;
-  for(int x=0;x<rect.size.width;x+=5){
-   NSRect segment=NSMakeRect(rect.origin.x+x,rect.origin.y,std::min(4.,rect.size.width-x),4);
-   fill(segment,0xbab9b0);
-   segment.size.width=std::clamp(level-x,0.,segment.size.width);
-   if(segment.size.width>0)fill(segment,value>=1?0xad3c0a:0x343630);
+  [ink(0xbab9b0)setFill];NSRectFill(rect);
+  NSRect level=rect;
+  level.size.width*=std::clamp(value,0.,1.);
+  if(level.size.width>0){
+   [ink(value>=1?0xad3c0a:0x343630)setFill];NSRectFill(level);
   }
-  rect.origin.y+=6;
+  rect.origin.y+=rect.size.height+gap;
  }
 }
 static void keyFace(NSRect r,bool large,bool pressed,bool solo){
  CGFloat radius=large?5:4;
- auto path=shape(r,radius);
- [NSGraphicsContext saveGraphicsState];
  if(pressed){
-  fill(NSOffsetRect(r,0,large?1:0),0xf6f5ee,radius);
-  fill(r,solo?0xac400e:large?0x343530:0x33342f,radius);
-  [path addClip];
-  auto shade=[[NSGradient alloc]initWithStartingColor:[NSColor colorWithWhite:0 alpha:.34]
-                                         endingColor:NSColor.clearColor];
-  [shade drawInRect:NSMakeRect(r.origin.x,r.origin.y,r.size.width,large?5:3) angle:90];
- }else{
-  auto shadow=[NSShadow new];
-  shadow.shadowColor=[NSColor colorWithWhite:0 alpha:large?.20:.13];
-  shadow.shadowBlurRadius=large?4:3;
-  shadow.shadowOffset=NSMakeSize(0,-1);
-  [shadow set];
-  fill(NSOffsetRect(r,0,large?2:1),large?0xa6a599:0xa09e96,radius);
-  [NSGraphicsContext restoreGraphicsState];
-  [NSGraphicsContext saveGraphicsState];
-  auto gradient=[[NSGradient alloc]initWithStartingColor:ink(large?0xfaf9f5:0xf9f8f3)
-                                           endingColor:ink(large?0xe4e1d8:0xe8e5dc)];
-  [gradient drawInBezierPath:path angle:90];
-  [path addClip];
-  if(large)fill(NSMakeRect(r.origin.x,r.origin.y,r.size.width,1),0xffffff);
+  fill(r,solo?0xac400e:0x33342f,radius);
+  return;
  }
- [NSGraphicsContext restoreGraphicsState];
+ fill(r,0xbcbab0,radius);
+ auto face=shape(NSInsetRect(r,.5,.5),radius-.5);
+ auto gradient=[[NSGradient alloc]initWithStartingColor:ink(0xf7f6f0)
+                                          endingColor:ink(large?0xe9e7de:0xefede6)];
+ [gradient drawInBezierPath:face angle:90];
 }
 }
 using namespace RelayStyle;
@@ -84,7 +69,7 @@ using namespace RelayStyle;
 }
 -(BOOL)isFlipped{return YES;}
 -(NSView*)hitTest:(NSPoint)point{
- // Transparent shadow margins must never steal a neighboring key press.
+ // Transparent margins must never steal a neighboring key press.
  return NSPointInRect(point,NSInsetRect(self.frame,2,4))?[super hitTest:point]:nil;
 }
 -(void)drawRect:(NSRect)dirty{
@@ -146,12 +131,7 @@ using namespace RelayStyle;
  CGFloat w=self.knobThickness,h=_pan?11:16,r=_pan?5.5:2;
  auto b=self.controlView.bounds;
  auto knob=NSMakeRect(NSMidX(rect)-w/2,NSMidY(b)-h/2-(_pan?.5:0),w,h);
- [NSGraphicsContext saveGraphicsState];
- auto shadow=[NSShadow new];
- shadow.shadowColor=[NSColor colorWithWhite:0 alpha:.2];shadow.shadowBlurRadius=2;
- shadow.shadowOffset=NSMakeSize(0,-1);[shadow set];
  fill(knob,0x262621,r);
- [NSGraphicsContext restoreGraphicsState];
  fill(NSInsetRect(knob,1,1),_pan?0xf7f5ed:0x33342f,r-1);
 }
 @end
