@@ -85,27 +85,30 @@ static OSStatus render(void*,AudioUnitRenderActionFlags *flags,const AudioTimeSt
  renderStats.record(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)-start,n,rate,result!=noErr);
  return result;
 }
-static void connectAudio(){
+static void prepareAudio(AudioUnit &unit,double &sampleRate){
  if(!desktop)require(standalone.desc.componentType==kAudioUnitType_MusicDevice,@"Live playback currently requires an instrument");
  AudioComponentDescription outDesc={kAudioUnitType_Output,kAudioUnitSubType_DefaultOutput,kAudioUnitManufacturer_Apple,0,0};
  auto component=AudioComponentFindNext(NULL,&outDesc);
- require(component,@"Default audio output unavailable");check(AudioComponentInstanceNew(component,&output),@"Output");
+ require(component,@"Default audio output unavailable");check(AudioComponentInstanceNew(component,&unit),@"Output");
  AudioStreamBasicDescription fmt={};UInt32 sz=sizeof(fmt);
- check(AudioUnitGetProperty(output,kAudioUnitProperty_StreamFormat,2,0,&fmt,&sz),@"Hardware format");
- rate=fmt.mSampleRate;require(rate>=8000&&rate<=192000,@"Unsupported sample rate");
+ check(AudioUnitGetProperty(unit,kAudioUnitProperty_StreamFormat,2,0,&fmt,&sz),@"Hardware format");
+ sampleRate=fmt.mSampleRate;require(sampleRate>=8000&&sampleRate<=192000,@"Unsupported sample rate");
+ ring.configure(size_t(sampleRate)*30);
+ fmt={sampleRate,kAudioFormatLinearPCM,kAudioFormatFlagsNativeFloatPacked|kAudioFormatFlagIsNonInterleaved,4,1,4,2,32,0};
+ check(AudioUnitSetProperty(unit,kAudioUnitProperty_StreamFormat,1,0,&fmt,sizeof(fmt)),@"Output format");
+ AURenderCallbackStruct cb={render,NULL};
+ check(AudioUnitSetProperty(unit,kAudioUnitProperty_SetRenderCallback,1,0,&cb,sizeof(cb)),@"Output callback");
+ check(AudioUnitInitialize(unit),@"Output init");
+}
+static void setDeviceRate(double sampleRate){
+ rate=sampleRate;
  mach_timebase_info_data_t timebase{};mach_timebase_info(&timebase);
  midiClock.framesPerTick=rate*1e-9*timebase.numer/timebase.denom;
- ring.configure(size_t(rate)*30);
- fmt={rate,kAudioFormatLinearPCM,kAudioFormatFlagsNativeFloatPacked|kAudioFormatFlagIsNonInterleaved,4,1,4,2,32,0};
- check(AudioUnitSetProperty(output,kAudioUnitProperty_StreamFormat,1,0,&fmt,sizeof(fmt)),@"Output format");
- AURenderCallbackStruct cb={render,NULL};
- check(AudioUnitSetProperty(output,kAudioUnitProperty_SetRenderCallback,1,0,&cb,sizeof(cb)),@"Output callback");
- check(AudioUnitInitialize(output),@"Output init");
 }
-static void connectMIDI(){
+static void connectMIDI(MIDIClientRef &client,MIDIPortRef &port,int &count){
  if(!desktop)input.selected=standalonePort.id;
- if(MIDIClientCreate(CFSTR("Relay"),nullptr,nullptr,&midi))return;
- if(MIDIInputPortCreateWithProtocol(midi,CFSTR("Keyboard"),kMIDIProtocol_1_0,&inputPort,^(const MIDIEventList *events,void *source){
+ if(MIDIClientCreate(CFSTR("Relay"),nullptr,nullptr,&client))return;
+ if(MIDIInputPortCreateWithProtocol(client,CFSTR("Keyboard"),kMIDIProtocol_1_0,&port,^(const MIDIEventList *events,void *source){
   const MIDIEventPacket *p=&events->packet[0];
   static const int lengths[16]={1,1,1,2,2,4,1,1,2,2,2,3,3,4,4,4};
   for(UInt32 i=0;i<events->numPackets;i++,p=MIDIEventPacketNext(p)){
@@ -119,7 +122,7 @@ static void connectMIDI(){
  }))return;
  for(ItemCount i=0;i<MIDIGetNumberOfSources()&&i<64;i++){
   auto src=MIDIGetSource(i);
-  if(src&&!MIDIPortConnectSource(inputPort,src,reinterpret_cast<void*>(uintptr_t(i))))sources++;
+  if(src&&!MIDIPortConnectSource(port,src,reinterpret_cast<void*>(uintptr_t(i))))count++;
  }
 }
 
@@ -152,11 +155,11 @@ static void serve(id (*handle)(NSDictionary*)){
  }];
 }
 static void run(){
- if(!probing){[NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];connectAudio();}
+ if(!probing){[NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];prepareAudio(output,rate);setDeviceRate(rate);}
  standalone.initUnit();
  if([NSFileManager.defaultManager fileExistsAtPath:standalone.slot(@"last")])standalone.recall(@"last");
  static NSWindow *standaloneWindow;
- if(!probing){standaloneWindow=standalone.editor();require(standaloneWindow!=nil,@"Missing editor");connectMIDI();check(AudioOutputUnitStart(output),@"Play");}
+ if(!probing){standaloneWindow=standalone.editor();require(standaloneWindow!=nil,@"Missing editor");connectMIDI(midi,inputPort,sources);check(AudioOutputUnitStart(output),@"Play");}
  print(standalone.command(@{@"op":@"status"}));
  serve([](NSDictionary *q){return standalone.command(q);});
  [NSApp finishLaunching];

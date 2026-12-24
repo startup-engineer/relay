@@ -57,19 +57,14 @@ static void alert(NSString *message){
 static void updateLabel(NSTextField *field,NSString *text){
  if(![field.stringValue isEqualToString:text])field.stringValue=text;
 }
-static double windowMs,deviceMs,discoveryMs,pickerSetupMs,pickerBeginMs;
-static void chooseFile(NSArray<UTType*> *types,void (^accept)(NSString *)){
- if(mainWindow.attachedSheet)return;
- double start=CACurrentMediaTime();
- NSOpenPanel *panel=[NSOpenPanel openPanel];
- panel.allowedContentTypes=types;
- double ready=CACurrentMediaTime();
- [panel beginSheetModalForWindow:mainWindow completionHandler:^(NSModalResponse result){
-  if(result==NSModalResponseOK)accept(panel.URL.path);
- }];
- pickerSetupMs=(ready-start)*1000;
- pickerBeginMs=(CACurrentMediaTime()-ready)*1000;
+static double windowMs,deviceMs,discoveryMs,startOutputMs;
+static bool startingDevices=false;
+static NSButton *instrumentButton,*sampleButton,*openButton;
+static void updateDeviceControls(){
+ openButton.enabled=sampleButton.enabled=!startingDevices;
+ instrumentButton.enabled=picker.enabled=!startingDevices&&picker.numberOfItems>0;
 }
+#include "FileChooser.mm"
 #include "SampleLoader.mm"
 #include "StereoPath.mm"
 #include "Hardware.mm"
@@ -123,10 +118,10 @@ static id desktopCommand(NSDictionary *q){
   NSDictionary *render=@{@"loadPercent":@(renderStats.loadPermille.load()/10.),
    @"peakPercent":@(renderStats.peakPermille.load()/10.),@"bufferFrames":@(renderStats.blockSize.load()),
    @"overruns":@(renderStats.overruns.load()),@"errors":@(renderStats.failures.load())};
-  NSDictionary *timings=@{@"window":@(windowMs),@"devices":@(deviceMs),@"instrumentScanWorker":@(discoveryMs),
-   @"pickerSetup":@(pickerSetupMs),@"pickerBegin":@(pickerBeginMs),@"documentWorker":@(mediaReadMs),
+  NSDictionary *timings=@{@"window":@(windowMs),@"devicesWorker":@(deviceMs),@"startOutput":@(startOutputMs),@"instrumentScanWorker":@(discoveryMs),
+   @"documentWorker":@(mediaReadMs),
    @"decodeWorker":@(mediaDecodeMs),@"install":@(mediaInstallMs),@"refresh":@(mediaRefreshMs)};
-  return @{@"loadMs":timings,@"timelineGapsOver50ms":@(ruler.displayGaps),@"lastTimelineGapMs":@(ruler.lastGapMs),
+  return @{@"startingDevices":@(startingDevices),@"loadMs":timings,@"timelineGapsOver50ms":@(ruler.displayGaps),@"lastTimelineGapMs":@(ruler.lastGapMs),
    @"loadingSamples":@(loadingSamples),@"render":render,@"rollRefreshHz":@(roll.refreshHz),@"bpm":@(engine.transport.bpm()),@"bar":@(p.bar),@"beat":@(p.beat),@"tick":@(p.tick),@"sampler":sampler,@"transportMode":state,@"running":@(mode==Transport::Mode::Playing),@"transportFrame":@(frame),@"midiOn":@(box?box->on.load():0),@"midiOff":@(box?box->off.load():0),
    @"midiDrops":@(input.drops.load()),@"held":@(input.held.load()),@"unmatched":@(input.unmatched.load()),@"resets":@(input.resets.load()),@"midiErrors":@(box?box->failures.load():0),@"peak":@(engine.masterPeak.load()),@"tracks":rows,@"selected":engine.project.selected,@"plugin":au&&au->plugin?au->plugin:@"",@"parameters":@(au?au->params.count:0),@"audio":@(output!=nullptr),@"rate":@(rate),@"frames":@(frames.load()),@"midiSources":@(sources),@"pid":@(getpid()),@"dirty":@(dirty)};
  }
@@ -264,7 +259,7 @@ static id desktopCommand(NSDictionary *q){
 -(void)add:(NSButton*)b{
  NSString *source=picker.titleOfSelectedItem;
  if(b.tag==1){
-  chooseFile(@[UTTypeWAV,UTTypeAIFF,[UTType typeWithFilenameExtension:@"caf"]],^(NSString *path){
+  chooseFile(@"sample",^(NSString *path){
    prepareMedia(nil,@[@{@"kind":@"sample",@"source":path}],^(RelayProject *,SampleBatch &samples){
     engine.addTrack(path,@"sample",&samples[0]);
     changed([@"Added   /   " stringByAppendingString:path.lastPathComponent]);[self refresh];
@@ -310,13 +305,14 @@ static id desktopCommand(NSDictionary *q){
 }
 -(void)openProject:(NSButton*)sender{
  if(sender.tag==1){[self loadProject:nil];return;}
- chooseFile(@[[UTType typeWithFilenameExtension:@"relayproject"]],^(NSString *path){
+ chooseFile(@"project",^(NSString *path){
   [self loadProject:path];
  });
 }
 -(BOOL)windowShouldClose:(NSWindow*)sender{[NSApp terminate:nil];return NO;}
 -(NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)app{
  if(![self canLeave])return NSTerminateCancel;
+ if(fileChooser.running)[fileChooser terminate];
  // Dispose plug-ins while their runtimes and AppKit are still alive.
  // A static Engine destructor runs after plug-in exit handlers may have run.
  if(midi){MIDIClientDispose(midi);midi=0;}
@@ -356,7 +352,7 @@ static NSArray<NSString*> *instrumentNames(){
  }
  return [names copy];
 }
-static void discoverInstruments(NSPopUpButton *menu,NSButton *add){
+static void discoverInstruments(NSPopUpButton *menu){
  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
   @autoreleasepool{
    double start=CACurrentMediaTime();
@@ -366,7 +362,7 @@ static void discoverInstruments(NSPopUpButton *menu,NSButton *add){
     discoveryMs=elapsed*1000;
     [menu addItemsWithTitles:names];
     if([menu itemWithTitle:@"Serum2"])[menu selectItemWithTitle:@"Serum2"];
-    menu.enabled=add.enabled=names.count>0;
+    updateDeviceControls();
    });
   }
  });
@@ -393,15 +389,14 @@ static void buildWindow(){
  master=label(header,@"",NSMakeRect(780,23,257,24),13,graphite);master.alignment=NSTextAlignmentRight;
  picker=[[SelectorKey alloc]initWithFrame:NSMakeRect(12,71,160,29) pullsDown:NO];
  [v addSubview:picker];
- auto addInstrument=cap(v,@"+ Instrument",NSMakeRect(175,69,104,31),@selector(add:),0);
- picker.enabled=addInstrument.enabled=NO;
- if(desktop)discoverInstruments(picker,addInstrument);
- cap(v,@"+ Sample…",NSMakeRect(281,69,96,31),@selector(add:),1);
+ instrumentButton=cap(v,@"+ Instrument",NSMakeRect(175,69,104,31),@selector(add:),0);
+ if(desktop)discoverInstruments(picker);
+ sampleButton=cap(v,@"+ Sample…",NSMakeRect(281,69,96,31),@selector(add:),1);
  cap(v,@"Remove",NSMakeRect(379,69,73,31),@selector(removeTrack:));
  editorSwitch=cap(v,@"Sequencer",NSMakeRect(469,69,106,31),@selector(sequence:));
  cap(v,@"Panic",NSMakeRect(580,69,60,31),@selector(panic:)).keyEquivalent=@"\033";
  cap(v,@"New",NSMakeRect(744,69,57,31),@selector(openProject:),1);
- cap(v,@"Open…",NSMakeRect(804,69,78,31),@selector(openProject:));
+ openButton=cap(v,@"Open…",NSMakeRect(804,69,78,31),@selector(openProject:));
  cap(v,@"Save",NSMakeRect(884,69,64,31),@selector(save:)).keyEquivalent=@"s";
  cap(v,@"Save As…",NSMakeRect(950,69,96,31),@selector(saveAs:));
  ruler=[[Ruler alloc]initWithFrame:NSMakeRect(0,top-25,width,24)];[v addSubview:ruler];
@@ -438,7 +433,7 @@ static void buildWindow(){
   }
   updateLabel(speed,[NSString stringWithFormat:@"%u BPM",engine.transport.bpm()]);
   updateLabel(counts,box?[NSString stringWithFormat:@"MIDI   %u on   /   %u off",box->on.load(),box->off.load()]:@"No MIDI target");
-  updateLabel(master,output?[NSString stringWithFormat:@"MASTER    %.1f dBFS",20*log10(std::max(.00001f,engine.masterPeak.load()))]:@"Audio unavailable   /   Reopen Relay to retry");
+  updateLabel(master,startingDevices?@"Connecting audio…":output?[NSString stringWithFormat:@"MASTER    %.1f dBFS",20*log10(std::max(.00001f,engine.masterPeak.load()))]:@"Audio unavailable   /   Reopen Relay to retry");
   NSRect visible=scroll.documentVisibleRect;
   for(NSView *row in [scroll.documentView subviews]){
    if(!NSIntersectsRect(row.frame,visible))continue;
@@ -448,6 +443,40 @@ static void buildWindow(){
  }];
  // Event tracking switches run-loop modes during scrolling and slider drags.
  [NSRunLoop.mainRunLoop addTimer:displayTimer forMode:NSRunLoopCommonModes];
+}
+// The device worker owns unpublished handles. No callback can read the engine
+// until the main queue has installed the hardware rate and started output.
+static void startDevices(){
+ startingDevices=true;
+ dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+  @autoreleasepool{
+   double start=CACurrentMediaTime(),sampleRate=0;
+   AudioUnit unit=nullptr;
+   MIDIClientRef client=0;MIDIPortRef port=0;int count=0;
+   NSString *failure=nil;
+   @try{
+    prepareAudio(unit,sampleRate);
+    connectMIDI(client,port,count);
+   }@catch(NSException *e){
+    if(unit)AudioComponentInstanceDispose(unit);
+    unit=nullptr;failure=e.reason;
+   }
+   double elapsed=CACurrentMediaTime()-start;
+   dispatch_async(dispatch_get_main_queue(),^{
+    deviceMs=elapsed*1000;
+    midi=client;inputPort=port;sources=count;
+    if(unit){
+     setDeviceRate(sampleRate);
+     double begin=CACurrentMediaTime();
+     if(AudioOutputUnitStart(unit)==noErr)output=unit;
+     else{AudioComponentInstanceDispose(unit);activity.stringValue=@"Could not start audio";}
+     startOutputMs=(CACurrentMediaTime()-begin)*1000;
+    }else activity.stringValue=failure?:@"Audio unavailable";
+    startingDevices=false;
+    updateDeviceControls();
+   });
+  }
+ });
 }
 static int desktopMain(){
  [NSApplication sharedApplication];[NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
@@ -467,13 +496,10 @@ static int desktopMain(){
  [edit.submenu addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
  [edit.submenu addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
  NSApp.mainMenu=menu;
+ startDevices();
  double start=CACurrentMediaTime();
- buildWindow();
+ buildWindow();updateDeviceControls();
  [mainWindow center];[mainWindow makeKeyAndOrderFront:nil];[NSApp activateIgnoringOtherApps:YES];
  windowMs=(CACurrentMediaTime()-start)*1000;
- start=CACurrentMediaTime();
- @try{connectAudio();check(AudioOutputUnitStart(output),@"Play");connectMIDI();}
- @catch(NSException *e){if(output)AudioComponentInstanceDispose(output);output=nullptr;activity.stringValue=e.reason;}
- deviceMs=(CACurrentMediaTime()-start)*1000;
  serve(desktopCommand);[NSApp run];return 0;
 }

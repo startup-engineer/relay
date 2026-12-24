@@ -28,10 +28,19 @@ build/project-test: tests/project.mm Sources/Relay/Project.h Sources/Relay/Clip.
 build/engine-test: tests/engine.mm build/relay
 	$(CXX) $(FLAGS) $< $(CONTROLS) -o $@
 
-app: build/relay Sources/Relay/Info.plist
+build/RelayChooser: Sources/Chooser/main.mm
+	@mkdir -p build
+	$(CXX) -std=c++17 -O2 -Wall -fobjc-arc -framework Cocoa -framework UniformTypeIdentifiers $< -o $@
+
+CHOOSER := Relay.app/Contents/Helpers/RelayChooser.app
+app: build/relay build/RelayChooser Sources/Relay/Info.plist Sources/Chooser/Info.plist
 	mkdir -p Relay.app/Contents/MacOS
 	cp Sources/Relay/Info.plist Relay.app/Contents/Info.plist
 	cp build/relay Relay.app/Contents/MacOS/Relay
+	mkdir -p $(CHOOSER)/Contents/MacOS
+	cp Sources/Chooser/Info.plist $(CHOOSER)/Contents/Info.plist
+	cp build/RelayChooser $(CHOOSER)/Contents/MacOS/RelayChooser
+	codesign --force --sign - $(CHOOSER)
 	codesign --force --sign - Relay.app
 .PHONY: app
 
