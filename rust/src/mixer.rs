@@ -36,6 +36,9 @@ impl Default for Channel {
 }
 
 impl Channel {
+    pub(crate) fn valid(self) -> bool {
+        (0.0..=1.0).contains(&self.gain) && (-1.0..=1.0).contains(&self.pan)
+    }
     fn gains(self, any_solo: bool) -> [f32; 2] {
         if self.mute || (any_solo && !self.solo) {
             return [0.; 2];
@@ -157,7 +160,7 @@ impl Mixer {
         let mut any_solo = false;
         for (i, (track, events)) in tracks.iter().zip(hits).enumerate() {
             let channel = track.channel;
-            if !(0.0..=1.0).contains(&channel.gain) || !(-1.0..=1.0).contains(&channel.pan) {
+            if !channel.valid() {
                 return Err(Error::InvalidChannel(i));
             }
             Sampler::validate(output.len(), events).map_err(|_| Error::InvalidHits(i))?;

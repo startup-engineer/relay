@@ -6,7 +6,23 @@ pub fn reference(name: &str) -> String {
     std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
     let mut compile = Command::new("c++");
     compile.arg("-std=c++17");
-    if matches!(name, "loop" | "mixer") {
+    if name == "session" {
+        compile.args([
+            "-fobjc-arc",
+            "tests/session.mm",
+            "../Sources/Controls/RelayControls.mm",
+        ]);
+        for framework in [
+            "Cocoa",
+            "QuartzCore",
+            "UniformTypeIdentifiers",
+            "AudioToolbox",
+            "CoreMIDI",
+            "CoreAudio",
+        ] {
+            compile.args(["-framework", framework]);
+        }
+    } else if matches!(name, "loop" | "mixer") {
         compile.args([
             "-fobjc-arc",
             &format!("tests/{name}.mm"),

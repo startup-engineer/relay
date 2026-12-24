@@ -99,7 +99,7 @@ impl Clip {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub struct Event {
     pub key: u8,
     /// Zero is a release.

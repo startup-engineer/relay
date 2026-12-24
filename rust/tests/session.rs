@@ -1,0 +1,114 @@
+#[cfg(target_os = "macos")]
+mod common;
+use relay_engine::{
+    clip::{Clip, Event, Note},
+    mixer::{Error, Mixer, Track},
+    sampler::{Sampler, SliceMap},
+    session::{Session, MAX_LIVE},
+    BAR,
+};
+
+fn track(source: &[[f32; 2]]) -> Track<'_> {
+    let map = SliceMap::divide(source.len(), 0, 1).unwrap();
+    Track::new(Sampler::new(source, map, 8).unwrap())
+}
+
+fn fixture() -> Clip {
+    Clip::compile(
+        1,
+        true,
+        true,
+        &[Note {
+            tick: 0,
+            duration: BAR as u32,
+            key: 0,
+            velocity: 1,
+        }],
+    )
+    .unwrap()
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn native_callback_equivalence() {
+    let reference = common::reference("session");
+    let mut values = reference.split_whitespace();
+    let source = vec![[1.; 2]; 8000];
+    let (mut control, mut graph) = Session::new(8000., Mixer::default()).unwrap();
+    control.set_tempo(300);
+    let mut a = track(&source);
+    a.channel.pan = -1.;
+    a.channel.gain = 0.5;
+    let mut b = track(&[[1., -1.], [2., -2.], [3., -3.]]);
+    b.full_loop = true;
+    b.channel.pan = 1.;
+    b.channel.gain = 0.5;
+    let empty = || Clip::compile(1, true, true, &[]).unwrap();
+    let mut edits = graph.add(a, fixture()).unwrap();
+    graph.add(b, empty()).unwrap();
+    for i in 0..11 {
+        match i {
+            0 | 2 | 9 => control.play(),
+            1 => control.pause(),
+            4 => edits.publish(&empty()),
+            5 => edits.publish(&fixture()),
+            6 => {
+                control.stop();
+                control.play();
+            }
+            7 => graph.channel_mut(0).unwrap().solo = true,
+            8 => {
+                graph.channel_mut(0).unwrap().solo = false;
+                control.set_tempo(137);
+            }
+            10 => control.stop(),
+            _ => {}
+        }
+        let mut out = vec![[0.; 2]; if i == 3 { 8192 } else { 17 }];
+        let peak = graph.render(0, &[&[], &[]], &mut out).unwrap();
+        assert_eq!(
+            control.position(),
+            values.next().unwrap().parse::<u64>().unwrap()
+        );
+        assert_eq!(peak, values.next().unwrap().parse::<f32>().unwrap());
+        assert_eq!(
+            graph.tracks()[0].state().voices,
+            values.next().unwrap().parse::<usize>().unwrap()
+        );
+        for sample in out.into_iter().flatten() {
+            assert!(
+                (sample - values.next().unwrap().parse::<f32>().unwrap()).abs() < 1e-6,
+                "block {i}"
+            );
+        }
+    }
+    assert!(values.next().is_none());
+}
+
+#[test]
+fn validate_before_advancing_and_order_equal_offsets() {
+    assert!(Session::new(7999., Mixer::default()).is_none());
+    let (mut control, mut graph) = Session::new(8000., Mixer::default()).unwrap();
+    let mut a = track(&[[1.; 2]; 64]);
+    a.choke = true;
+    a.channel.gain = 1.;
+    graph.add(a, fixture()).unwrap();
+    let live = Event {
+        key: 0,
+        velocity: 127,
+        offset: 0,
+    };
+    let mut output = [[1.; 2]; 8];
+    control.play();
+    let overflow = vec![live; MAX_LIVE + 1];
+    assert_eq!(
+        graph.render(0, &[&overflow], &mut output),
+        Err(Error::InvalidHits(0))
+    );
+    assert_eq!(control.position(), 0);
+    assert_eq!(output, [[1.; 2]; 8]);
+    graph.render(0, &[&[live]], &mut output).unwrap();
+    // The live hit replaces the lower-velocity fixture at the identical offset.
+    assert_eq!(output[0], [1. / 9.; 2]);
+    assert_eq!(graph.tracks()[0].state().voices, 1);
+}

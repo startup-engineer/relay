@@ -3,6 +3,7 @@
 pub mod clip;
 pub mod mixer;
 pub mod sampler;
+pub mod session;
 mod transport;
 pub use transport::{transport, Block, Controller, Mode, RenderCursor};
 
