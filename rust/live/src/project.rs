@@ -99,11 +99,18 @@ pub unsafe extern "C" fn relay_project_destroy(p: *mut Project) {
 /// # Safety
 /// The host owns p exclusively and supplies valid spans unrelated to p.
 #[no_mangle]
-pub unsafe extern "C" fn relay_project_put(p: &mut Project, index: usize, row: &Row) -> bool {
+pub unsafe extern "C" fn relay_project_put(
+    p: &mut Project,
+    index: usize,
+    row: &Row,
+    keep_clip: bool,
+) -> bool {
     let Some(track) = (unsafe { row.decode() }) else {
         return false;
     };
-    let result = if index == p.tracks().len() {
+    let result = if keep_clip {
+        p.replace_settings(index, track)
+    } else if index == p.tracks().len() {
         p.append(track)
     } else {
         p.replace(index, track)

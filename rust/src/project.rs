@@ -128,7 +128,7 @@ impl Project {
         Ok(())
     }
     /// An edit cannot retarget an existing render object to different media.
-    pub fn replace(&mut self, index: usize, track: Track) -> Result<(), Error> {
+    fn validated_target(&mut self, index: usize, track: &Track) -> Result<&mut Track, Error> {
         let old = self.tracks.get_mut(index).ok_or(Error::Index)?;
         if old.id != track.id
             || old.source != track.source
@@ -137,6 +137,20 @@ impl Project {
             return Err(Error::Identity);
         }
         track.validate()?;
+        Ok(old)
+    }
+    pub fn replace(&mut self, index: usize, track: Track) -> Result<(), Error> {
+        let old = self.validated_target(index, &track)?;
+        *old = track;
+        Ok(())
+    }
+    /// The caller omits the unchanged pattern. Move it only after validation.
+    pub fn replace_settings(&mut self, index: usize, mut track: Track) -> Result<(), Error> {
+        if track.clip.is_some() {
+            return Err(Error::Clip);
+        }
+        let old = self.validated_target(index, &track)?;
+        track.clip = old.clip.take();
         *old = track;
         Ok(())
     }

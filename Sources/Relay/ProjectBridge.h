@@ -22,7 +22,7 @@ static_assert(sizeof(ProjectNote)==12&&sizeof(ProjectRow)==112);
 extern "C" {
  RustProject *relay_project_create();
  void relay_project_destroy(RustProject *);
- bool relay_project_put(RustProject *,size_t,const ProjectRow *);
+ bool relay_project_put(RustProject *,size_t,const ProjectRow *,bool keepClip);
  uint16_t relay_project_tempo(const RustProject *);
  bool relay_project_set_tempo(RustProject *,uint16_t);
  size_t relay_project_selected(const RustProject *);
@@ -36,7 +36,7 @@ static ProjectSpan<char> projectText(NSString *s){
 }
 // Rust accepts the exact values or rejects the whole edit. The immutable
 // input doubles as the UI snapshot and retains opaque plug-in fields.
-static bool commitRow(RustProject *project,NSUInteger index,NSDictionary *input){
+static bool commitRow(RustProject *project,NSUInteger index,NSDictionary *input,bool keepClip=false){
  ProjectRow r{};
  r.id=projectText(input[@"id"]);r.name=projectText(input[@"name"]);r.source=projectText(input[@"source"]);
  r.gain=[input[@"gain"] doubleValue];r.pan=[input[@"pan"] doubleValue];
@@ -51,7 +51,7 @@ static bool commitRow(RustProject *project,NSUInteger index,NSDictionary *input)
   for(NSUInteger i=0;i<edges.count;i++)cuts[i]=[edges[i] doubleValue];
   r.cuts={cuts,edges.count};
  }
- NSDictionary *clip=input[@"clip"];
+ NSDictionary *clip=keepClip?nil:input[@"clip"];
  if(clip){
   r.bars=[clip[@"bars"] unsignedCharValue];
   r.looping=[clip[@"loop"] boolValue];r.enabled=[clip[@"enabled"] boolValue];
@@ -62,5 +62,5 @@ static bool commitRow(RustProject *project,NSUInteger index,NSDictionary *input)
   }
   r.notes={notes,n};
  }
- return relay_project_put(project,index,&r);
+ return relay_project_put(project,index,&r,keepClip);
 }

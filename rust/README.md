@@ -1,10 +1,18 @@
 # Relay engine in Rust
 
-This independent library implements Relay's 960 PPQ beat clock, transport requests, callback advancement, presentation-time interpolation, clip validation, per-track scheduling, sampler voices and multitrack mixing. The core library forbids unsafe code. The default desktop integration uses the separate live, live-midi and live-au crates to isolate native calls.
+This independent library implements Relay's project model, 960 PPQ beat clock, transport requests, callback advancement, presentation-time interpolation, clip validation, per-track scheduling, sampler voices and multitrack mixing. The core library forbids unsafe code. The default desktop integration uses the separate live, live-midi and live-au crates to isolate native calls.
+
+## Project core
+
+Each desktop `RelayProject` owns one [Rust document](src/project.rs) in the default build. It holds tempo, selection by stable ID, ordered tracks, mix settings, normalized sampler cuts, mapping, loop and choke flags, and editable clips. The loader builds a separate document before handing it to the main thread. The audio callback never accesses the document.
+
+Desktop and agent edits pass through the same engine methods. Foundation checks property-list types and bounds before passing typed values through [the bridge](live/src/project.rs). Rust copies the inputs and accepts or rejects the entire row. After acceptance the host publishes the same immutable values to AppKit and updates the relevant render controls. Edits that omit the clip reuse its validated notes. Explicitly clearing a clip removes it. The host retains file encoding, opaque AU data, revision tokens and asynchronous operations. Saving captures current AU state in a detached snapshot.
+
+Run `make test-all RELAY_NO_HOST=1` to test both backends without starting a second host. Set `RELAY_TEST_PROJECT` to an absolute path to a trusted sampler-only project for an additional document round trip and the separate offline render comparison. The document tests also cover legacy defaults, opaque plug-in data and dense-track edit timing. These tests do not instantiate the saved plug-in or measure UI frame rate.
 
 ## Desktop test engine
 
-From the repository root with Cargo and rustc available, run `make test-live`. This links the actual desktop code against Rust for sampler rendering, stereo mixing and limiting, MIDI ingestion and timing, and AUv2 MIDI delivery and rendering. It runs offscreen desktop, client, mixer, MIDI, concurrency, sampler parity and mocked AU checks without opening devices. The optional `make test-live-au` uses the installed Apple sampler offline. Compare silent 32-track loads with `make build/benchmark build/live-benchmark` followed by `python3 tests/compare.py build/benchmark --candidate build/live-benchmark`.
+From the repository root with Cargo and rustc available, run `make test-live`. This links the actual desktop code against Rust for project edits, sampler rendering, stereo mixing and limiting, MIDI ingestion and timing, and AUv2 MIDI delivery and rendering. It runs offscreen desktop, client, mixer, MIDI, concurrency, sampler parity and mocked AU checks without opening devices. The optional `make test-live-au` uses the installed Apple sampler offline. Compare silent 32-track loads with `make build/benchmark build/live-benchmark` followed by `python3 tests/compare.py build/benchmark --candidate build/live-benchmark`.
 
 When Relay is closed, `make app` packages the Rust backend in the usual app. `make app ENGINE=native` packages the native fallback. The build uses Cargo on PATH or the local rustup installation in `rust/.toolchain` when available. A missing Rust toolchain fails the default build. Standalone AU probe and offline commands continue to build their own native executable. Each uses the same checkout and host lock. Check the `backend` field of `./relay status` after launch. Never launch a second host. No restart or app replacement is required for offline tests.
 

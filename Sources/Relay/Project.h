@@ -61,7 +61,7 @@ struct MixChannel {
 +(instancetype)read:(NSDictionary *)doc;
 @end
 
-static bool validRow(NSDictionary *t){
+static bool validRow(NSDictionary *t,bool keepClip=false){
  if(![t isKindOfClass:NSDictionary.class])return false;
  for(NSString *k in @[@"id",@"source",@"name",@"kind"])
   if(![t[k] isKindOfClass:NSString.class]||![t[k] length])return false;
@@ -86,8 +86,9 @@ static bool validRow(NSDictionary *t){
    if([cuts.firstObject doubleValue]!=0||last!=1)return false;
   }
  }
+ if(keepClip||!t[@"clip"])return true;
  Clip clip;
- return !t[@"clip"]||decodeClip(t[@"clip"],clip);
+ return decodeClip(t[@"clip"],clip);
 }
 
 @implementation RelayProject {
@@ -180,9 +181,11 @@ static bool validRow(NSDictionary *t){
   if(!value)return NO;
   row[key]=value;
  }
- if(!validRow(row))return NO;
+ // An omitted clip is unchanged. An explicit null clears it.
+ bool keepClip=values[@"clip"]==nil;
+ if(!validRow(row,keepClip))return NO;
 #ifdef RELAY_RUST
- if(!commitRow(_core,i,row))return NO;
+ if(!commitRow(_core,i,row,keepClip))return NO;
 #endif
  NSDictionary *edited=[row copy];
  NSMutableArray *next=[_tracks mutableCopy];next[i]=edited;_tracks=[next copy];

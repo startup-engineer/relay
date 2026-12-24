@@ -101,5 +101,16 @@ fn validate_cuts_and_patterns() {
     assert_eq!(p.append(t.clone()), Err(Error::Clip));
     t.clip.as_mut().unwrap().notes.pop();
     p.append(t).unwrap();
-    assert_eq!(p.tracks()[0].clip.as_ref().unwrap().notes.len(), 1);
+    let notes = p.tracks()[0].clip.as_ref().unwrap().notes.as_ptr();
+    let mut edit = sample(1);
+    edit.pan = 2.;
+    assert_eq!(p.replace_settings(0, edit.clone()), Err(Error::Mix));
+    edit.pan = 0.5;
+    p.replace_settings(0, edit).unwrap();
+    assert_eq!(p.tracks()[0].pan, 0.5);
+    let kept = &p.tracks()[0].clip.as_ref().unwrap().notes;
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept.as_ptr(), notes);
+    p.replace(0, sample(1)).unwrap();
+    assert!(p.tracks()[0].clip.is_none());
 }
