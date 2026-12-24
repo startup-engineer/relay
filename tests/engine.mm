@@ -11,6 +11,12 @@ int main(int argc,char **argv){@autoreleasepool{
  }
  assert(Roll::row(Roll::y)==15&&Roll::row(Roll::y+16*Roll::h-1)==0);
  puts("PASS: piano roll grid hit testing and pitch rows");
+ SampleData tiny;
+ tiny.pcm={1,-1,2,-2,3,-3};
+ float l[11],r[11];
+ assert(tiny.readLoop(5,l,r,11)==1);
+ for(unsigned i=0;i<11;i++)assert(l[i]==1+(5+i)%3&&r[i]==-l[i]);
+ puts("PASS: short stereo loop wraps repeatedly inside a callback");
  RenderStats stats;
  stats.record(0,0,48000,true);
  stats.record(1000000,48,48000,false);

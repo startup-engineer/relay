@@ -94,6 +94,40 @@ class Sampler {
         activeMask=0;
         activeVoices=0;
     }
+    void applyHit(Hit hit,unsigned length,unsigned fade) {
+        auto slice=hit.key-maps[reader].root;
+        if(hit.velocity)trigger(slice,hit.velocity,length,fade,hit.sequenced);
+        else if(!hit.sequenced)resetVoices();
+        else for(auto &v:voices){
+            if(!v.sequenced||v.slice!=slice||v.release)continue;
+            if(fade)v.release=fade;
+            else v={};
+        }
+    }
+
+    // No triggers between these boundaries. Visit each voice once per span,
+    // preserving summation order and the release envelope across callbacks.
+    void mixSpan(const float *pcm,float *l,float *r,unsigned frames,unsigned fade) {
+        for(auto &v:voices){
+            if(v.pos>=v.end)continue;
+            unsigned count=std::min(frames,v.end-v.pos);
+            if(v.release)count=std::min(count,v.release);
+            unsigned ramp=std::min(fade,(v.end-v.begin)/2);
+            for(unsigned i=0;i<count;++i){
+                unsigned pos=v.pos+i;
+                unsigned dist=std::min(pos-v.begin,v.end-1-pos);
+                float gain=v.gain*(dist<ramp?float(dist+1)/(ramp+1):1.f);
+                if(v.release)gain*=float(v.release-i)/(fade+1);
+                l[i]+=pcm[2*pos]*gain;
+                r[i]+=pcm[2*pos+1]*gain;
+            }
+            v.pos+=count;
+            if(v.release){
+                v.release-=count;
+                if(!v.release)v={};
+            }
+        }
+    }
 public:
     std::atomic<bool> choke{false};
     std::atomic<unsigned> activeMask{0},triggerCount{0};
@@ -121,6 +155,11 @@ public:
             hits[pending++]={offset,key,velocity};
         }
     }
+    // Audio thread only, after both MIDI sources have dispatched for this block.
+    bool idle() const {
+        return !pending&&!tailPending&&!activeMask.load()&&audition.load()<0
+            &&!silence.load()&&!(middle.load()&dirty);
+    }
     // Add one-shots to the optional full loop. Note-off leaves the hit intact.
     void render(const float *pcm,unsigned length,float *l,float *r,unsigned n,unsigned fade) {
         if (middle.load()&dirty) {
@@ -139,30 +178,14 @@ public:
         int previewIndex=audition.exchange(-1);
         if (previewIndex>=0) trigger(unsigned(previewIndex),100,length,fade);
         if (!pending && previewIndex<0 && !tailPending && !activeMask.load()) return;
-        unsigned h=0;
-        for (unsigned j=0;j<n;j++) {
-            while (h<pending && hits[h].frame<=j) {
-                auto hit=hits[h++];
-                if (hit.sequenced&&!hit.velocity) {
-                    for(auto &v:voices)
-                        if(v.sequenced&&v.slice+maps[reader].root==hit.key&&!v.release){
-                            if(fade)v.release=fade;else v={};
-                        }
-                } else if (!hit.velocity) resetVoices();
-                else trigger(hit.key-maps[reader].root,hit.velocity,length,fade,hit.sequenced);
-            }
-            for(auto &v:voices) {
-                if (v.pos>=v.end) continue;
-                unsigned ramp=std::min(fade,(v.end-v.begin)/2);
-                unsigned dist=std::min(v.pos-v.begin,v.end-1-v.pos);
-                float gain=v.gain*(dist<ramp?float(dist+1)/(ramp+1):1.f);
-                if (v.release) gain*=float(v.release)/(fade+1);
-                l[j]+=pcm[2*v.pos]*gain;
-                r[j]+=pcm[2*v.pos+1]*gain;
-                ++v.pos;
-                if (v.release && !--v.release) v={};
-            }
+        unsigned frame=0;
+        for(unsigned i=0;i<pending&&hits[i].frame<n;++i){
+            unsigned next=std::max(frame,hits[i].frame);
+            if(next>frame)mixSpan(pcm,l+frame,r+frame,next-frame,fade);
+            applyHit(hits[i],length,fade);
+            frame=next;
         }
+        if(frame<n)mixSpan(pcm,l+frame,r+frame,n-frame,fade);
         pending=0;
         unsigned mask=0,head=0,active=0;
         tailPending=false;

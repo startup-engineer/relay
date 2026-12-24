@@ -6,6 +6,22 @@
 struct SampleData {
  std::vector<float> pcm;
  std::array<float,872> waveform{};
+
+ // Return the next stereo frame. Decode guarantees at least one frame.
+ size_t readLoop(uint64_t start,float *left,float *right,unsigned frames) const {
+  const size_t length=pcm.size()/2;
+  size_t pos=start%length;
+  while(frames){
+   size_t count=std::min<size_t>(frames,length-pos);
+   for(size_t i=0;i<count;++i){
+    left[i]=pcm[2*(pos+i)];
+    right[i]=pcm[2*(pos+i)+1];
+   }
+   frames-=count;left+=count;right+=count;pos+=count;
+   if(pos==length)pos=0;
+  }
+  return pos;
+ }
 };
 using SampleBatch=std::vector<SampleData>;
 

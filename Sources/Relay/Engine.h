@@ -93,12 +93,10 @@ OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n
   }else{
    if(timeline.rewind){v.position=0;v.sampler->stop();}
    if(timeline.running&&v.playing.load()){
-   auto pos=timeline.start%(v.sample.pcm.size()/2)*2;
-   for(unsigned j=0;j<n;j++){
-    a[j]=v.sample.pcm[pos++];b[j]=v.sample.pcm[pos++];
-    if(pos==v.sample.pcm.size())pos=0;
-   }
-   v.position=pos;
+    v.position=2*v.sample.readLoop(timeline.start,a,b,n);
+   }else if(v.sampler->idle()){
+    v.mix.peak=0;
+    continue;
    }else{
     std::fill_n(a,n,0);std::fill_n(b,n,0);
    }
