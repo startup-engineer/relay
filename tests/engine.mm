@@ -52,11 +52,11 @@ int main(int argc,char **argv){@autoreleasepool{
  puts("PASS: tempo epochs, quantization and absolute tick boundaries");
  desktop=true;engine.project=[RelayProject new];NSString *path=@(argv[1]);
  engine.addTrack(path,@"sample");engine.addTrack(path,@"sample");
- assert(engine.published==2&&engine.voices[0]->pcm.size()>0);
+ assert(engine.published==2&&engine.voices[0]->sample.pcm.size()>0);
  auto pathPreview=waveformPath(*engine.current(),NSMakeRect(0,3,162,44),54,1);
  assert(NSWidth(pathPreview.bounds)==161&&NSHeight(pathPreview.bounds)==1);
  engine.transport.play();engine.voices[0]->playing=true;engine.voices[1]->playing=true;
- engine.voices[0]->pcm[0]=.25;engine.voices[1]->pcm[0]=.5;
+ engine.voices[0]->sample.pcm[0]=.25;engine.voices[1]->sample.pcm[0]=.5;
  float left[256],right[256];
  struct {UInt32 count;AudioBuffer ch[2];} buf={2,{{1,sizeof(left),left},{1,sizeof(right),right}}};
  assert(!mixTracks(nullptr,nullptr,256,(AudioBufferList*)&buf));
@@ -67,7 +67,7 @@ int main(int argc,char **argv){@autoreleasepool{
  assert(engine.transport.position()==0);
  SliceMap cuts;cuts.root=60;assert(cuts.divide(4));
  assert(engine.current()->edit(cuts));engine.current()->playing=false;
- engine.current()->pcm[2*8]=.75f;
+ engine.current()->sample.pcm[2*8]=.75f;
  input.receive(0x20903d7f,0,0);
  input.receive(0x20803d00,0,0);
  assert(!mixTracks(nullptr,nullptr,32,(AudioBufferList*)&buf));
@@ -124,6 +124,28 @@ int main(int argc,char **argv){@autoreleasepool{
  auto invalid=[RelayProject new];[invalid add:@"/missing.wav" kind:@"sample"];
  @try{engine.replaceProject(invalid);assert(false);}@catch(NSException *e){assert(engine.published==1&&[engine.project.selected isEqual:key]);}
  puts("PASS: sample decode, simultaneous mix, save, reopen, missing source");
+ auto next=[RelayProject read:[NSDictionary dictionaryWithContentsOfFile:dest]];
+ uint64_t revision=documentRevision;
+ __block bool loaded=false;
+ prepareSamples(next.tracks,^(SampleBatch &batch){
+  assert([NSThread isMainThread]&&batch.size()==2);
+  auto pcm=batch[0].pcm.data();
+  @try{installProject(next,batch,revision);assert(false);}
+  @catch(NSException *e){assert(engine.published==1&&engine.project!=next);}
+  installProject(next,batch,documentRevision);
+  assert(engine.voices[0]->sample.pcm.data()==pcm);
+  loaded=true;
+ });
+ assert(loadingSamples);
+ changed(@"Simulated concurrent edit");
+ NSDate *deadline=[NSDate dateWithTimeIntervalSinceNow:5];
+ while(!loaded&&deadline.timeIntervalSinceNow>0)
+  [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.01]];
+ assert(loaded&&!loadingSamples&&engine.published==2);
+ @try{loadSamples(invalid.tracks,rate);assert(false);}
+ @catch(NSException *e){assert(engine.project==next);}
+ engine.removeTrack(1);
+ puts("PASS: async load, stale project rejection, missing file and buffer transfer");
  while(engine.published<32)engine.addTrack(path,@"sample");
  for(auto &track:engine.voices)track->playing=true;
  engine.transport.play();

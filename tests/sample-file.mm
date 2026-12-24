@@ -35,7 +35,7 @@ int main(int argc,char **argv){@autoreleasepool{
      if(index<end){
       auto dist=std::min(index-start,end-index-1);
       auto ramp=std::min(44u,(end-start)/2);
-      expected=track->pcm[2*index+c]*std::min(1.f,(dist+1.f)/(ramp+1.f))*.6f;
+      expected=track->sample.pcm[2*index+c]*std::min(1.f,(dist+1.f)/(ramp+1.f))*.6f;
      }
      assert(fabsf((c?right:left)[j]-std::clamp(expected,-1.f,1.f))<.00001f);
     }

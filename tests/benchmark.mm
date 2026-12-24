@@ -49,7 +49,7 @@ void samples(){
     for(auto &track:engine.voices){
         track=std::make_unique<Track>(engine.nextID++);
         track->sampler=std::make_unique<Sampler>();
-        track->pcm.resize(2*48000);
+        track->sample.pcm.resize(2*48000);
     }
     engine.published=32;
     for(unsigned n:{64u,128u,256u}){

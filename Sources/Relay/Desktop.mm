@@ -31,8 +31,9 @@ static NSPopUpButton *picker;
 static NSScrollView *scroll;
 static NSString *currentPath;
 static BOOL dirty;
+static uint64_t documentRevision;
 static void changed(NSString *message){
- dirty=YES;mainWindow.documentEdited=YES;activity.stringValue=message;
+ ++documentRevision;dirty=YES;mainWindow.documentEdited=YES;activity.stringValue=message;
 }
 static void alert(NSString *message){
  NSAlert *a=[NSAlert new];a.messageText=@"Relay";a.informativeText=message;[a runModal];
@@ -40,6 +41,7 @@ static void alert(NSString *message){
 static void updateLabel(NSTextField *field,NSString *text){
  if(![field.stringValue isEqualToString:text])field.stringValue=text;
 }
+#include "SampleLoader.mm"
 #include "Monitor.mm"
 #include "Playhead.mm"
 #include "SliceEditor.mm"
@@ -87,7 +89,7 @@ static id desktopCommand(NSDictionary *q){
   NSDictionary *render=@{@"loadPercent":@(renderStats.loadPermille.load()/10.),
    @"peakPercent":@(renderStats.peakPermille.load()/10.),@"bufferFrames":@(renderStats.blockSize.load()),
    @"overruns":@(renderStats.overruns.load()),@"errors":@(renderStats.failures.load())};
-  return @{@"render":render,@"rollRefreshHz":@(roll.refreshHz),@"bpm":@(engine.transport.bpm()),@"bar":@(p.bar),@"beat":@(p.beat),@"tick":@(p.tick),@"sampler":sampler,@"running":@(engine.transport.running()),@"transportFrame":@(engine.transport.position()),@"midiOn":@(box?box->on.load():0),@"midiOff":@(box?box->off.load():0),
+  return @{@"loadingSamples":@(loadingSamples),@"render":render,@"rollRefreshHz":@(roll.refreshHz),@"bpm":@(engine.transport.bpm()),@"bar":@(p.bar),@"beat":@(p.beat),@"tick":@(p.tick),@"sampler":sampler,@"running":@(engine.transport.running()),@"transportFrame":@(engine.transport.position()),@"midiOn":@(box?box->on.load():0),@"midiOff":@(box?box->off.load():0),
    @"midiDrops":@(input.drops.load()),@"held":@(input.held.load()),@"unmatched":@(input.unmatched.load()),@"resets":@(input.resets.load()),@"midiErrors":@(box?box->failures.load():0),@"peak":@(engine.masterPeak.load()),@"tracks":rows,@"selected":engine.project.selected,@"plugin":au&&au->plugin?au->plugin:@"",@"parameters":@(au?au->params.count:0),@"audio":@(output!=nullptr),@"rate":@(rate),@"frames":@(frames.load()),@"midiSources":@(sources),@"pid":@(getpid()),@"dirty":@(dirty)};
  }
  if([op isEqual:@"select"]){
@@ -186,15 +188,21 @@ static id desktopCommand(NSDictionary *q){
  NSString *source=picker.titleOfSelectedItem;
  if(b.tag==1){
   NSOpenPanel *p=[NSOpenPanel openPanel];p.allowedContentTypes=@[UTTypeWAV,UTTypeAIFF,[UTType typeWithFilenameExtension:@"caf"]];
-  if([p runModal]!=NSModalResponseOK)return;source=p.URL.path;
+  if([p runModal]!=NSModalResponseOK)return;
+  NSString *path=p.URL.path;
+  prepareSamples(@[@{@"kind":@"sample",@"source":path}],^(SampleBatch &samples){
+   engine.addTrack(path,@"sample",&samples[0]);
+   changed([@"Added   /   " stringByAppendingString:path.lastPathComponent]);[self refresh];
+  });
+  return;
  }
  if(!source)return;
- @try{engine.addTrack(source,b.tag==1?@"sample":@"instrument");changed([@"Added   /   " stringByAppendingString:source.lastPathComponent]);[self refresh];}
+ @try{engine.addTrack(source,@"instrument");changed([@"Added   /   " stringByAppendingString:source.lastPathComponent]);[self refresh];}
  @catch(NSException *e){alert(e.reason);}
 }
 -(BOOL)write:(NSString*)path{
  @try{
-  engine.saveProject(path);currentPath=path;dirty=NO;mainWindow.documentEdited=NO;
+  engine.saveProject(path);++documentRevision;currentPath=path;dirty=NO;mainWindow.documentEdited=NO;
   activity.stringValue=[@"Saved   /   " stringByAppendingString:path];[self refresh];return YES;
  }@catch(NSException *e){alert(e.reason);return NO;}
 }
@@ -212,16 +220,22 @@ static id desktopCommand(NSDictionary *q){
  NSInteger choice=[a runModal];return choice==NSAlertThirdButtonReturn||(choice==NSAlertFirstButtonReturn&&[self save:nil]);
 }
 -(void)openProject:(NSButton*)sender{
+ if(loadingSamples){alert(@"Finish loading samples before changing projects.");return;}
  NSString *path=nil;
  if(sender.tag!=1){
   NSOpenPanel *p=[NSOpenPanel openPanel];p.allowedContentTypes=@[[UTType typeWithFilenameExtension:@"relayproject"]];
-  if([p runModal]!=NSModalResponseOK)return;path=p.URL.path;
+  if([p runModal]!=NSModalResponseOK)return;
+  path=p.URL.path;
  }
  if(![self canLeave])return;
- @try{
-  engine.replaceProject(path?[RelayProject read:[NSDictionary dictionaryWithContentsOfFile:path]]:[RelayProject new]);
-  currentPath=path;dirty=NO;mainWindow.documentEdited=NO;activity.stringValue=path?:@"New session";[self refresh];
- }@catch(NSException *e){alert(e.reason);}
+ RelayProject *next=path?[RelayProject read:[NSDictionary dictionaryWithContentsOfFile:path]]:[RelayProject new];
+ if(!next){alert(@"Invalid project");return;}
+ const auto revision=documentRevision;
+ prepareSamples(next.tracks,^(SampleBatch &samples){
+  installProject(next,samples,revision);
+  currentPath=path;dirty=NO;mainWindow.documentEdited=NO;
+  activity.stringValue=path?:@"New session";[self refresh];
+ });
 }
 -(BOOL)windowShouldClose:(NSWindow*)sender{[NSApp terminate:nil];return NO;}
 -(NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)app{

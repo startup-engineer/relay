@@ -1,4 +1,5 @@
 #include "Sampler.h"
+#include "SampleData.h"
 #include "Transport.h"
 #import "Project.h"
 #include <memory>
@@ -14,12 +15,11 @@ struct Track {
  MidiEndpoint port;
  explicit Track(uint64_t id):port(id){}
  MixChannel mix;
- std::vector<float> pcm;
- std::array<float,872> waveform{};
+ SampleData sample;
  std::vector<SliceMap> history;
  SliceMap slices; // main thread only
  std::unique_ptr<Sampler> sampler;
- unsigned length() const {return unsigned(pcm.size()/2);}
+ unsigned length() const {return unsigned(sample.pcm.size()/2);}
  bool edit(const SliceMap &map){
   if(!sampler || !map.valid(length()))return false;
   slices=map;sampler->publish(slices);return true;
@@ -93,16 +93,16 @@ OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n
   }else{
    if(timeline.rewind){v.position=0;v.sampler->stop();}
    if(timeline.running&&v.playing.load()){
-   auto pos=timeline.start%(v.pcm.size()/2)*2;
+   auto pos=timeline.start%(v.sample.pcm.size()/2)*2;
    for(unsigned j=0;j<n;j++){
-    a[j]=v.pcm[pos++];b[j]=v.pcm[pos++];
-    if(pos==v.pcm.size())pos=0;
+    a[j]=v.sample.pcm[pos++];b[j]=v.sample.pcm[pos++];
+    if(pos==v.sample.pcm.size())pos=0;
    }
    v.position=pos;
    }else{
     std::fill_n(a,n,0);std::fill_n(b,n,0);
    }
-   v.sampler->render(v.pcm.data(),v.length(),a,b,n,unsigned(rate*.001));
+   v.sampler->render(v.sample.pcm.data(),v.length(),a,b,n,unsigned(rate*.001));
   }
   v.mix.sum(a,b,left,right,n,solo);
  }
@@ -112,26 +112,6 @@ OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n
   left[j]=std::clamp(left[j],-1.f,1.f);right[j]=std::clamp(right[j],-1.f,1.f);
  }
  masterPeak=high;return noErr;
-}
-void decode(Track &v,NSString *path){
- ExtAudioFileRef file=nullptr;
- check(ExtAudioFileOpenURL((__bridge CFURLRef)[NSURL fileURLWithPath:path],&file),@"Open sample");
- @try{
-  AudioStreamBasicDescription fmt={rate,kAudioFormatLinearPCM,kAudioFormatFlagsNativeFloatPacked,8,1,8,2,32,0};
-  check(ExtAudioFileSetProperty(file,kExtAudioFileProperty_ClientDataFormat,sizeof(fmt),&fmt),@"Sample format");
-  for(;;){
-   UInt32 n=4096;float buf[8192];AudioBufferList data={1,{{2,sizeof(buf),buf}}};
-   check(ExtAudioFileRead(file,&n,&data),@"Read sample");
-   if(!n)break;
-   require(v.pcm.size()+2*n<=rate*240,@"Choose a sample under two minutes");
-   v.pcm.insert(v.pcm.end(),buf,buf+2*n);
-  }
-  require(!v.pcm.empty(),@"Empty sample");
-  for(size_t i=0;i<v.waveform.size();i++){
-   size_t start=i*v.pcm.size()/v.waveform.size(),end=(i+1)*v.pcm.size()/v.waveform.size();
-   for(size_t j=start;j<end;j++)v.waveform[i]=std::max(v.waveform[i],fabsf(v.pcm[j]));
-  }
- }@finally{ExtAudioFileDispose(file);}
 }
 NSInteger selected(){
  return [[project.tracks valueForKey:@"id"] indexOfObject:project.selected];
@@ -160,14 +140,14 @@ void setBpm(unsigned bpm){
  require(transport.setTempo(bpm),@"Tempo must be 30–300 BPM");
  project.bpm=bpm;
 }
-std::unique_ptr<Track> prepareTrack(NSDictionary *t){
+std::unique_ptr<Track> prepareTrack(NSDictionary *t,SampleData *prepared=nullptr){
  auto v=std::make_unique<Track>(nextID++);syncMix(*v,t);
  if(t[@"clip"]){
   Clip clip;require(decodeClip(t[@"clip"],clip),@"Invalid clip");
   v->player.publish(clip);
  }
  if([t[@"kind"] isEqual:@"sample"]){
-  decode(*v,t[@"source"]);
+  v->sample=prepared?std::move(*prepared):decodeSample(t[@"source"],rate);
   v->sampler=std::make_unique<Sampler>();
   SliceMap map;
   if(t[@"cuts"]){
@@ -199,11 +179,11 @@ std::unique_ptr<Track> prepareTrack(NSDictionary *t){
  }
  return v;
 }
-void addTrack(NSString *source,NSString *kind){
+void addTrack(NSString *source,NSString *kind,SampleData *prepared=nullptr){
  require(project.tracks.count<32,@"Maximum 32 tracks");
  RelayProject *temp=[RelayProject new];
  auto t=[temp add:source kind:kind];
- auto v=prepareTrack(t);
+ auto v=prepareTrack(t,prepared);
  unsigned i=published;voices[i]=std::move(v);
  [project.tracks addObject:t];project.selected=t[@"id"];published=i+1;focusTrack();
 }
@@ -229,10 +209,11 @@ void saveProject(NSString *path){
   require(data&&[data writeToFile:path options:NSDataWritingAtomic error:&err],err.localizedDescription?:@"Save failed");
 
 }
-void replaceProject(RelayProject *next){
+void replaceProject(RelayProject *next,SampleBatch *samples=nullptr){
  require(next!=nil,@"Invalid project");
+ require(!samples||samples->size()==next.tracks.count,@"Incomplete sample batch");
  std::unique_ptr<Track> staged[32];
- for(unsigned i=0;i<next.tracks.count;i++)staged[i]=prepareTrack(next.tracks[i]);
+ for(unsigned i=0;i<next.tracks.count;i++)staged[i]=prepareTrack(next.tracks[i],samples?&(*samples)[i]:nullptr);
  if(output)check(AudioOutputUnitStop(output),@"Stop playback");
  input.selected=0;input.clear();transport.stop();
  published=0;

@@ -1,7 +1,7 @@
 // Cache waveform geometry once per binding. Drawing only changes the played region.
 static NSBezierPath *waveformPath(const Track &track,NSRect area,size_t columns,CGFloat gap){
  NSBezierPath *path=[NSBezierPath bezierPath];
- const auto &peaks=track.waveform;
+ const auto &peaks=track.sample.waveform;
  CGFloat step=area.size.width/columns;
  for(size_t i=0;i<columns;++i){
   auto start=peaks.begin()+i*peaks.size()/columns;
@@ -26,7 +26,7 @@ static NSBezierPath *waveformPath(const Track &track,NSRect area,size_t columns,
  if(self.index<0||self.index>=engine.published.load())return;
  const auto &v=*engine.voices[self.index];
  float peak=v.mix.peak.load();
- double fraction=_waveform?double(v.position.load())/v.pcm.size():std::min(1.f,peak);
+ double fraction=_waveform?double(v.position.load())/v.sample.pcm.size():std::min(1.f,peak);
  int next=int(self.bounds.size.width*fraction);
  BOOL hot=!_waveform&&peak>=1;
  if(next==pixels&&hot==clipping)return;
