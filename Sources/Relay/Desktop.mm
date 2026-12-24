@@ -181,7 +181,7 @@ static void markSaved(NSString *path,NSData *bytes=nil){
 -(void)refreshWithPages:(NSDictionary*)pages scale:(CGFloat)scale{
  auto timing=uiStats.measure(DesktopStats::Refresh);
  scroll.rows=nil; // Ignore bounds notifications until the new document is positioned.
- if(pages)ruler.first=0;
+ if(pages)[ruler setViewport:Timeline{}];
  [header syncMode];
  titleLabel.stringValue=currentPath?currentPath.lastPathComponent.stringByDeletingPathExtension:@"Untitled session";
  [editorPanel bindSelection];presentEditor(false);
@@ -439,6 +439,13 @@ static void discoverInstruments(NSPopUpButton *menu){
  cap(v,@"Save",NSMakeRect(884,69,64,31),@selector(save:)).keyEquivalent=@"s";
  cap(v,@"Save As…",NSMakeRect(950,69,96,31),@selector(saveAs:));
  ruler=[[Ruler alloc]initWithFrame:NSMakeRect(0,top-25,width,24)];[v addSubview:ruler];
+ ruler.toolTip=@"Drag horizontally to pan or down to zoom in · Double-click to reveal playhead";
+ for(int i=0;i<3;i++){
+  auto key=cap(v,(@[@"−",@"Fit",@"+"])[i],NSMakeRect(644+29*i+(i==2?8:0),69,i==1?37:29,31),@selector(zoomControl:),i-1);
+  key.target=ruler;
+  key.toolTip=(@[@"Zoom out",@"Fit entire arrangement",@"Zoom in"])[i];
+  key.accessibilityLabel=key.toolTip;
+ }
  scroll=[[TrackList alloc]initWithFrame:NSMakeRect(0,top,width,height-top-324)];
  scroll.hasHorizontalScroller=NO;
  scroll.horizontalScrollElasticity=NSScrollElasticityNone;

@@ -28,11 +28,11 @@ static CGImageRef laneBitmap(NSSize imageSize,CGFloat scale,Draw draw){
 }
 static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampler,bool loop,
                       bool quiet,NSDictionary *clip,double first,NSRect bounds,CGFloat scale,
-                      double sampleRate,unsigned tempo){
+                      double sampleRate,unsigned tempo,double durationTicks=Timeline::span){
  using namespace Layout;
  unsigned frames=unsigned(sample.pcm.size()/2);
  NSArray *notes=clip[@"notes"];
- Timeline page{first};
+ Timeline page{first,durationTicks};
  double w=NSWidth(bounds),h=NSHeight(bounds);
  double fpt=BeatClock{sampleRate,double(tempo)}.framesPerTick();
  auto x=[&](double tick){return w*page.fraction(tick);};
@@ -52,7 +52,7 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
   [NSGraphicsContext restoreGraphicsState];
  };
  auto trace=[&](double start,WaveView source,NSRect band,double velocity,unsigned tone){
-  double left=x(start),span=source.count/fpt*w/Timeline::span;
+  double left=x(start),span=source.count/fpt*w/page.duration;
   if(left>=w||left+span<=0||span<=0)return;
   // Crop in frame space before generating the pixel envelope.
   unsigned skip=unsigned(std::max(0.,std::floor(-left*source.count/span)));
@@ -76,7 +76,7 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
   if(notes.count)band.size.height=h/2;
   double length=frames/fpt;
   // Subpixel loops can repeat hundreds of thousands of times per screen.
-  if(w*length<Timeline::span){
+  if(w*length<page.duration){
    fill(band,paper);
    type(@"Short loop",8,NSMidY(band)-7,muted);
   }else page.cycles(length,true,[&](double start){
@@ -100,7 +100,7 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
     for(NSDictionary *note in notes){
      double tick=start+[note[@"tick"] doubleValue],duration=[note[@"duration"] doubleValue];
      int key=[note[@"key"] intValue];
-     if(tick+duration<=first||tick>=first+Timeline::span)continue;
+     if(tick+duration<=first||tick>=first+page.duration)continue;
      if(!sampler){
       double pos=hi==lo?.5:double(hi-key)/(hi-lo);
       NSRectFill(NSMakeRect(x(tick)+1,9+pos*(h-22),std::max(1.,x(tick+duration)-x(tick)-2),4));
@@ -114,9 +114,11 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
    });
   });
  }
- for(int i=0;i<32;i++){
-  [[ink(graphite)colorWithAlphaComponent:i%4?.045:.15]setFill];
-  NSRectFillUsingOperation(NSMakeRect(w*i/32,0,1/scale,h),NSCompositingOperationSourceOver);
+ double majorStep=page.division(),step=majorStep/4;
+ for(double t=ceil(first/step)*step;t<first+page.duration;t+=step){
+  bool major=std::fmod(t,majorStep)==0;
+  [[ink(graphite)colorWithAlphaComponent:major?.15:.045]setFill];
+  NSRectFillUsingOperation(NSMakeRect(round(x(t)*scale)/scale,0,1/scale,h),NSCompositingOperationSourceOver);
  }
 }
 
@@ -152,7 +154,7 @@ static NSDictionary *initialPages(RelayProject *next,const TrackGraph &graph,dou
  // Adjacent tiles share the same content key. Their origins stay aligned
  // to absolute time while the viewport slides over them.
  CGImageRef images[2];
- double origins[2];
+ double origins[2],imageDuration;
  CGFloat imageScale;
  NSSize imageSize;
 
@@ -164,9 +166,15 @@ static NSDictionary *initialPages(RelayProject *next,const TrackGraph &graph,dou
 -(void)seedImage:(CGImageRef)image scale:(CGFloat)scale;
 @property unsigned index;
 @property double first;
+@property double duration;
 @property BOOL quiet;
+@property BOOL pendingDisplay;
 @end
 @implementation ClipLane
+-(instancetype)initWithFrame:(NSRect)frame{
+ if((self=[super initWithFrame:frame]))_duration=Timeline::span;
+ return self;
+}
 -(NSInteger)tag{return _index;}
 -(void)mouseDown:(NSEvent*)e{
  if(_index>=engine.voices.size())return;
@@ -181,7 +189,7 @@ static NSDictionary *initialPages(RelayProject *next,const TrackGraph &graph,dou
 -(BOOL)contentIsCurrent{
  if(_index>=engine.voices.size())return NO;
  auto &track=*engine.voices[_index];
- return imageQuiet==_quiet&&imageRevision==track.laneRevision&&
+ return imageDuration==_duration&&imageQuiet==_quiet&&imageRevision==track.laneRevision&&
         imageTempo==engine.transport.bpm()&&imageLoop==track.playing.load();
 }
 -(CGImageRef)cachedTile:(double)tick{
@@ -192,7 +200,7 @@ static NSDictionary *initialPages(RelayProject *next,const TrackGraph &graph,dou
   double delta=tick-origins[i];
   if(!delta)return images[i];
   // Both timing and alternating clip shades must repeat exactly.
-  if(std::fmod(delta,Timeline::span)!=0)continue;
+  if(std::fmod(delta,_duration)!=0||std::fmod(delta,Timeline{0,_duration}.division())!=0)continue;
   if(imageLoop){
    double frames=delta*BeatClock{rate,double(imageTempo)}.framesPerTick();
    if(!track.length()||std::fmod(frames,2.*track.length())!=0)continue;
@@ -207,8 +215,8 @@ static NSDictionary *initialPages(RelayProject *next,const TrackGraph &graph,dou
 }
 -(BOOL)pageIsCurrent{
  if(![self contentIsCurrent])return NO;
- double start=Timeline::at(_first).first;
- return [self cachedTile:start]&&(_first==start||[self cachedTile:start+Timeline::span]);
+ double start=Timeline::at(_first,_duration).first;
+ return [self cachedTile:start]&&(_first==start||[self cachedTile:start+_duration]);
 }
 -(void)drawRect:(NSRect)rect{
  if(_index>=engine.voices.size()||NSIsEmptyRect(self.bounds))return;
@@ -217,21 +225,21 @@ static NSDictionary *initialPages(RelayProject *next,const TrackGraph &graph,dou
  CGFloat scale=std::max(1.,self.window.backingScaleFactor);
  if(![self contentIsCurrent]||imageScale!=scale||!NSEqualSizes(imageSize,self.bounds.size)){
   [self clearImages];
-  imageSize=self.bounds.size;imageQuiet=_quiet;
+  imageDuration=_duration;imageSize=self.bounds.size;imageQuiet=_quiet;
   auto &track=*engine.voices[_index];
   imageRevision=track.laneRevision;imageScale=scale;
   imageLoop=track.playing.load();imageTempo=engine.transport.bpm();
  }
  auto ctx=NSGraphicsContext.currentContext.CGContext;
  // Round the shared edge once so opposite half-pixel ties cannot open a seam.
- double start=Timeline::at(_first).first;
- double x=-round((_first-start)*imageSize.width*scale/Timeline::span)/scale;
- for(double tick=start;tick<_first+Timeline::span;tick+=Timeline::span,x+=imageSize.width){
+ double start=Timeline::at(_first,_duration).first;
+ double x=-round((_first-start)*imageSize.width*scale/_duration)/scale;
+ for(double tick=start;tick<_first+_duration;tick+=_duration,x+=imageSize.width){
   NSRect box=NSOffsetRect(self.bounds,x,0);
   if(!NSIntersectsRect(rect,box))continue;
   auto image=[self cachedTile:tick];
   if(!image){
-   unsigned slot=uint64_t(tick/Timeline::span)%2;
+   unsigned slot=uint64_t(tick/_duration)%2;
    CGImageRelease(images[slot]);
    origins[slot]=tick;
    images[slot]=image=laneBitmap(imageSize,scale,[&]{[self paintPage:scale at:tick];});
@@ -246,13 +254,13 @@ static NSDictionary *initialPages(RelayProject *next,const TrackGraph &graph,dou
 -(void)paintPage:(CGFloat)scale at:(double)tick{
  auto &v=*engine.voices[_index];
  paintLane(v.sample,v.slices,v.sampler!=nullptr,v.playing.load(),_quiet,
-           engine.project.tracks[_index][@"clip"],tick,self.bounds,scale,rate,engine.transport.bpm());
+           engine.project.tracks[_index][@"clip"],tick,self.bounds,scale,rate,engine.transport.bpm(),_duration);
 }
 -(void)seedImage:(CGImageRef)image scale:(CGFloat)scale{
- if(!image)return;
+ if(!image||_duration!=Timeline::span)return;
  [self clearImages];
  images[0]=CGImageRetain(image);origins[0]=0;
- imageSize=self.bounds.size;imageScale=scale;
+ imageDuration=_duration;imageSize=self.bounds.size;imageScale=scale;
  imageRevision=engine.voices[_index]->laneRevision;
  imageTempo=engine.transport.bpm();imageQuiet=_quiet;
  imageLoop=engine.voices[_index]->playing.load();
@@ -351,13 +359,30 @@ static NSDictionary *initialPages(RelayProject *next,const TrackGraph &graph,dou
  return result;
 }
 @end
+// Repeating sources have no finite end. Fit one pass through the longest.
+static double arrangementLength(){
+ BeatClock clock{rate,double(engine.transport.bpm())};
+ double end=0;
+ for(unsigned i=0;i<engine.voices.size();i++){
+  auto &track=*engine.voices[i];
+  if(track.playing)end=std::max(end,clock.tick(track.length()));
+  NSDictionary *clip=engine.project.tracks[i][@"clip"];
+  if([clip[@"notes"] count])end=std::max(end,[clip[@"bars"] doubleValue]*BeatClock::bar);
+ }
+ return end?std::max(double(BeatClock::ppq),ceil(end)):Timeline::span;
+}
 @interface Ruler:Canvas {
  Playhead *cursor;
- double dragX;
+ double dragX,dragY,anchor,gestureZoom;
+ Timeline dragStart;
  BOOL dragging;
  uint64_t revision;
 }
 @property(nonatomic) double first;
+@property(nonatomic,readonly) double duration;
+-(void)setViewport:(Timeline)view;
+-(void)zoomControl:(NSButton*)button;
+-(void)zoomGesture:(NSEvent*)event amount:(double)amount;
 -(void)panPoints:(CGFloat)dx;
 -(void)showTick:(double)now force:(BOOL)force;
 @end
@@ -371,6 +396,7 @@ enum class Axis { undecided, horizontal, vertical };
 @end
 static TrackList *scroll;
 @implementation TrackList
+-(void)magnifyWithEvent:(NSEvent*)event{[ruler magnifyWithEvent:event];}
 -(instancetype)initWithFrame:(NSRect)frame{
  if(!(self=[super initWithFrame:frame]))return nil;
  self.contentView=[[TrackViewport alloc]initWithFrame:self.bounds];
@@ -382,10 +408,20 @@ static TrackList *scroll;
 -(void)prepareVisibleRows:(NSNotification*)note{
  NSRect visible=self.documentVisibleRect;
  for(TrackStrip *strip in self.rows)
-  if(NSIntersectsRect(visible,strip.frame))[strip prepareControls];
+  if(NSIntersectsRect(visible,strip.frame)){
+   [strip prepareControls];
+   if(strip.wave.pendingDisplay){
+    strip.wave.pendingDisplay=NO;
+    strip.wave.needsDisplay=YES;
+   }
+  }
 }
 -(void)scrollWheel:(NSEvent*)event{
  CGFloat dx=event.scrollingDeltaX,dy=event.scrollingDeltaY;
+ if(event.modifierFlags&NSEventModifierFlagOption){
+  [ruler zoomGesture:event amount:dy*(event.hasPreciseScrollingDeltas?.012:.25)];
+  return;
+ }
  if(!event.hasPreciseScrollingDeltas){dx*=32;dy*=32;}
  if((event.modifierFlags&NSEventModifierFlagShift)&&dx==0){dx=dy;dy=0;}
  // Keep a trackpad gesture and its momentum on the same axis.
@@ -406,29 +442,57 @@ static TrackList *scroll;
 @end
 
 @implementation Ruler
--(void)setFirst:(double)tick{
- double next=std::max(0.,tick);
- if(next==_first)return;
- _first=next;
+-(instancetype)initWithFrame:(NSRect)frame{
+ if((self=[super initWithFrame:frame]))_duration=Timeline::span;
+ return self;
+}
+-(void)setViewport:(Timeline)view{
+ if(view.first==_first&&view.duration==_duration)return;
+ _first=view.first;_duration=view.duration;
  self.needsDisplay=YES;
  [self showTick:displayedFrame()/BeatClock{rate,double(engine.transport.bpm())}.framesPerTick() force:YES];
 }
+-(void)setFirst:(double)tick{[self setViewport:Timeline{std::max(0.,tick),_duration}];}
 -(void)panPoints:(CGFloat)dx{
- self.first=_first+dx*Timeline::span/Layout::lane;
+ self.first=_first+dx*_duration/Layout::lane;
 }
+-(double)maximumDuration{return std::max(256.*BeatClock::bar,arrangementLength());}
+-(void)zoomControl:(NSButton*)button{
+ if(!button.tag){[self setViewport:Timeline{0,arrangementLength()}];return;}
+ Timeline view{_first,_duration};
+ [self setViewport:view.zoom(button.tag>0?2.:.5,.5,[self maximumDuration])];
+}
+-(void)zoomGesture:(NSEvent*)event amount:(double)amount{
+ if(event.phase==NSEventPhaseBegan)gestureZoom=0;
+ gestureZoom+=amount;
+ // Step the raster scale so tiny gesture deltas do not rebuild every waveform.
+ if(std::abs(gestureZoom)<.125)return;
+ double x=[self convertPoint:event.locationInWindow fromView:nil].x;
+ double where=std::clamp((x-Layout::sidebar)/Layout::lane,0.,1.);
+ Timeline view{_first,_duration};
+ [self setViewport:view.zoom(exp2(gestureZoom),where,[self maximumDuration])];
+ gestureZoom=0;
+}
+-(void)magnifyWithEvent:(NSEvent*)event{[self zoomGesture:event amount:event.magnification*2];}
 -(void)scrollWheel:(NSEvent*)event{[scroll scrollWheel:event];}
 -(void)mouseDown:(NSEvent*)event{
- dragX=[self convertPoint:event.locationInWindow fromView:nil].x;
- dragging=dragX>=Layout::sidebar&&dragX<Layout::sidebar+Layout::lane;
+ auto point=[self convertPoint:event.locationInWindow fromView:nil];
+ dragX=point.x;dragY=point.y;
+ anchor=(dragX-Layout::sidebar)/Layout::lane;
+ dragging=anchor>=0&&anchor<1;
+ dragStart={_first,_duration};
  if(dragging&&event.clickCount==2){
   dragging=NO;
-  self.first=displayedFrame()/BeatClock{rate,double(engine.transport.bpm())}.framesPerTick()-Timeline::span/2;
+  self.first=displayedFrame()/BeatClock{rate,double(engine.transport.bpm())}.framesPerTick()-_duration/2;
  }
 }
 -(void)mouseDragged:(NSEvent*)event{
  if(!dragging)return;
- CGFloat x=[self convertPoint:event.locationInWindow fromView:nil].x;
- [self panPoints:dragX-x];dragX=x;
+ auto point=[self convertPoint:event.locationInWindow fromView:nil];
+ double steps=round((point.y-dragY)/12);
+ auto view=dragStart.zoom(exp2(steps/4),anchor,[self maximumDuration]);
+ view.first=std::max(0.,view.first+(dragX-point.x)*view.duration/Layout::lane);
+ [self setViewport:view];
 }
 -(void)mouseUp:(NSEvent*)event{dragging=NO;}
 -(void)drawRect:(NSRect)rect{
@@ -436,11 +500,18 @@ static TrackList *scroll;
  type(@"PEAK   /   dBFS",14,4,muted);
  type(@"LEVEL    /    PAN",sidebar+lane+12,4,muted);
  NSRectClip(NSMakeRect(sidebar,0,lane,NSHeight(self.bounds)));
- auto bar=std::floor(_first/BeatClock::bar);
- for(unsigned i=0;i<=Timeline::bars;i++){
-  CGFloat x=sidebar+lane*Timeline{_first}.fraction((bar+i)*BeatClock::bar);
+ Timeline view{_first,_duration};
+ double step=view.division();
+ for(double tick=floor(_first/step)*step;tick<_first+_duration;tick+=step){
+  CGFloat x=sidebar+lane*view.fraction(tick);
   fill(NSMakeRect(x,9,1,12),0x96968e);
-  type([NSString stringWithFormat:@"%.0f",bar+i+1],x+5,3,muted);
+  unsigned bar=unsigned(tick/BeatClock::bar)+1;
+  unsigned beat=unsigned(tick/BeatClock::ppq)%4+1;
+  unsigned part=unsigned(tick*4/BeatClock::ppq)%4+1;
+  NSString *label=step>=BeatClock::bar?[NSString stringWithFormat:@"%u",bar]:
+    step>=BeatClock::ppq?[NSString stringWithFormat:@"%u.%u",bar,beat]:
+    [NSString stringWithFormat:@"%u.%u.%u",bar,beat,part];
+  type(label,x+5,3,muted);
  }
 }
 -(void)showTick:(double)now force:(BOOL)force{
@@ -449,15 +520,19 @@ static TrackList *scroll;
  if(revision!=documentRevision||force){
   revision=documentRevision;
   bool solo=anySolo(engine.voices);
+  NSRect visible=scroll.documentVisibleRect;
   for(TrackStrip *strip in scroll.rows){
    ClipLane *wave=strip.wave;
    wave.quiet=quietLane(*engine.voices[wave.index],solo);
    bool moved=wave.first!=_first;
-   wave.first=_first;
-   if(moved||![wave pageIsCurrent])wave.needsDisplay=YES;
+   wave.first=_first;wave.duration=_duration;
+   if(moved||![wave pageIsCurrent]){
+    wave.pendingDisplay=!NSIntersectsRect(visible,strip.frame);
+    if(!wave.pendingDisplay)wave.needsDisplay=YES;
+   }
   }
  }
- double x=lane*Timeline{_first}.fraction(now);
+ double x=lane*Timeline{_first,_duration}.fraction(now);
  moveLine(cursor,engine.voices.size()&&x>=0&&x<=lane-2?sidebar+x:-1);
 }
 @end
