@@ -37,6 +37,30 @@ The timeline is a read-only overview. Select a track to edit below it. AU instru
 - Sequenced AU input uses MIDI channel 16. Use an omni or channel 16 patch and avoid live input on that channel. Plugin handling of channels, pedals and release tails varies. The host schedules sample offsets but does not provide plugin tempo sync.
 - Save As writes version 3 for arrangements with a shared audio loop and version 2 otherwise. Relay reads version 1 as 120 BPM with empty clips, since legacy projects have no stored tempo. Set the correct tempo before adding notes. Keep a version 1 copy for older builds.
 
+### Audio regions
+
+Right-click a sample lane and choose **Convert to Audio Region**. The first
+conversion sets the shared loop to the sample length. Later conversions fit
+within that loop. Use **Regions** to fit the arrangement. Click a region to
+select it without changing MIDI focus. Drag its body to move it or an edge
+to trim. Double-click inside to split. Edits snap to sixteenths unless you
+hold Option. Right-click for duplicate into the next available gap, delete,
+place source in a gap, or return to sampler mode. Use **Edit → Undo Region
+Edit** (⌘Z) to undo a batch. Dragging turns Follow off. Overlaps and trims
+beyond the source are rejected.
+
+The version 3 document references one original sample per lane by absolute
+path. Keep those files available. The arrangement repeats in elapsed time,
+independent of the 16-bar note limit. Tempo changes move the beat grid
+without stretching the audio. See [region control](CONTROL.md#audio-regions)
+for import, exact frame edits, loop length, selection and readback.
+
+Rebuild with `make app` after closing the old desktop, then reopen Relay.
+For offline acceptance, set `RELAY_REGIONS_FIXTURE` to the absolute path of
+the Switchback Regions arrangement.json with its original stems and sibling
+WAVs and run `make test-all RELAY_NO_HOST=1`. Without that local fixture
+the synthetic schedule, interaction and control tests still run.
+
 ### Local sequencer commands
 
 Use the active desktop session. Run `./relay tracks` to find stable IDs. `./relay clip TRACK` returns the clip, a revision token, trigger count, sampler mapping and loop status. `./relay clip-set TRACK REVISION FILE` takes the clip object alone as JSON, or use a dash for stdin. `./relay clip-double TRACK REVISION` appends one copy in place. Read back after edits. A stale revision fails, including after reopening a project. Review the newest clip before merging. Commands do not save to disk.

@@ -282,6 +282,57 @@ static void presentationMotion(){
  puts("PASS: coordinated UI motion, independent waveform, supersession, manual override, beat pause and rewind");
 }
 
+static void checkRegionGestures(){
+ NSString *route=engine.project.selected;
+ NSString *track=engine.project.tracks[0][@"id"];
+ assert(![route isEqual:track]);
+ auto lane=scroll.rows[0].wave;
+ auto initial=engine.project.document;
+ auto action=@{@"action":@"add",@"track":track,@"id":@"a",@"startFrame":@12000,@"lengthFrames":@24000};
+ assert(submitRegionEdit(action,documentRevision,@96000));
+ assert(arrangementLength()==3840);
+ [ruler zoomControl:nil];
+ assert(lane.duration==3840);
+ auto mouse=[&](NSEventType type,double frame,int clicks=1){
+  NSPoint pt=[lane convertPoint:NSMakePoint(frame*Layout::lane/96000.,35) toView:nil];
+  return [NSEvent mouseEventWithType:type location:pt modifierFlags:0 timestamp:0 windowNumber:mainWindow.windowNumber
+           context:nil eventNumber:0 clickCount:clicks pressure:1];
+ };
+ auto drag=[&](double from,double to){
+  [lane mouseDown:mouse(NSEventTypeLeftMouseDown,from)];
+  [lane mouseDragged:mouse(NSEventTypeLeftMouseDragged,to)];
+  [lane mouseUp:mouse(NSEventTypeLeftMouseUp,to)];
+ };
+ auto rows=[&]()->NSArray*{return engine.project.tracks[0][@"regions"];};
+ auto raster=laneBitmap(lane.bounds.size,2,[&]{[lane paintPage:2 at:0];});
+ auto pixels=CGDataProviderCopyData(CGImageGetDataProvider(raster));
+ auto alpha=[&](unsigned x){return CFDataGetBytePtr(pixels)[60*CGImageGetBytesPerRow(raster)+4*x+3];};
+ assert(alpha(31)==0&&alpha(213)==255&&alpha(617)==0);
+ CFRelease(pixels);CGImageRelease(raster);
+ drag(24000,35700);
+ assert([rows()[0][@"startFrame"] intValue]==24000);
+ drag(24100,30100);
+ assert([rows()[0][@"sourceOffsetFrames"] intValue]==6000);
+ drag(47900,41900);
+ assert([rows()[0][@"lengthFrames"] intValue]==12000);
+ [lane mouseDown:mouse(NSEventTypeLeftMouseDown,36000,2)];
+ assert(rows().count==2&&[rows()[1][@"sourceOffsetFrames"] intValue]==12000);
+ assert([regionSelection[@"region"] isEqual:@"a"]);
+ [studio undoRegions:nil];
+ assert(rows().count==1);
+ auto menu=[lane menuForEvent:mouse(NSEventTypeRightMouseDown,36000)];
+ [lane regionAction:[menu itemWithTitle:@"Duplicate into Next Gap"]];
+ assert(rows().count==2);
+ [lane regionAction:[[lane menuForEvent:mouse(NSEventTypeRightMouseDown,36000)] itemWithTitle:@"Delete Region"]];
+ assert(rows().count==1&&!regionSelection);
+ NSDictionary *result=desktopCommand(@{@"op":@"ui",@"action":@"region",@"track":track,@"region":rows()[0][@"id"]});
+ assert([result[@"regionSelection"][@"track"] isEqual:track]&&[engine.project.selected isEqual:route]);
+ while(regionHistory.count)[studio undoRegions:nil];
+ assert([engine.project.document isEqual:initial]&&!engine.voices[0]->regions.loop);
+ [ruler setViewport:Timeline{}];dirty=NO;mainWindow.documentEdited=NO;
+ puts("PASS: region gaps, snapped drag, both trims, double-click split, menu duplicate/delete, undo and MIDI isolation");
+}
+
 int main(){@autoreleasepool{
  [NSApplication sharedApplication];
  engine.project=[RelayProject new];studio=[Studio new];NSApp.delegate=studio;
@@ -292,6 +343,7 @@ int main(){@autoreleasepool{
   engine.addTrack(@"offline.wav",@"sample",&silence);
  }
  [studio buildWindow];
+ checkRegionGestures();
  presentationControls();presentationMotion();
  auto file=projectMenu(studio);
  auto save=[file itemWithTitle:@"Save"],saveAs=[file itemWithTitle:@"Save As…"];

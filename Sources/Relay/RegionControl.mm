@@ -54,6 +54,14 @@ static void applyRegionEdit(NSMutableArray *rows,NSDictionary *edit,NSDictionary
  require(rows.count<4096&&integerIn(r[@"sourceOffsetFrames"],0,192000*120),@"Invalid source offset or too many regions");
  [rows addObject:r];
 }
+static void selectRegion(NSDictionary *selection){
+ if(regionSelection==selection||[regionSelection isEqual:selection])return;
+ for(TrackStrip *strip in scroll.rows){
+  NSString *key=engine.project.tracks[strip.wave.index][@"id"];
+  if([key isEqual:selection[@"track"]]||[key isEqual:regionSelection[@"track"]])strip.wave.needsDisplay=YES;
+ }
+ regionSelection=selection;
+}
 static void editRegions(NSDictionary *q){
  bool undo=[q[@"op"] isEqual:@"regions-undo"];
  checkFields(q,undo?@[]:@[@"loopFrames",@"gridTicks",@"edits"]);
@@ -71,7 +79,7 @@ static void editRegions(NSDictionary *q){
   NSArray *edits=q[@"edits"]?:@[];
   require([edits isKindOfClass:NSArray.class]&&edits.count<=4096&&(edits.count||q[@"loopFrames"]),@"Provide up to 4096 region edits");
   require(!q[@"gridTicks"]||integerIn(q[@"gridTicks"],0,BeatClock::bar*16),@"Invalid gridTicks");
-  for(NSDictionary *edit in edits){
+  for(NSDictionary *edit in edits)@autoreleasepool{
    require([edit isKindOfClass:NSDictionary.class],@"Invalid region edit");
    unsigned i=trackIndex(edit);
    require(engine.voices[i]->sampler!=nullptr,@"Regions require a sampler track");
@@ -81,8 +89,9 @@ static void editRegions(NSDictionary *q){
     changes[key]=@{@"regions":NSNull.null,@"loopEnabled":@NO};
     continue;
    }
-   id old=changes[key][@"regions"]?:current.tracks[i][@"regions"];
-   NSMutableArray *rows=(!old||old==NSNull.null)?[NSMutableArray array]:[old mutableCopy];
+   id draft=changes[key][@"regions"];
+   NSMutableArray *rows=draft==NSNull.null?[NSMutableArray array]:draft;
+   if(!rows)rows=[current.tracks[i][@"regions"] mutableCopy]?:[NSMutableArray array];
    applyRegionEdit(rows,edit,header,current.bpm,[q[@"gridTicks"] unsignedIntValue]);
    changes[key]=@{@"regions":rows,@"loopEnabled":@NO};
   }
@@ -123,7 +132,7 @@ static void editRegions(NSDictionary *q){
  engine.project=next;
  if(undo){
   [regionHistory removeLastObject];
-  regionSelection=previous[@"selection"];
+  selectRegion(previous[@"selection"]);
  }else{
   NSMutableDictionary *entry=[@{@"changes":inverse} mutableCopy];
   if(current.arrangement)entry[@"header"]=current.arrangement;

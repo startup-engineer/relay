@@ -56,10 +56,11 @@ def ui_command(args):
             raise ValueError(message)
 
     parser = Parser(prog="relay ui", allow_abbrev=False)
-    parser.add_argument("action", choices="state fit reveal zoom pan follow editor waveform plugin cancel".split())
+    parser.add_argument("action", choices="state region fit reveal zoom pan follow editor waveform plugin cancel".split())
     parser.add_argument("target", nargs="?")
     parser.add_argument("--align", choices=("top", "center", "bottom"))
     parser.add_argument("--track")
+    parser.add_argument("--region")
     parser.add_argument("--revision")
     parser.add_argument("--duration", type=int, help="Transition milliseconds")
     parser.add_argument("--beats", type=float, help="Transition length in playing beats")

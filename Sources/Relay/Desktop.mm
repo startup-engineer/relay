@@ -177,6 +177,7 @@ static void markSaved(NSString *path,NSData *bytes=nil){
  mainWindow.documentEdited=NO;
 }
 #include "AgentControl.mm"
+#include "RegionUI.mm"
 @implementation Studio
 -(void)sequence:(id)sender{presentEditor(sender!=editorSwitch||roll.hidden);}
 -(void)panic:(id)sender{stopNotes();}
@@ -236,7 +237,7 @@ static void markSaved(NSString *path,NSData *bytes=nil){
   @try{showPlugin(v,true);}
   @catch(NSException *e){alert(e.reason);}
  }else{
-  if(v.regions.loop){activity.stringValue=@"Regions follow the arrangement loop";return;}
+  if(v.regions.loop){[ruler zoomControl:nil];return;}
   setSampleLoop(unsigned(b.tag),!v.playing);
   [scroll.rows[b.tag] syncMix];
   changed(v.playing?@"Full loop enabled":@"Full loop disabled   /   Keyboard chops remain active");
@@ -349,7 +350,9 @@ static void markSaved(NSString *path,NSData *bytes=nil){
                      (installed-start)*1000,(refreshed-installed)*1000},refreshed);
  },done);
 }
+-(void)undoRegions:(id)sender{submitRegionEdit(nil,documentRevision);}
 -(BOOL)validateMenuItem:(NSMenuItem*)item{
+ if(item.action==@selector(undoRegions:))return regionHistory.count&&![mainWindow.firstResponder isKindOfClass:NSText.class];
  if(item.action==@selector(newProject:)||item.action==@selector(openProject:))return canStartImport();
  if(item.action==@selector(save:)||item.action==@selector(saveAs:))return !agentSaving;
  return YES;
@@ -593,6 +596,8 @@ static int desktopMain(){
  [menu addItemWithTitle:@"File" action:NULL keyEquivalent:@""].submenu=projectMenu(studio);
  NSMenuItem *edit=[menu addItemWithTitle:@"Edit" action:NULL keyEquivalent:@""];
  edit.submenu=[[NSMenu alloc]initWithTitle:@"Edit"];
+ [edit.submenu addItemWithTitle:@"Undo Region Edit" action:@selector(undoRegions:) keyEquivalent:@"z"].target=studio;
+ [edit.submenu addItem:NSMenuItem.separatorItem];
  [edit.submenu addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
  [edit.submenu addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
  [edit.submenu addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];

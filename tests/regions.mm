@@ -90,6 +90,13 @@ int main(){@autoreleasepool{
    assert(reopened&&[project.document isEqual:reopened.document]);
    auto samples=loadSamples(reopened.tracks,rate);engine.replaceProject(reopened,&samples);
    verify([NSJSONSerialization JSONObjectWithData:data options:0 error:nil],path.stringByDeletingLastPathComponent);
+   NSDictionary *track=reopened.tracks.firstObject,*first=track[@"regions"][0];
+   unsigned at=[first[@"startFrame"] unsignedIntValue]+[first[@"lengthFrames"] unsignedIntValue]/2;
+   auto split=@{@"action":@"split",@"track":track[@"id"],@"region":first[@"id"],@"atFrame":@(at)};
+   editRegions(@{@"op":@"regions-edit",@"edits":@[split]});
+   assert(engine.voices[0]->regions.spans[1].start==at);
+   editRegions(@{@"op":@"regions-undo"});
+   assert([engine.project.document isEqual:reopened.document]&&engine.transport.running());
    rate=48000;
    auto converted=loadSamples(reopened.tracks,rate);
    engine.replaceProject(reopened,&converted);
@@ -100,7 +107,13 @@ int main(){@autoreleasepool{
    }
    puts("PASS: real project reload and all source bounds at 48 kHz");
    NSString *out=env[@"RELAY_REGIONS_EXPORT"];
-   if(out.length)require([bytes writeToFile:out options:NSDataWritingWithoutOverwriting error:nil],@"Cannot create new project");
+   if(out.length){
+    require([bytes writeToFile:out options:NSDataWritingWithoutOverwriting error:nil],@"Cannot create new project");
+    PreparedProject saved;rate=44100;saved.read(out,rate);
+    assert([saved.project.document isEqual:reopened.document]);
+    engine.replaceProject(saved.project,&saved.samples);
+    verify([NSJSONSerialization JSONObjectWithData:data options:0 error:nil],path.stringByDeletingLastPathComponent);
+   }
   }
   engine.shutdown();
  }@catch(NSException *e){fprintf(stderr,"%s\n",e.reason.UTF8String);return 1;}
