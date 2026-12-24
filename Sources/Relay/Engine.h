@@ -2,6 +2,7 @@
 #include "SampleData.h"
 #include "Transport.h"
 #import "Project.h"
+#include "Regions.h"
 #include <memory>
 #include <unistd.h>
 
@@ -23,6 +24,7 @@ struct Track {
  explicit Track(uint64_t id):port(id){}
  MixChannel mix;
  SampleData sample;
+ RegionSchedule regions;
  std::vector<SliceMap> history;
  SliceMap slices; // main thread only
  uint64_t laneRevision=0; // main-thread clip and slice edits only
@@ -111,7 +113,9 @@ struct RenderBlock {
   }else{
    if(timeline.rewind){v.position=0;v.sampler->stop();}
    const bool idle=v.sampler->idle();
-   if(timeline.running&&v.playing.load()){
+   if(timeline.running&&v.regions.loop){
+    v.regions.read(v.sample.pcm.data(),timeline.start,a,b,n);
+   }else if(timeline.running&&v.playing.load()){
 #ifdef RELAY_RUST
     v.position=2*relay_loop(v.sample.pcm.data(),v.length(),timeline.start,a,b,n);
 #else
@@ -310,8 +314,12 @@ NSData *saveProject(NSString *path){
 void stageProject(TrackGraph &staged,RelayProject *next,SampleBatch *samples,double sampleRate){
  require(next&&next.tracks.count<=32&&Transport::validTempo(next.bpm),@"Invalid project");
  require(!samples||samples->size()==next.tracks.count,@"Incomplete sample batch");
- for(unsigned i=0;i<next.tracks.count;i++)
-  staged.append(prepareTrack(next.tracks[i],samples?&(*samples)[i]:nullptr,sampleRate));
+ require(!next.arrangement||validArrangement(next.arrangement),@"Invalid arrangement loop");
+ for(unsigned i=0;i<next.tracks.count;i++){
+  auto voice=prepareTrack(next.tracks[i],samples?&(*samples)[i]:nullptr,sampleRate);
+  voice->regions=compileRegions(next.tracks[i][@"regions"],next.arrangement,sampleRate,voice->length());
+  staged.append(std::move(voice));
+ }
 }
 void replaceProject(RelayProject *next,SampleBatch *samples=nullptr){
  TrackGraph staged;

@@ -218,3 +218,13 @@ build/live-clip build/live-midi build/live-sampler build/live-concurrency: build
 .PHONY: test-coremidi
 test-coremidi: build/live-coremidi
 	./build/live-coremidi
+
+build/regions: tests/regions.mm build/relay
+	$(CXX) $(FLAGS) $< $(CONTROLS) -o $@
+test-native: test-native-regions
+test-live: test-live-regions
+.PHONY: test-native-regions test-live-regions
+test-native-regions: build/regions
+	./build/regions
+test-live-regions: build/live-regions
+	./build/live-regions

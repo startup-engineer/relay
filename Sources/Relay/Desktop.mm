@@ -233,6 +233,7 @@ static void markSaved(NSString *path,NSData *bytes=nil){
   @try{showPlugin(v,true);}
   @catch(NSException *e){alert(e.reason);}
  }else{
+  if(v.regions.loop){activity.stringValue=@"Regions follow the arrangement loop";return;}
   setSampleLoop(unsigned(b.tag),!v.playing);
   [scroll.rows[b.tag] syncMix];
   changed(v.playing?@"Full loop enabled":@"Full loop disabled   /   Keyboard chops remain active");
