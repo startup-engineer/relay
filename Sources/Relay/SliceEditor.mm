@@ -10,7 +10,7 @@ static NSString *noteName(unsigned key){
  SliceMap draft;
  NSTextField *heading,*hint;
  NSPopUpButton *first;
- NSButton *undo,*useKey;
+ NSButton *undo,*useKey,*chokeButton;
 }
 -(void)bindSelection;
 -(void)tick;
@@ -28,7 +28,11 @@ static SliceEditor *editorPanel;
  if(self.hidden){trackID=0;return;}
  trackID=t->port.id;
  if(!heading){
-  heading=label(self,@"",NSMakeRect(16,15,428,24),15,white);
+  heading=label(self,@"",NSMakeRect(16,15,355,24),15,white);
+  chokeButton=[NSButton checkboxWithTitle:@"Choke" target:self action:@selector(toggleChoke:)];
+  chokeButton.frame=NSMakeRect(387,13,91,25);
+  chokeButton.toolTip=@"Each new chop fades out the previous chop on this sampler only.";
+  [self addSubview:chokeButton];
   label(self,@"FIRST KEY",NSMakeRect(490,19,70,16),10,dim);
   first=[[NSPopUpButton alloc]initWithFrame:NSMakeRect(554,10,139,32) pullsDown:NO];
   first.target=self;first.action=@selector(rootChanged:);[self addSubview:first];
@@ -47,6 +51,7 @@ static SliceEditor *editorPanel;
   label(self,@"Click to audition     •     Option-click to split     •     Drag a line to move it     •     Right-click a line to remove it",NSMakeRect(16,221,872,22),13,dim);
  }
  heading.stringValue=[NSString stringWithFormat:@"SAMPLER    /    %u chops    ·    %.2f s    /    %@",t->slices.count,t->length()/rate,engine.project.tracks[engine.selected()][@"name"]];
+ chokeButton.state=t->sampler->choke.load()?NSControlStateValueOn:NSControlStateValueOff;
  [first removeAllItems];
  for(unsigned k=0;k+t->slices.count<=128;k++)
   [first addItemWithTitle:[NSString stringWithFormat:@"%@   ·   %u",noteName(k),k]];
@@ -77,6 +82,12 @@ static SliceEditor *editorPanel;
  auto t=[self track];if(!t||t->history.empty())return;
  t->edit(t->history.back());t->history.pop_back();
  changed(@"Undid sampler edit");[self bindSelection];
+}
+-(void)toggleChoke:(NSButton*)sender{
+ auto t=[self track];if(!t)return;
+ const bool enabled=sender.state==NSControlStateValueOn;
+ t->sampler->choke=enabled;
+ changed(enabled?@"Choke on   /   One chop at a time on this sampler":@"Choke off   /   Chops can overlap on this sampler");
 }
 -(void)rootChanged:(id)sender{
  auto t=[self track];if(!t)return;

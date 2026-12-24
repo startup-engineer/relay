@@ -33,6 +33,14 @@ int main(int argc,char **argv){@autoreleasepool{
  assert(!mixTracks(nullptr,nullptr,32,(AudioBufferList*)&buf));
  assert(engine.current()->sampler->lastSlice==1&&left[0]>0&&left[8]==0);
  assert(engine.transport.position()==0&&input.held==0);
+ engine.current()->sampler->choke=true;
+ assert(!engine.voices[0]->sampler->choke);
+ engine.transport.play();
+ input.receive(0x20903c7f,0,0);
+ input.receive(0x20903d7f,0,0);
+ assert(!mixTracks(nullptr,nullptr,2,(AudioBufferList*)&buf));
+ assert(engine.current()->sampler->activeVoices==1&&engine.current()->sampler->activeMask==2);
+ assert(engine.voices[0]->position==4&&engine.voices[0]->mix.peak>0);
  NSString *dest=[path stringByAppendingString:@".relayproject"];
  engine.saveProject(dest);NSString *key=engine.project.selected;
  engine.replaceProject([RelayProject new]);assert(!engine.published);
@@ -40,6 +48,8 @@ int main(int argc,char **argv){@autoreleasepool{
  assert(engine.published==2&&[engine.project.selected isEqual:key]&&engine.voices[0]->playing&&!engine.transport.running());
  assert(engine.current()->slices.root==60&&engine.current()->slices.count==4);
  assert(engine.current()->slices.edge[1]==.25&&!engine.current()->playing);
+ assert(engine.current()->sampler->choke&&!engine.voices[0]->sampler->choke);
+ puts("PASS: sampler choke leaves separate loop playing and recalls per track");
  puts("PASS: sampler keyboard routing while stopped and chop project recall");
  @try{engine.addTrack(@"/missing.wav",@"sample");assert(false);}@catch(NSException *e){assert(engine.published==2);}
  engine.removeTrack(0);

@@ -83,7 +83,7 @@ static id desktopCommand(NSDictionary *q){
   NSDictionary *sampler=@{};
   if(track&&track->sampler){
    auto &s=*track->sampler;
-   sampler=@{@"firstKey":@(track->slices.root),@"slices":@(track->slices.count),@"lastKey":@(s.lastKey.load()),
+   sampler=@{@"choke":@(s.choke.load()),@"activeVoices":@(s.activeVoices.load()),@"firstKey":@(track->slices.root),@"slices":@(track->slices.count),@"lastKey":@(s.lastKey.load()),
     @"lastSlice":@(s.lastSlice.load()+1),@"triggers":@(s.triggerCount.load()),@"activeMask":@(s.activeMask.load())};
   }
   return @{@"sampler":sampler,@"running":@(engine.transport.running()),@"transportFrame":@(engine.transport.position()),@"midiOn":@(box?box->on.load():0),@"midiOff":@(box?box->off.load():0),

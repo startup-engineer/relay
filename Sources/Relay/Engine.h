@@ -148,6 +148,7 @@ std::unique_ptr<Track> prepareTrack(NSDictionary *t){
   }
   require(v->edit(map),@"Invalid slice boundaries or keyboard range");
   v->playing=[t[@"loopEnabled"] boolValue];
+  v->sampler->choke=[t[@"choke"] boolValue];
  }
  else{
   auto &au=v->instrument;
@@ -177,6 +178,7 @@ void saveProject(NSString *path){
     NSMutableDictionary *t=project.tracks[i];
     NSMutableArray *cuts=[NSMutableArray array];
     for(unsigned j=0;j<=v.slices.count;j++)[cuts addObject:@(v.slices.edge[j])];
+    t[@"choke"]=@(v.sampler->choke.load());
     t[@"cuts"]=[cuts copy];t[@"rootKey"]=@(v.slices.root);t[@"loopEnabled"]=@(v.playing.load());
     continue;
    }
