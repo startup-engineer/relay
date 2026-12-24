@@ -8,6 +8,7 @@
 constexpr unsigned blockLimit=8192;
 struct Track {
  ClipPlayer player;
+ NSString *revision=NSUUID.UUID.UUIDString; // Control thread only.
  Instrument instrument;
  NSWindow *window=nil;
  MidiEndpoint port;
@@ -152,6 +153,7 @@ void setClip(unsigned i,NSDictionary *doc){
  Clip clip;
  require(decodeClip(doc,clip),@"Invalid clip. Check bounds, same-key overlaps and the 256 note limit.");
  project.tracks[i][@"clip"]=doc;
+ voices[i]->revision=NSUUID.UUID.UUIDString;
  voices[i]->player.publish(clip);
 }
 void setBpm(unsigned bpm){

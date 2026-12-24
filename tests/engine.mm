@@ -64,7 +64,7 @@ int main(int argc,char **argv){@autoreleasepool{
  assert(engine.voices[0]->position==4&&engine.voices[0]->mix.peak>0);
  NSMutableDictionary *doc=[emptyClip() mutableCopy];
  doc[@"notes"]=@[@{@"key":@60,@"tick":@0,@"duration":@1,@"velocity":@1}];
- auto old=[engine.project.document mutableCopy];old[@"version"]=@1;
+ NSMutableDictionary *old=[engine.project.document mutableCopy];old[@"version"]=@1;
  [old removeObjectForKey:@"bpm"];assert([RelayProject read:old].bpm==120);
  engine.setBpm(134);engine.setClip(1,[doc copy]);engine.transport.play();
  auto before=engine.current()->sampler->triggerCount.load();
@@ -82,6 +82,20 @@ int main(int argc,char **argv){@autoreleasepool{
  assert(engine.current()->slices.root==60&&engine.current()->slices.count==4);
  assert(engine.current()->slices.edge[1]==.25&&!engine.current()->playing);
  assert(engine.current()->sampler->choke&&!engine.voices[0]->sampler->choke);
+ NSDictionary *state=desktopCommand(@{@"op":@"clip",@"track":key});
+ NSDictionary *request=@{@"op":@"clip-double",@"track":key,@"revision":state[@"revision"]};
+ NSDictionary *doubled=desktopCommand(request);
+ assert([doubled[@"clip"][@"notes"] count]==2&&[doubled[@"clip"][@"notes"][1][@"tick"] intValue]==3840);
+ @try{desktopCommand(request);assert(false);}@catch(NSException *e){}
+ engine.project.selected=engine.project.tracks[0][@"id"];engine.focusTrack();
+ NSDictionary *updated=desktopCommand(@{@"op":@"clip-set",@"track":key,@"revision":doubled[@"revision"],@"clip":emptyClip()});
+ assert([updated[@"clip"][@"notes"] count]==0&&engine.selected()==0&&!engine.project.tracks[0][@"clip"]);
+ engine.project.selected=key;engine.focusTrack();
+ assert([desktopCommand(@{@"op":@"play"})[@"running"] boolValue]);
+ assert(![desktopCommand(@{@"op":@"pause"})[@"running"] boolValue]);
+ assert([desktopCommand(@{@"op":@"tempo",@"bpm":@150})[@"bpm"] intValue]==150);
+ desktopCommand(@{@"op":@"stop"});
+ puts("PASS: agent clip read, duplicate, stale rejection, targeted replacement and transport");
  puts("PASS: sampler choke leaves separate loop playing and recalls per track");
  puts("PASS: sampler keyboard routing while stopped and chop project recall");
  @try{engine.addTrack(@"/missing.wav",@"sample");assert(false);}@catch(NSException *e){assert(engine.published==2);}

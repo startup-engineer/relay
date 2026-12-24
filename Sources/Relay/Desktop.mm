@@ -72,10 +72,23 @@ static void stopNotes(){
  for(auto &v:engine.voices)if(v&&v->sampler)v->sampler->stop();
  activity.stringValue=@"Panic   /   Released MIDI notes and sustain";
 }
+#include "SequenceControl.mm"
 static id desktopCommand(NSDictionary *q){
  NSString *op=q[@"op"];
  auto track=engine.current();
  auto au=track?&track->instrument:nullptr;
+ if([op isEqual:@"clip"]||[op isEqual:@"clip-set"]||[op isEqual:@"clip-double"])return clipCommand(q);
+ if([op isEqual:@"tempo"]){
+  require(integerIn(q[@"bpm"],30,300),@"Use an integer tempo from 30 to 300");
+  engine.setBpm([q[@"bpm"] unsignedIntValue]);changed(@"Agent   /   Tempo updated");[roll bind];
+  return desktopCommand(@{@"op":@"status"});
+ }
+ if([op isEqual:@"play"]||[op isEqual:@"pause"]||[op isEqual:@"stop"]){
+  if([op isEqual:@"play"])engine.transport.play();
+  else if([op isEqual:@"pause"])engine.transport.pause();
+  else engine.transport.stop();
+  return desktopCommand(@{@"op":@"status"});
+ }
  if([op isEqual:@"panic"]){stopNotes();return @{@"ok":@YES};}
  if([op isEqual:@"status"]||[op isEqual:@"tracks"]){
   NSMutableArray *rows=[NSMutableArray array];
@@ -87,7 +100,8 @@ static id desktopCommand(NSDictionary *q){
    sampler=@{@"choke":@(s.choke.load()),@"activeVoices":@(s.activeVoices.load()),@"firstKey":@(track->slices.root),@"slices":@(track->slices.count),@"lastKey":@(s.lastKey.load()),
     @"lastSlice":@(s.lastSlice.load()+1),@"triggers":@(s.triggerCount.load()),@"activeMask":@(s.activeMask.load())};
   }
-  return @{@"sampler":sampler,@"running":@(engine.transport.running()),@"transportFrame":@(engine.transport.position()),@"midiOn":@(box?box->on.load():0),@"midiOff":@(box?box->off.load():0),
+  auto p=BeatClock{rate,double(engine.transport.bpm())}.position(engine.transport.position());
+  return @{@"bpm":@(engine.transport.bpm()),@"bar":@(p.bar),@"beat":@(p.beat),@"tick":@(p.tick),@"sampler":sampler,@"running":@(engine.transport.running()),@"transportFrame":@(engine.transport.position()),@"midiOn":@(box?box->on.load():0),@"midiOff":@(box?box->off.load():0),
    @"midiDrops":@(input.drops.load()),@"held":@(input.held.load()),@"unmatched":@(input.unmatched.load()),@"resets":@(input.resets.load()),@"midiErrors":@(box?box->failures.load():0),@"peak":@(engine.masterPeak.load()),@"tracks":rows,@"selected":engine.project.selected,@"plugin":au&&au->plugin?au->plugin:@"",@"parameters":@(au?au->params.count:0),@"audio":@(output!=nullptr),@"rate":@(rate),@"frames":@(frames.load()),@"midiSources":@(sources),@"pid":@(getpid()),@"dirty":@(dirty)};
  }
  if([op isEqual:@"select"]){

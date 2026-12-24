@@ -7,12 +7,29 @@ Local macOS audio host for a producer and a programmatic collaborator. Phase 1 u
 Double-click Relay.app in the checkout. Keep the bundle here so the local control client and app share .local/session. Pin the app to the Dock for quick access. Developers can build it with `make app` after closing Relay. The app and CLI share one host lock.
 
 - Choose an installed AUv2 instrument and click **+ Instrument**. Open its editor from the track. Select routes all startup MIDI sources to one instrument. Selecting a sample routes MIDI to its chops. Panic releases notes and resets sustain. The counters show received note-on and note-off totals, including velocity-zero releases. Panic does not reset totals.
-- **+ Sample** loads up to two minutes of WAV, AIFF or CAF audio per track into memory. Click **Loop off** to enable the full loop and start playback. Play, Pause and Stop share a sample clock for all enabled loops. Stop rewinds and silences sample voices. Keyboard triggering works independently of transport. There is no warping, BPM sync, sequencing or effects chain yet.
+- **+ Sample** loads up to two minutes of WAV, AIFF or CAF audio per track into memory. Click **Loop off** to enable the full loop and start playback. Play, Pause and Stop share a sample clock for all enabled loops. Stop rewinds and silences sample voices. Keyboard triggering works independently of transport. Full sample loops keep their recorded speed when BPM changes. There is no warp or effects chain yet.
 - Up to 32 tracks share a stereo output. Each has level, pan, mute and solo. The master peak meter is pre-clamp. Keep levels low. Desktop capture writes the mixed output.
 - **Save** writes a local .relayproject with track identities, selected track, mixer settings, AU state and sample paths. Use **Save As** for versions. Reopen from **Open**. Keep the original samples in place. Playback resumes paused. Only open trusted projects and plug-ins. Save often, especially after manual editor changes, which may not update the dirty flag. The app prompts on exit and does not autosave.
-- Agent commands include `./relay tracks`, `./relay select TRACK_ID` and `./relay panic`. Parameter commands act on the selected instrument. Check selection before edits and save a named snapshot first. Desktop snapshot names are scoped to track IDs and accept up to 14 alphanumeric characters. Playback and project controls are currently in the UI.
+- Agent commands include `./relay tracks`, `./relay select TRACK_ID` and `./relay panic`. Parameter commands act on the selected instrument. Check selection before edits and save a named snapshot first. Desktop snapshot names are scoped to track IDs and accept up to 14 alphanumeric characters. Project open and save are in the UI.
 
 Desktop validation included launch at 44.1 kHz with three MIDI sources, saving and reopening a Serum2 and XO project, and reading Serum parameters. The test suite checks mixer arithmetic, synthetic MIDI event handling, decoding a silent test fixture and saving and reopening sample references. Audible output, sustain behavior across controllers, and full state restoration for other plug-ins require hardware testing. The legacy CLI notes below apply to single-instrument sessions.
+
+## Sequencer
+
+Select a sampler or AU instrument and open **Sequencer**. Each track has one clip, initially empty. Click to add a note, drag to move, drag the right edge to resize, or right-click to delete. The slider sets selected or new note velocity. Use the arrows to page by bar and − / + to shift pitch range. Follow tracks the playhead. Sampler rows show the currently mapped cut. Unmapped keys make no sound. Turn the full sample loop off to hear just the sequenced slices.
+
+- Set 30–300 integer BPM in 4/4. A tempo change stops and rewinds the shared transport. The editor snaps to eighths, sixteenths or thirty-seconds. Clip storage uses 960 ticks per quarter. Bars and beats display from 1, ticks from 0.
+- A clip has 1–16 bars and up to 256 notes. Enabled controls clip playback separately from full audio loops. With Loop off the clip plays once from transport zero. Pause, replacement and stop release sequenced notes. Resume waits for the next onset. A sequenced sampler note ends at its gate or the slice end, whichever comes first. Choke still applies across the track. Live keyboard hits retain one-shot behavior.
+- Sequenced AU input uses MIDI channel 16. Use an omni or channel 16 patch and avoid live input on that channel. Plugin handling of channels, pedals and release tails varies. The host schedules sample offsets but does not provide plugin tempo sync.
+- Save As writes version 2. Relay reads version 1 as 120 BPM with empty clips, since legacy projects have no stored tempo. Set the correct tempo before adding notes. Keep a version 1 copy for older builds.
+
+### Local sequencer commands
+
+Use the active desktop session. Run `./relay tracks` to find stable IDs. `./relay clip TRACK` returns the clip, a revision token, trigger count, sampler mapping and loop status. `./relay clip-set TRACK REVISION FILE` takes the clip object alone as JSON, or use a dash for stdin. `./relay clip-double TRACK REVISION` appends one copy in place. Read back after edits. A stale revision fails, including after reopening a project. Review the newest clip before merging. Commands do not save to disk.
+
+The clip object has integer bars, boolean enabled and loop, and a notes array. Each note has integer tick (zero-based start), duration (positive ticks), key (0–127) and velocity (1–127). Same-key overlaps and notes extending beyond the clip are rejected. `./relay tempo BPM`, `./relay play`, `./relay pause` and `./relay stop` use the same transport as the editor. Status includes bar, beat, tick and BPM. Transport changes reach audio at the next callback.
+
+Clip compilation, sorting and validation happen on the control thread. The renderer exchanges preallocated snapshots at block boundaries, rounds absolute ticks to frames, and merges scheduled events with live MIDI per destination. Tests exercise timing, publication, silent sample gates, document migration, editor geometry and command conflicts. Offline plugin state probes do not establish audible sequencer playback or hardware latency.
 
 ## Single-instrument CLI
 
