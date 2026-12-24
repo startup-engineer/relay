@@ -1,3 +1,4 @@
+#include "RegionImport.h"
 // A project and its decoded audio travel together until installation.
 // The worker never reads the live document or touches AppKit views.
 struct PreparedProject {

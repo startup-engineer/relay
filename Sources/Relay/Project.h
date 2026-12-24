@@ -52,6 +52,7 @@ struct MixChannel {
 @interface RelayProject : NSObject
 @property(nonatomic,readonly) NSArray<NSDictionary *> *tracks;
 @property(nonatomic) unsigned bpm;
+@property(nonatomic,copy) NSDictionary *arrangement;
 @property(nonatomic,copy) NSString *selected;
 -(NSInteger)selectedIndex;
 +(NSDictionary *)newTrack:(NSString *)source kind:(NSString *)kind;
@@ -75,6 +76,7 @@ static bool validRow(NSDictionary *t,bool keepClip=false){
   double v=[t[k] doubleValue];
   if(!std::isfinite(v)||v<([k isEqual:@"pan"]?-1:0)||v>1)return false;
  }
+ if(t[@"regions"]&&(!sample||![t[@"regions"] isKindOfClass:NSArray.class]||(t[@"loopEnabled"]&&![t[@"loopEnabled"] isEqual:@NO])))return false;
  if(sample){
   for(NSString *k in @[@"choke",@"loopEnabled"])
    if(t[k]&&![t[k] isKindOfClass:NSNumber.class])return false;
@@ -213,17 +215,23 @@ static bool validRow(NSDictionary *t,bool keepClip=false){
  _tracks=[next copy];
 }
 -(NSDictionary *)document {
- return @{@"version":@2,@"bpm":@(self.bpm),@"tracks":_tracks,@"selected":self.selected};
+ NSMutableDictionary *doc=[@{@"version":self.arrangement?@3:@2,@"bpm":@(self.bpm),@"tracks":_tracks,@"selected":self.selected} mutableCopy];
+ if(self.arrangement)doc[@"arrangement"]=self.arrangement;
+ return [doc copy];
 }
 +(instancetype)read:(NSDictionary *)doc {
- if(![doc isKindOfClass:NSDictionary.class]||!integerIn(doc[@"version"],1,2)||
+ if(![doc isKindOfClass:NSDictionary.class]||!integerIn(doc[@"version"],1,3)||
     ![doc[@"tracks"] isKindOfClass:NSArray.class]||[doc[@"tracks"] count]>32)return nil;
  RelayProject *p=[self new];
- if([doc[@"version"] intValue]==2){
+ if([doc[@"version"] intValue]==3){
+  if(![doc[@"arrangement"] isKindOfClass:NSDictionary.class])return nil;
+  p.arrangement=doc[@"arrangement"];
+ }else if(doc[@"arrangement"])return nil;
+ if([doc[@"version"] intValue]>=2){
   if(!integerIn(doc[@"bpm"],30,300))return nil;
   p.bpm=[doc[@"bpm"] unsignedIntValue];
  }
- for(NSDictionary *t in doc[@"tracks"])if(![p append:t])return nil;
+ for(NSDictionary *t in doc[@"tracks"])if(![p append:t]||(t[@"regions"]&&!p.arrangement))return nil;
  if(p.tracks.count?![[p.tracks valueForKey:@"id"] containsObject:doc[@"selected"]]:![@"" isEqual:doc[@"selected"]])return nil;
  p.selected=doc[@"selected"];return p;
 }

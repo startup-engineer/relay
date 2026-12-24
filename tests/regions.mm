@@ -1,0 +1,98 @@
+// Offline only. No desktop, IPC, MIDI, plugins or output device.
+#define main hostEntry
+#include "../Sources/Relay/main.mm"
+#undef main
+#include <cassert>
+
+static void scheduleTests(){
+ auto h=@{@"sampleRate":@44100,@"loopFrames":@11};
+ auto rows=@[@{@"id":@"a",@"startFrame":@1,@"lengthFrames":@4,@"sourceOffsetFrames":@2},
+             @{@"id":@"b",@"startFrame":@5,@"lengthFrames":@3,@"sourceOffsetFrames":@0}];
+ auto plan=compileRegions(rows,h,44100,6);
+ float pcm[]={1,-1,2,-2,3,-3,4,-4,5,-5,6,-6};
+ float want[]={0,3,4,5,6,1,2,3,0,0,0};
+ for(unsigned start:{0,1,3,5,8,10,11,100000}){
+  float l[37],r[37];plan.read(pcm,start,l,r,37);
+  for(unsigned j=0;j<37;j++)assert(l[j]==want[(start+j)%11]&&r[j]==-l[j]);
+ }
+ auto converted=compileRegions(rows,h,48000,7);
+ assert(converted.spans[0].end==converted.spans[1].start);
+ for(NSArray *bad in @[@[rows[0],rows[0]],@[rows[1],rows[0]],@[@{}]]){
+  @try{compileRegions(bad,h,44100,6);assert(false);}@catch(NSException *e){}
+ }
+ @try{compileRegions(rows,h,44100,5);assert(false);}@catch(NSException *e){}
+ puts("PASS: offsets, mid-region starts, gaps, adjacency, repeated wraps, rate conversion and bounds");
+}
+
+static void verify(NSDictionary *fixture,NSString *directory){
+ unsigned loop=[fixture[@"loopFrames"] unsignedIntValue];
+ assert(engine.voices.size()==13&&loop==1556471);
+ unsigned total=0;
+ std::vector<double> sum(loop*2);
+ for(unsigned i=0;i<engine.voices.size();i++){
+  auto &v=*engine.voices[i];
+  NSDictionary *t=fixture[@"tracks"][i];
+  assert(v.regions.loop==loop&&!v.playing&&v.length()==loop);
+  std::vector<float> slices(2*loop);
+  for(NSDictionary *r in t[@"regions"]){
+   NSString *file=r[@"file"];
+   assert([file isEqual:file.lastPathComponent]);
+   auto part=decodeSample([directory stringByAppendingPathComponent:file],rate);
+   size_t start=[r[@"startFrame"] unsignedIntValue];
+   assert(part.pcm.size()==2*[r[@"lengthFrames"] unsignedIntValue]&&2*start+part.pcm.size()<=slices.size());
+   std::copy(part.pcm.begin(),part.pcm.end(),slices.begin()+2*start);++total;
+  }
+  assert(!memcmp(slices.data(),v.sample.pcm.data(),slices.size()*sizeof(float)));
+  for(unsigned j=0;j<loop*2;j++){
+   float pan=[t[@"pan"] floatValue];
+   float gain=[t[@"gain"] floatValue]*(1-std::max(0.f,j%2?-pan:pan));
+   sum[j]+=double(slices[j])*gain;
+  }
+  float a[513],b[513];
+  for(unsigned f=0;f<loop*2;){
+   auto n=std::min(513u,loop*2-f);v.regions.read(v.sample.pcm.data(),f,a,b,n);
+   for(unsigned j=0;j<n;j++){
+    auto src=&slices[2*((j+f)%loop)];
+    assert(!memcmp(a+j,src,4)&&!memcmp(b+j,src+1,4));
+   }
+   f+=n;
+  }
+ }
+ assert(total==72);
+ engine.transport.play();
+ float l[512],r[512];
+ struct {UInt32 count;AudioBuffer buffers[2];} io={2,{{1,sizeof(l),l},{1,sizeof(r),r}}};
+ double peak=0,err=0;
+ for(unsigned f=0;f<loop*2;){
+  auto n=std::min(512u,loop*2-f);
+  assert(!engine.mixTracks(nullptr,nullptr,n,(AudioBufferList*)&io));
+  for(unsigned j=0;j<n;j++){
+   auto src=&sum[2*((j+f)%loop)];
+   peak=std::max({peak,std::abs(src[0]),std::abs(src[1])});
+   err=std::max({err,std::abs(src[0]-l[j]),std::abs(src[1]-r[j])});
+  }
+  f+=n;
+ }
+ printf("13 bit-exact stereo stems, 72 sibling WAVs, %u frames, mix peak %.9g max error %.9g\n",loop*2,peak,err);
+ assert(err<=2e-7); // Float accumulation versus an independent double sum.
+}
+int main(){@autoreleasepool{
+ @try{
+  rate=44100;engine.project=[RelayProject new];scheduleTests();
+  NSDictionary *env=NSProcessInfo.processInfo.environment;
+  NSString *path=env[@"RELAY_REGIONS_FIXTURE"];
+  if(path.length){
+   NSData *data=[NSData dataWithContentsOfFile:path];
+   auto project=importRegions(data);
+   auto batch=loadSamples(project.tracks,rate);engine.replaceProject(project,&batch);
+   NSData *bytes=engine.projectData();
+   auto reopened=[RelayProject read:[NSPropertyListSerialization propertyListWithData:bytes options:0 format:nil error:nil]];
+   assert(reopened&&[project.document isEqual:reopened.document]);
+   auto samples=loadSamples(reopened.tracks,rate);engine.replaceProject(reopened,&samples);
+   verify([NSJSONSerialization JSONObjectWithData:data options:0 error:nil],path.stringByDeletingLastPathComponent);
+   NSString *out=env[@"RELAY_REGIONS_EXPORT"];
+   if(out.length)require([bytes writeToFile:out options:NSDataWritingWithoutOverwriting error:nil],@"Cannot create new project");
+  }
+  engine.shutdown();
+ }@catch(NSException *e){fprintf(stderr,"%s\n",e.reason.UTF8String);return 1;}
+}}
