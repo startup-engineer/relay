@@ -117,6 +117,7 @@ impl Voice {
     }
 }
 
+#[derive(Clone, Copy)]
 pub enum Hit {
     Live(Event),
     Sequence(Event),
@@ -124,7 +125,7 @@ pub enum Hit {
 }
 
 impl Hit {
-    fn offset(&self) -> usize {
+    pub(crate) fn offset(&self) -> usize {
         (match self {
             Self::Live(e) | Self::Sequence(e) => e.offset,
             Self::Stop(frame) => *frame,

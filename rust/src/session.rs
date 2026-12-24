@@ -1,5 +1,6 @@
 //! Fixed-capacity playback graph for prepared sampler tracks.
 mod controls;
+pub mod midi;
 use crate::{
     clip::{clip_channel, Clip, ClipPublisher, Event, PublishedPlayer, MAX_NOTES},
     mixer::{Channel, Error, Mixer, Track, MAX_FRAMES, TRACKS},
@@ -26,6 +27,7 @@ pub struct Session<'a> {
     mixer: Mixer,
     lanes: Vec<Lane<'a>>,
     hits: Vec<Hit>,
+    router: midi::Router,
 }
 
 impl<'a> Session<'a> {
@@ -42,6 +44,7 @@ impl<'a> Session<'a> {
                 cursor,
                 mixer,
                 hits: Vec::with_capacity(MAX_HITS),
+                router: midi::Router::new(),
                 lanes: Vec::with_capacity(TRACKS),
             },
         ))
@@ -91,18 +94,15 @@ impl<'a> Session<'a> {
         live: &[&[Event]],
         output: &mut [[f32; 2]],
     ) -> Result<f32, Error> {
-        let frames = output.len();
-        if frames == 0 || frames > MAX_FRAMES || live.len() != self.lanes.len() {
+        self.preflight(output.len())?;
+        if live.len() != self.lanes.len() {
             return Err(Error::Capacity);
         }
-        for (i, (lane, events)) in self.lanes.iter().zip(live).enumerate() {
-            if !lane.track.channel.valid() {
-                return Err(Error::InvalidChannel(i));
-            }
+        for (i, events) in live.iter().enumerate() {
             if events.len() > MAX_LIVE
                 || events
                     .iter()
-                    .any(|e| e.offset as usize >= frames || e.key > 127 || e.velocity > 127)
+                    .any(|e| e.offset as usize >= output.len() || e.key > 127 || e.velocity > 127)
                 || events
                     .windows(2)
                     .any(|pair| pair[0].offset > pair[1].offset)
@@ -110,6 +110,53 @@ impl<'a> Session<'a> {
                 return Err(Error::InvalidHits(i));
             }
         }
+        Ok(self.render_block(presentation, Some(live), false, output))
+    }
+
+    pub fn destination(&self, index: usize) -> Option<midi::Destination> {
+        self.lanes
+            .get(index)
+            .map(|_| self.router.destination(index))
+    }
+
+    pub fn midi_stats(&self) -> &midi::Diagnostics {
+        &self.router.stats
+    }
+
+    /// Messages are timestamped and ordered by the caller. A panic suppresses
+    /// scheduled onsets for one block and clears sampler hits at frame zero.
+    pub fn render_midi(
+        &mut self,
+        presentation: u64,
+        batch: &[midi::Message],
+        panic: bool,
+        output: &mut [[f32; 2]],
+    ) -> Result<f32, Error> {
+        self.preflight(output.len())?;
+        let reset = self.router.prepare(batch, output.len(), panic);
+        Ok(self.render_block(presentation, None, reset, output))
+    }
+
+    fn preflight(&self, frames: usize) -> Result<(), Error> {
+        if frames == 0 || frames > MAX_FRAMES {
+            return Err(Error::Capacity);
+        }
+        for (i, lane) in self.lanes.iter().enumerate() {
+            if !lane.track.channel.valid() {
+                return Err(Error::InvalidChannel(i));
+            }
+        }
+        Ok(())
+    }
+
+    fn render_block(
+        &mut self,
+        presentation: u64,
+        live: Option<&[&[Event]]>,
+        reset: bool,
+        output: &mut [[f32; 2]],
+    ) -> f32 {
+        let frames = output.len();
         let block = self.cursor.advance(frames as u32, presentation);
         // Snapshot all pending edits before rendering the first track.
         let mut any_solo = false;
@@ -123,23 +170,33 @@ impl<'a> Session<'a> {
         output.fill([0.; 2]);
         // A lane is fully mixed before the next one reuses its event buffer.
         let hits = &mut self.hits;
-        for (lane, events) in self.lanes.iter_mut().zip(live) {
+        for (index, lane) in self.lanes.iter_mut().enumerate() {
             hits.clear();
             let mut schedule = lane
                 .player
                 .current()
-                .begin(&block, self.rate, false, |event| {
+                .begin(&block, self.rate, reset, |event| {
                     hits.push(Hit::Sequence(event))
                 });
-            for &event in *events {
+            let dispatch = |hit: Hit| {
                 // Native engine dispatches sequence edges before same-frame live input.
-                schedule.until(event.offset + 1, |edge| hits.push(Hit::Sequence(edge)));
-                hits.push(Hit::Live(event));
+                schedule.until(hit.offset() as u32 + 1, |edge| {
+                    hits.push(Hit::Sequence(edge))
+                });
+                hits.push(hit);
+            };
+            match live {
+                Some(batches) => batches[index]
+                    .iter()
+                    .copied()
+                    .map(Hit::Live)
+                    .for_each(dispatch),
+                None => self.router.hits(index).for_each(dispatch),
             }
             schedule.until(frames as u32, |event| hits.push(Hit::Sequence(event)));
             self.mixer
                 .mix_track(&block, &mut lane.track, hits, any_solo, output);
         }
-        Ok(self.mixer.finish(output))
+        self.mixer.finish(output)
     }
 }

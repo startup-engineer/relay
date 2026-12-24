@@ -24,13 +24,21 @@ Use `Track::metered` or `Mixer::metered` at setup to get a separate `Meter` for 
 
 ## Integrated offline session
 
-Create a `Session` with the device rate and a mixer, add prepared sampler tracks and clips before rendering, and keep the returned transport controller and clip publishers. Each `render` call advances one shared block and merges scheduled edges ahead of equal-offset live events. Supply one offset-sorted slice per track, including empty slices. All live input is already routed, with a maximum of 2,048 events per track per block. A minimum 8 kHz rate bounds scheduler work even at 300 BPM. During setup, call `session.take_controller(index)` once per remotely controlled track. This transfers sole control of gain, pan, mute, solo, full loop and choke to that writer. Modify a copy of `requested()` and publish the complete state. Invalid values leave the previous request intact. Each valid block checks for updates before computing solo and mixing. An interrupted writer delays that track's edit until a later block. Rendering never retries, and unrelated tracks can update independently. A request is per track, so multi-track changes are not atomic together.
+Create a `Session` with the device rate and a mixer, add prepared sampler tracks and clips before rendering, and keep the returned transport controller and clip publishers. Each `render` call advances one shared block and merges scheduled edges ahead of equal-offset live events. Supply one offset-sorted slice per track, including empty slices. This direct path expects already routed events, with a maximum of 2,048 per track per block. A minimum 8 kHz rate bounds scheduler work even at 300 BPM. During setup, call `session.take_controller(index)` once per remotely controlled track. This transfers sole control of gain, pan, mute, solo, full loop and choke to that writer. Modify a copy of `requested()` and publish the complete state. Invalid values leave the previous request intact. Each valid block checks for updates before computing solo and mixing. An interrupted writer delays that track's edit until a later block. Rendering never retries, and unrelated tracks can update independently. A request is per track, so multi-track changes are not atomic together.
 
 The session claims pending clip edits before mixing any tracks. Each lane owns its player and sampler together. Inspect a track through `session.track(index)`. A single 4,096-hit buffer is reused across lanes after each has mixed. This reserves 48 KiB for merged hits at the current hit size, regardless of track count.
 
 Run `cargo run --offline --release --example session_cost` to time 1,000 blocks at three event loads with 32 sampler tracks and 128 frames. It measures the offline session with silent data and empty clips. It excludes external devices and plug-ins.
 
 Device routing, hot-swapping tracks and plug-in execution are outside this offline layer.
+
+## MIDI routing for sampler sessions
+
+Use `Session::render_midi` for channel messages instead of the direct `render` path. Capture `session.destination(index)` at receipt. Destinations are scoped to a session, so tokens from an old graph cannot trigger the same slot in a new graph. The caller supplies sorted, block-relative frame offsets. Device timestamp conversion and producer queues are still outside this API.
+
+A note-off or zero-velocity note-on pairs with the oldest press matching source, channel and key, including unarmed presses. Releasing a live sampler key preserves one-shot tails. CC 120 and 123 stop affected sampler voices. Sustain and sostenuto have no effect on these one-shots. This layer does not implement instrument pedal routing.
+
+A block accepts 2,048 total messages from up to 64 sources and tracks 512 held presses. Malformed input or overflow discards the block's live hits, clears held ownership, stops sampler voices, and suppresses sequenced onsets for that block. Full loops continue. An explicit panic requests the same recovery. `midi_stats()` exposes matched on/off counts, held presses, unmatched releases, drops and resets. All routing is offline and uses preallocated storage.
 
 ## Verification
 
