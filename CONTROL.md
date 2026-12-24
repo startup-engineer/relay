@@ -180,3 +180,67 @@ value. The response remains project state. This does not perform audio automatio
 `status.uiStages.motion` measures display-callback interpolation and view updates.
 Lane drawing is reported by the separate `lanePaint` stage. Neither metric is a
 measurement of physical display scanout.
+
+## Audio regions
+
+Use `./relay project` for the revision, arrangement, track IDs, region selection
+and undo depth. `./relay track TRACK` also returns the sampler's arrangement
+and regions. A null region list means ordinary sampler mode. An empty list
+means a silent arrangement lane. Live chops and note clips remain additive.
+The source path belongs to the track. Region IDs are stable within a track.
+
+```sh
+./relay regions-import "$rev" "/absolute/path/arrangement.json"
+./relay wait "$operation"
+./relay project
+# Use the latest revision for every write. Substitute your own track/region IDs.
+./relay regions-edit "$rev" '{"gridTicks":240,"edits":[{"track":"drums","action":"split","region":"verse","atFrame":44100,"id":"tail"},{"track":"drums","action":"move","region":"tail","startFrame":88200}]}'
+./relay regions-undo "$new_revision"
+./relay project-save-as "$latest_revision" "/absolute/path/New.relayproject"
+```
+
+The wire operations use the same names. Import accepts `revision`, `path`
+and optional boolean `discard` (CLI `--discard`). It uses the project-open
+unsaved guard and asynchronous receipt. Successful import creates an unsaved
+project with no save target. Decode, validation or revision failure leaves the
+prior graph in place. The importer uses the absolute stem path only, ignoring
+sibling cut files. The JSON object requires integer bpm (30–300), ppq (960),
+sampleRate (8000–192000), loopFrames, loopTicks, and 1–32 tracks. Each track
+has id, name, source, gain (0–1), pan (−1 to 1), boolean mute and solo, and
+an ordered regions array. Each entry has startFrame, lengthFrames,
+sourceOffsetFrames, startTick, durationTicks and optional id and name.
+Both boundaries must match the rounded absolute tick positions.
+
+`regions-edit` takes `revision` and the patch fields at the top level.
+Set `loopFrames` to create or resize the shared loop (one hour maximum,
+initially at device rate). Supply up to 4096 operations in `edits`.
+Each takes `track`, `action` and, except for add and detach, `region`.
+Optional `gridTicks` snaps supplied timeline positions to the nearest
+musical grid, default zero. Lengths and offsets are never snapped.
+
+| action | additional fields |
+| --- | --- |
+| add | startFrame, lengthFrames, optional sourceOffsetFrames (default 0), name and id |
+| move | startFrame |
+| trim | startFrame and/or exclusive endFrame, preserving source alignment |
+| split | atFrame inside region, optional id for right side |
+| duplicate | startFrame and optional new id |
+| rename | name |
+| delete | none |
+| detach | clears the lane and returns to sampler mode with full loop off |
+
+Final placements must be non-overlapping, inside the loop and inside the
+source, with at most 4096 regions per track. A batch commits once or fails
+as a whole. The reply is updated project state including generated IDs.
+`regions-undo` takes only the current revision. History holds 32 region
+transactions in memory, resets on project replacement or track removal,
+and preserves unrelated mix, note and sampler edits. A conflict requires
+a fresh read. A busy audio boundary can be retried after checking state.
+
+All saved coordinates use `arrangement.sampleRate`. Tempo changes move the
+beat grid and note playback while audio timing stays fixed in seconds.
+Relay converts the stem to device rate when loading and rounds absolute
+placement boundaries and offsets once per schedule. A one-frame rounding
+difference at EOF may shift the read one device frame earlier. Intervals
+that collapse to zero frames are rejected. No warp, fade or crossfade is
+applied. The audio loop repeats independently of note clip length.

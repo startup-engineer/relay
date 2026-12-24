@@ -90,6 +90,15 @@ int main(){@autoreleasepool{
    assert(reopened&&[project.document isEqual:reopened.document]);
    auto samples=loadSamples(reopened.tracks,rate);engine.replaceProject(reopened,&samples);
    verify([NSJSONSerialization JSONObjectWithData:data options:0 error:nil],path.stringByDeletingLastPathComponent);
+   rate=48000;
+   auto converted=loadSamples(reopened.tracks,rate);
+   engine.replaceProject(reopened,&converted);
+   for(unsigned i=0;i<13;i++){
+    auto &v=*engine.voices[i];
+    assert(v.regions.loop==regionFrame(1556471,44100,48000));
+    for(auto span:v.regions.spans)assert(span.source+span.end-span.start<=v.length());
+   }
+   puts("PASS: real project reload and all source bounds at 48 kHz");
    NSString *out=env[@"RELAY_REGIONS_EXPORT"];
    if(out.length)require([bytes writeToFile:out options:NSDataWritingWithoutOverwriting error:nil],@"Cannot create new project");
   }

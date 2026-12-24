@@ -16,6 +16,7 @@ root = Path(os.environ.get("RELAY_HOME", base / ".local" / "session")).absolute(
 # Entries name wire fields in positional order. A patch adds top-level fields.
 arguments = {
     "commands": "", "project": "", "track": "track", "operation": "operation",
+    "regions-import": "revision path", "regions-edit": "revision patch", "regions-undo": "revision",
     "project-new": "revision", "project-open": "revision path",
     "project-save": "revision", "project-save-as": "revision path",
     "track-add": "revision kind source", "track-remove": "track revision",
@@ -96,7 +97,7 @@ def command(op, args):
         return {"op": "list"}
     if op not in arguments:
         raise ValueError("Unknown command. Run relay --help")
-    discard = op in ("project-open", "project-new") and "--discard" in args
+    discard = op in ("project-open", "project-new", "regions-import") and "--discard" in args
     if discard:
         args = args.copy()
         args.remove("--discard")
@@ -166,7 +167,7 @@ def run(op, args):
     if op in ("--help", "-h"):
         print("relay open|offline|probe PLUGIN / plugins / list [filter] / request JSON / wait ID")
         for name, fields in arguments.items():
-            option = " [--discard]" if name in ("project-new", "project-open") else ""
+            option = " [--discard]" if name in ("project-new", "project-open", "regions-import") else ""
             print(f"relay {name} {fields.upper()}{option}".rstrip())
         print("relay ui --help")
         print("PATCH, CLIP and JSON accept an inline object, a file or - for stdin.")
