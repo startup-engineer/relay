@@ -39,6 +39,9 @@ struct MixChannel {
    highL=std::max(highL,std::abs(a));highR=std::max(highR,std::abs(b));
   }
 #endif
+  publishPeaks(highL,highR);
+ }
+ void publishPeaks(float highL,float highR){
   peak.store(std::max(highL,highR));
   meters[0].publish(highL);meters[1].publish(highR);
  }

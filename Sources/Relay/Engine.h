@@ -56,6 +56,82 @@ static void publishGraph(Publish publish){
  @finally{check(AudioOutputUnitStart(output),@"Restart playback");}
 }
 
+// One callback borrows the device timestamp and reusable stereo scratch.
+struct RenderBlock {
+ Transport::Block timeline;
+ const AudioTimeStamp *ts;
+ unsigned n;
+ float (*scratch)[blockLimit];
+ // Clip events use channel 16 on AUs and a separate gated voice owner on samplers.
+ static auto sender(Track &v){
+  return [&v](unsigned key,unsigned velocity,unsigned offset){
+   if(v.sampler)v.sampler->sequence(key,velocity,offset);
+   else if(v.instrument.unit){
+    v.port.channels|=1u<<15;
+    if(sendInstrumentMIDI(v.instrument.unit,velocity?0x9f:0x8f,key,velocity,offset)){
+     ++v.port.failures;input.panic=true;
+    }
+   }
+  };
+ }
+ template<class Tracks>
+ unsigned prepare(const Tracks &voices,unsigned count){
+ const auto block=liveBlock(ts,n);
+ const bool reset=input.panic.load();
+ for(unsigned i=0;i<count;++i)
+  voices[i]->player.begin(timeline,rate,reset,sender(*voices[i]));
+ input.render(block,count,[&](unsigned i)->MidiEndpoint&{return voices[i]->port;},
+  [&](unsigned i,unsigned s,unsigned d,unsigned value,unsigned offset){
+   voices[i]->player.until(offset+1,sender(*voices[i]));
+   if(auto *sampler=voices[i]->sampler.get()){
+    sampler->midi(s,d,value,offset);
+    return OSStatus(noErr);
+   }
+   auto au=voices[i]->instrument.unit;
+   return au?sendInstrumentMIDI(au,s,d,value,offset):kAudio_ParamError;
+  });
+ unsigned solos=0;
+ for(unsigned i=0;i<count;++i)if(voices[i]->mix.solo.load())solos|=1u<<i;
+ return solos;
+ }
+ TrackSignal source(Track &v){
+  v.player.until(n,sender(v));
+  float *a=scratch[0],*b=scratch[1];
+  if(v.instrument.unit){
+#ifdef RELAY_RUST
+   const auto status=relay_au_render(v.instrument.unit,ts,n,a,b);
+   v.error=status==1?noErr:status;
+   if(status){v.mix.peak=0;return {};}
+#else
+   struct {UInt32 count;AudioBuffer ch[2];} buf={2,{{1,n*4,a},{1,n*4,b}}};
+   AudioUnitRenderActionFlags f=0;
+   OSStatus e=AudioUnitRender(v.instrument.unit,&f,ts,0,n,(AudioBufferList*)&buf);
+   v.error=e;
+   if(e||(f&kAudioUnitRenderAction_OutputIsSilence)){v.mix.peak=0;return {};}
+   a=(float*)buf.ch[0].mData;b=(float*)buf.ch[1].mData;
+   if(!a||!b)return {};
+#endif
+  }else{
+   if(timeline.rewind){v.position=0;v.sampler->stop();}
+   const bool idle=v.sampler->idle();
+   if(timeline.running&&v.playing.load()){
+#ifdef RELAY_RUST
+    v.position=2*relay_loop(v.sample.pcm.data(),v.length(),timeline.start,a,b,n);
+#else
+    v.position=2*v.sample.readLoop(timeline.start,a,b,n);
+#endif
+   }else if(idle){
+    v.mix.peak=0;
+    return {};
+   }else{
+    std::fill_n(a,n,0);std::fill_n(b,n,0);
+   }
+   if(!idle)v.sampler->render(v.sample.pcm.data(),v.length(),a,b,n,unsigned(rate*.001));
+  }
+  return {a,b,v.mix.mute.load()?0.f:v.mix.gain.load(),v.mix.pan.load()};
+ }
+};
+
 // Additions publish fully prepared tracks. Destructive changes require exclusive render access.
 struct Engine {
  Transport transport;
@@ -69,83 +145,18 @@ OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n
  float *left=(float*)io->mBuffers[0].mData,*right=(float*)io->mBuffers[1].mData;
  if(!left||!right||io->mBuffers[0].mDataByteSize<n*sizeof(float)||
     io->mBuffers[1].mDataByteSize<n*sizeof(float))return kAudio_ParamError;
+ RenderBlock block{transport.advance(n,ts&&(ts->mFlags&kAudioTimeStampHostTimeValid)?ts->mHostTime:0),ts,n,scratch};
+#ifdef RELAY_RUST
+ masterPeak=voices.render(block,n,left,right);
+#else
  std::fill_n(left,n,0);std::fill_n(right,n,0);
- const auto timeline=transport.advance(n,ts&&(ts->mFlags&kAudioTimeStampHostTimeValid)?ts->mHostTime:0);
- const auto block=liveBlock(ts,n);
-#ifdef RELAY_RUST
- Track *voices[32];
- const unsigned count=this->voices.snapshot(voices);
-#else
- const unsigned count=voices.size();
-#endif
- bool solo=false;
- // Clip events use channel 16 on AUs and a separate gated voice owner on samplers.
- auto sender=[&](unsigned i){
-  return [&,i](unsigned key,unsigned velocity,unsigned offset){
-   auto &v=*voices[i];
-   if(v.sampler)v.sampler->sequence(key,velocity,offset);
-   else if(v.instrument.unit){
-    v.port.channels|=1u<<15;
-    if(sendInstrumentMIDI(v.instrument.unit,velocity?0x9f:0x8f,key,velocity,offset)){
-     ++v.port.failures;input.panic=true;
-    }
-   }
-  };
- };
- const bool reset=input.panic.load();
- for(unsigned i=0;i<count;++i)
-  voices[i]->player.begin(timeline,rate,reset,sender(i));
- input.render(block,count,[&](unsigned i)->MidiEndpoint&{return voices[i]->port;},
-  [&](unsigned i,unsigned s,unsigned d,unsigned value,unsigned offset){
-   voices[i]->player.until(offset+1,sender(i));
-   if(auto *sampler=voices[i]->sampler.get()){
-    sampler->midi(s,d,value,offset);
-    return OSStatus(noErr);
-   }
-   auto au=voices[i]->instrument.unit;
-   return au?sendInstrumentMIDI(au,s,d,value,offset):kAudio_ParamError;
-  });
- for(unsigned i=0;i<count;i++)solo|=voices[i]->mix.solo.load();
+ unsigned count=voices.size();
+ bool solo=block.prepare(voices,count)!=0;
  for(unsigned i=0;i<count;i++){
-  Track &v=*voices[i];
-  v.player.until(n,sender(i));
-  float *a=scratch[0],*b=scratch[1];
-  if(v.instrument.unit){
-#ifdef RELAY_RUST
-   const auto status=relay_au_render(v.instrument.unit,ts,n,a,b);
-   v.error=status==1?noErr:status;
-   if(status){v.mix.peak=0;continue;}
-#else
-   struct {UInt32 count;AudioBuffer ch[2];} buf={2,{{1,n*4,a},{1,n*4,b}}};
-   AudioUnitRenderActionFlags f=0;
-   OSStatus e=AudioUnitRender(v.instrument.unit,&f,ts,0,n,(AudioBufferList*)&buf);
-   v.error=e;
-   if(e||(f&kAudioUnitRenderAction_OutputIsSilence)){v.mix.peak=0;continue;}
-   a=(float*)buf.ch[0].mData;b=(float*)buf.ch[1].mData;
-   if(!a||!b)continue;
-#endif
-  }else{
-   if(timeline.rewind){v.position=0;v.sampler->stop();}
-   const bool idle=v.sampler->idle();
-   if(timeline.running&&v.playing.load()){
-#ifdef RELAY_RUST
-    v.position=2*relay_loop(v.sample.pcm.data(),v.length(),timeline.start,a,b,n);
-#else
-    v.position=2*v.sample.readLoop(timeline.start,a,b,n);
-#endif
-   }else if(idle){
-    v.mix.peak=0;
-    continue;
-   }else{
-    std::fill_n(a,n,0);std::fill_n(b,n,0);
-   }
-   if(!idle)v.sampler->render(v.sample.pcm.data(),v.length(),a,b,n,unsigned(rate*.001));
-  }
-  v.mix.sum(a,b,left,right,n,solo);
+  auto &v=*voices[i];
+  auto signal=block.source(v);
+  if(signal.left)v.mix.sum(signal.left,signal.right,left,right,n,solo);
  }
-#ifdef RELAY_RUST
- masterPeak=relay_master(left,right,n);
-#else
  float high=0;
  for(unsigned j=0;j<n;j++){
   high=std::max({high,std::abs(left[j]),std::abs(right[j])});

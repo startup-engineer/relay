@@ -5,6 +5,7 @@
 
 // Track objects stay at stable addresses. Only append can overlap a callback.
 // Control takes exclusive render access for swap, move and removal.
+struct TrackSignal {const float *left,*right;float gain,pan;};
 #ifdef RELAY_RUST
 struct RustGraph;
 extern "C" {
@@ -15,7 +16,9 @@ extern "C" {
  bool relay_graph_append(const RustGraph *,Track *,void (*)(Track *));
  bool relay_graph_move(RustGraph *,unsigned,unsigned);
  Track *relay_graph_remove(RustGraph *,unsigned);
- unsigned relay_graph_snapshot(const RustGraph *,Track **);
+ float relay_graph_render(const RustGraph *,void *,size_t,float *,float *,
+                          unsigned (*)(void *,Track *const *,unsigned),
+                          TrackSignal (*)(void *,Track *),void (*)(Track *,RelayPeaks));
 }
 
 class TrackGraph {
@@ -38,7 +41,17 @@ public:
     std::unique_ptr<Track> remove(unsigned i){
         return std::unique_ptr<Track>(relay_graph_remove(graph,i));
     }
-    unsigned snapshot(Track *(&out)[32]) const {return relay_graph_snapshot(graph,out);}
+    template<class Block>
+    float render(Block &block,unsigned frames,float *left,float *right) const {
+        return relay_graph_render(graph,&block,frames,left,right,
+            [](void *ctx,Track *const *nodes,unsigned count) noexcept {
+                return static_cast<Block *>(ctx)->prepare(nodes,count);
+            },
+            [](void *ctx,Track *track) noexcept {
+                return static_cast<Block *>(ctx)->source(*track);
+            },
+            [](Track *track,RelayPeaks p) noexcept {track->mix.publishPeaks(p.left,p.right);});
+    }
 };
 #else
 class TrackGraph {

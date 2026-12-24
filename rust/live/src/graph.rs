@@ -76,19 +76,73 @@ pub extern "C" fn relay_graph_remove(graph: &mut Graph<Node>, index: u32) -> *mu
         })
 }
 
+// Host callbacks are synchronous. Prepare delivers live MIDI and returns one
+// solo bit per track. Sources must run even when muted to advance device state.
+type Prepare = extern "C" fn(*mut c_void, *const *mut c_void, u32) -> u32;
+type Source = extern "C" fn(*mut c_void, *mut c_void) -> Signal;
+type Meter = extern "C" fn(*mut c_void, crate::Peaks);
+
+#[repr(C)]
+pub struct Signal {
+    left: *const f32,
+    right: *const f32,
+    gain: f32,
+    pan: f32,
+}
+
 /// # Safety
-/// Output has space for TRACKS pointers. Borrowed tracks are valid for this
-/// callback only. The host render claim excludes move, remove and destruction.
+/// The output planes are disjoint, writable for frames samples, and live for
+/// this call. Each source lends two disjoint-from-output planes until the next
+/// source call, or returns null for silence. No callback may unwind or reenter.
 #[no_mangle]
-pub unsafe extern "C" fn relay_graph_snapshot(graph: &Graph<Node>, out: *mut *mut c_void) -> u32 {
+pub unsafe extern "C" fn relay_graph_render(
+    graph: &Graph<Node>,
+    context: *mut c_void,
+    frames: usize,
+    left: *mut f32,
+    right: *mut f32,
+    prepare: Prepare,
+    source: Source,
+    meter: Meter,
+) -> f32 {
+    if frames > relay_engine::mixer::MAX_FRAMES || left.is_null() || right.is_null() {
+        return 0.;
+    }
+    unsafe {
+        left.write_bytes(0, frames);
+        right.write_bytes(0, frames);
+    }
+    let mut tracks = [std::ptr::null_mut(); relay_engine::mixer::TRACKS];
     let mut count = 0;
     for node in graph.nodes() {
-        unsafe {
-            out.add(count).write(node.track.as_ptr());
-        }
+        tracks[count] = node.track.as_ptr();
         count += 1;
     }
-    count as u32
+    let solos = prepare(context, tracks.as_ptr(), count as u32);
+    for (index, &track) in tracks[..count].iter().enumerate() {
+        let signal = source(context, track);
+        if signal.left.is_null() || signal.right.is_null() {
+            continue;
+        }
+        let gain = if solos == 0 || solos & (1 << index) != 0 {
+            signal.gain
+        } else {
+            0.
+        };
+        let peaks = unsafe {
+            crate::relay_sum(
+                signal.left,
+                signal.right,
+                left,
+                right,
+                frames,
+                gain,
+                signal.pan,
+            )
+        };
+        meter(track, peaks);
+    }
+    unsafe { crate::relay_master(left, right, frames) }
 }
 
 #[cfg(test)]
