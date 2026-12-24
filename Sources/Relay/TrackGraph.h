@@ -5,6 +5,42 @@
 
 // Track objects stay at stable addresses. Only append can overlap a callback.
 // Control takes exclusive render access for swap, move and removal.
+#ifdef RELAY_RUST
+struct RustGraph;
+extern "C" {
+ RustGraph *relay_graph_create();
+ void relay_graph_destroy(RustGraph *);
+ unsigned relay_graph_count(const RustGraph *);
+ Track *relay_graph_track(const RustGraph *,unsigned);
+ bool relay_graph_append(const RustGraph *,Track *,void (*)(Track *));
+ bool relay_graph_move(RustGraph *,unsigned,unsigned);
+ Track *relay_graph_remove(RustGraph *,unsigned);
+ unsigned relay_graph_snapshot(const RustGraph *,Track **);
+}
+
+class TrackGraph {
+    RustGraph *graph=relay_graph_create();
+public:
+    TrackGraph()=default;
+    TrackGraph(const TrackGraph &)=delete;
+    TrackGraph &operator=(const TrackGraph &)=delete;
+    ~TrackGraph(){relay_graph_destroy(graph);}
+    unsigned size() const {return relay_graph_count(graph);}
+    Track *operator[](unsigned i) const {return relay_graph_track(graph,i);}
+    void append(std::unique_ptr<Track> track){
+        require(relay_graph_append(graph,track.get(),[](Track *v){delete v;}),@"Invalid graph insertion");
+        track.release();
+    }
+    void swap(TrackGraph &other){std::swap(graph,other.graph);}
+    void move(unsigned from,unsigned to){
+        require(relay_graph_move(graph,from,to),@"Invalid graph move");
+    }
+    std::unique_ptr<Track> remove(unsigned i){
+        return std::unique_ptr<Track>(relay_graph_remove(graph,i));
+    }
+    unsigned snapshot(Track *(&out)[32]) const {return relay_graph_snapshot(graph,out);}
+};
+#else
 class TrackGraph {
     std::array<std::unique_ptr<Track>,32> tracks;
     std::atomic<unsigned> count{0};
@@ -36,3 +72,4 @@ public:
         return retired;
     }
 };
+#endif

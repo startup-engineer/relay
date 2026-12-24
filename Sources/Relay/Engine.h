@@ -72,7 +72,13 @@ OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n
  std::fill_n(left,n,0);std::fill_n(right,n,0);
  const auto timeline=transport.advance(n,ts&&(ts->mFlags&kAudioTimeStampHostTimeValid)?ts->mHostTime:0);
  const auto block=liveBlock(ts,n);
- unsigned count=voices.size();bool solo=false;
+#ifdef RELAY_RUST
+ Track *voices[32];
+ const unsigned count=this->voices.snapshot(voices);
+#else
+ const unsigned count=voices.size();
+#endif
+ bool solo=false;
  // Clip events use channel 16 on AUs and a separate gated voice owner on samplers.
  auto sender=[&](unsigned i){
   return [&,i](unsigned key,unsigned velocity,unsigned offset){

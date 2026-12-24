@@ -1,6 +1,7 @@
 //! Boundary for Relay's Core Audio host. No allocation or locks during rendering.
 #![deny(unsafe_op_in_unsafe_fn)]
 mod clip;
+mod graph;
 mod project;
 mod sampler;
 mod transport;
