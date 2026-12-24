@@ -11,6 +11,11 @@ static NSString *noteName(unsigned key){
  NSBezierPath *waveform;
  int displayedKey;
  SliceMap draft;
+ WaveView view;
+ unsigned focused;
+ NSSegmentedControl *zoom;
+ CGFloat cachedScale,cachedWidth;
+ NSSlider *amplitude;
  NSTextField *heading,*hint;
  NSPopUpButton *first;
  NSButton *undo,*useKey,*chokeButton;
@@ -24,12 +29,47 @@ static SliceEditor *editorPanel;
  auto t=engine.current();
  return t&&t->sampler&&t->port.id==trackID?t:nullptr;
 }
+-(CGFloat)span{return NSWidth(self.bounds)-32;}
+-(double)xForEdge:(double)e{
+ auto t=[self track];
+ return 16+[self span]*view.fraction(std::round(e*t->length()));
+}
+-(void)scale:(id)sender{waveform=nil;self.needsDisplay=YES;}
+-(void)zoom:(id)sender{
+ auto t=[self track];if(!t)return;
+ unsigned a=t->slices.boundary(focused,t->length());
+ unsigned b=t->slices.boundary(focused+1,t->length());
+ view={0,t->length()};
+ if(zoom.selectedSegment==1)view={a,b-a};
+ if(zoom.selectedSegment==2)view={a,std::min(b-a,800u)};
+ [self scale:nil];
+}
+-(void)zoomAt:(NSEvent*)e factor:(double)factor{
+ auto t=[self track];if(!t||drag)return;
+ auto p=[self convertPoint:e.locationInWindow fromView:nil];
+ view=view.zoom((p.x-16)/[self span],factor,t->length());
+ zoom.selectedSegment=-1;[self scale:nil];
+}
+-(void)magnifyWithEvent:(NSEvent*)e{[self zoomAt:e factor:exp(-e.magnification)];}
+-(void)scrollWheel:(NSEvent*)e{
+ auto t=[self track];if(!t||drag)return;
+ if(fabs(e.scrollingDeltaX)>fabs(e.scrollingDeltaY)){
+  double shift=e.scrollingDeltaX*view.count/[self span];
+  view.start=unsigned(std::clamp(round(view.start-shift),0.,double(t->length()-view.count)));
+  zoom.selectedSegment=-1;[self scale:nil];
+ }else [self zoomAt:e factor:exp(-e.scrollingDeltaY*(e.hasPreciseScrollingDeltas?.01:.18))];
+}
+-(void)viewDidChangeBackingProperties{[super viewDidChangeBackingProperties];[self scale:nil];}
 -(void)bindSelection{
  auto t=engine.current();
  drag=0;
  self.hidden=!t||!t->sampler;
  if(self.hidden){trackID=0;return;}
- if(trackID!=t->port.id)waveform=waveformPath(*t,NSMakeRect(16,57,872,82),872,0);
+ if(trackID!=t->port.id){
+  view={0,t->length()};focused=0;waveform=nil;
+  zoom.selectedSegment=0;
+ }
+ focused=std::min(focused,t->slices.count-1);
  trackID=t->port.id;
  displayedKey=-2;
  if(!heading){
@@ -54,7 +94,12 @@ static SliceEditor *editorPanel;
   }
   hint=label(self,@"",NSMakeRect(398,187,485,20),13,mint);
   hint.alignment=NSTextAlignmentRight;
-  label(self,@"Click to audition     •     Option-click to split     •     Drag a line to move it     •     Right-click a line to remove it",NSMakeRect(16,221,872,22),13,dim);
+  zoom=[NSSegmentedControl segmentedControlWithLabels:@[@"Full",@"Slice",@"Attack"] trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(zoom:)];
+  zoom.frame=NSMakeRect(16,216,198,28);zoom.selectedSegment=0;[self addSubview:zoom];
+  amplitude=[NSSlider sliderWithValue:1 minValue:.25 maxValue:4 target:self action:@selector(scale:)];
+  amplitude.frame=NSMakeRect(225,218,90,24);amplitude.toolTip=@"Waveform gain (display only)";
+  [self addSubview:amplitude];
+  label(self,@"Click to hear  ·  Option-click to split  ·  Drag to move  ·  Right-click to merge",NSMakeRect(331,222,557,22),12,dim);
  }
  heading.stringValue=[NSString stringWithFormat:@"SAMPLER    /    %u chops    ·    %.2f s    /    %@",t->slices.count,t->length()/rate,engine.project.tracks[engine.selected()][@"name"]];
  chokeButton.state=t->sampler->choke.load()?NSControlStateValueOn:NSControlStateValueOff;
@@ -80,7 +125,8 @@ static SliceEditor *editorPanel;
  if(mask!=litMask){litMask=mask;self.needsDisplay=YES;}
  if(!mask&&!t->playing){moveLine(line,-1);return;}
  double pos=mask?t->sampler->cursor.load():fmod(displayedFrame(),t->length());
- moveLine(line,16+872*pos/t->length());
+ double f=view.fraction(pos);
+ moveLine(line,f<0||f>=1?-1:16+[self span]*f);
 }
 -(void)commit:(const SliceMap&)map{
  auto t=[self track];if(!t)return;
@@ -122,34 +168,42 @@ static SliceEditor *editorPanel;
  auto t=[self track];if(!t)return;
  const auto &m=drag?draft:t->slices;
  unsigned active=t->sampler->activeMask.load();
- const CGFloat width=872;
+ const CGFloat width=[self span],scale=std::max(1.,self.window.backingScaleFactor);
+ if(!waveform||scale!=cachedScale||width!=cachedWidth){
+  cachedScale=scale;cachedWidth=width;
+  waveform=stereoPath(t->sample,view,NSMakeRect(16,52,width,96),scale,amplitude.doubleValue);
+ }
+ [NSGraphicsContext saveGraphicsState];NSRectClip(NSMakeRect(16,50,width,120));
  for(unsigned i=0;i<m.count;i++){
-  CGFloat x=16+width*m.edge[i],w=width*(m.edge[i+1]-m.edge[i]);
+  CGFloat x=std::max(16.,[self xForEdge:m.edge[i]]);
+  CGFloat w=std::min(16+width,[self xForEdge:m.edge[i+1]])-x;
+  if(w<=0)continue;
   bool lit=active&(1u<<i);
-  [ink(lit?0x276e5e:(i%2?0x1d2931:0x141b22))setFill];
+  [ink(lit?0x56594f:(i==focused?0x393c35:0x252821))setFill];
   NSRectFill(NSMakeRect(x,50,w,120));
   if(w>20){
    NSString *key=noteName(m.root+i);
    [key drawInRect:NSMakeRect(x+3,148,w-3,17) withAttributes:@{NSFontAttributeName:[NSFont monospacedSystemFontOfSize:w>34?11:9 weight:NSFontWeightMedium],NSForegroundColorAttributeName:ink(lit?white:dim)}];
   }
  }
- [ink(mint)setFill];
- [waveform fill];
+ [ink(0x53564d)setFill];
+ for(int y:{76,124})NSRectFill(NSMakeRect(16,y,width,1/scale));
+ [ink(0xedece1)setStroke];[waveform stroke];
  for(unsigned i=1;i<m.count;i++){
-  CGFloat x=16+width*m.edge[i];
-  [ink(i==drag?white:0xf5bd7c)setFill];NSRectFill(NSMakeRect(x,50,1,120));
+  CGFloat x=[self xForEdge:m.edge[i]];
+  [ink(i==drag?white:0xaaa99f)setFill];NSRectFill(NSMakeRect(x,50,1,120));
   NSRectFill(NSMakeRect(x-3,50,7,6));
  }
-
+ [NSGraphicsContext restoreGraphicsState];
 }
 -(double)point:(NSEvent*)e{
  NSPoint p=[self convertPoint:e.locationInWindow fromView:nil];
- if(!drag&&(p.y<50||p.y>170||p.x<16||p.x>888))return -1;
- return std::clamp((p.x-16)/872.,0.,1.);
+ if(!drag&&(p.y<50||p.y>170||p.x<16||p.x>16+[self span]))return -1;
+ return view.frame(std::clamp((p.x-16)/[self span],0.,1.))/[self track]->length();
 }
 -(unsigned)marker:(double)x{
  auto t=[self track];if(!t)return 0;
- double d=6./872;unsigned found=0;
+ double d=6.*view.count/([self span]*t->length());unsigned found=0;
  for(unsigned i=1;i<t->slices.count;i++){
   double delta=fabs(t->slices.edge[i]-x);
   if(delta<d){found=i;d=delta;}
@@ -166,7 +220,11 @@ static SliceEditor *editorPanel;
   return;
  }
  drag=[self marker:x];
- if(!drag)t->sampler->preview(draft.slice(x));
+ if(!drag){
+  focused=draft.slice(x);self.needsDisplay=YES;
+  if(e.clickCount==2){zoom.selectedSegment=1;[self zoom:nil];}
+  else t->sampler->preview(focused);
+ }
 }
 -(void)mouseDragged:(NSEvent*)e{
  auto t=[self track];if(!drag||!t)return;

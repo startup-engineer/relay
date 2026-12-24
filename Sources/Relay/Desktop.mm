@@ -42,6 +42,7 @@ static void updateLabel(NSTextField *field,NSString *text){
  if(![field.stringValue isEqualToString:text])field.stringValue=text;
 }
 #include "SampleLoader.mm"
+#include "StereoPath.mm"
 #include "Monitor.mm"
 #include "Playhead.mm"
 #include "SliceEditor.mm"

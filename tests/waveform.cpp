@@ -6,6 +6,10 @@
 int main(){
  std::mt19937 rng(42);
  Waveform wave;
+ WaveView v{0,10000};auto z=v.zoom(.25,.1,10000);
+ assert(z.start==2250&&z.count==1000&&z.frame(.25)==v.frame(.25));
+ assert(z.fraction(z.frame(.75))==.75&&z.zoom(1,100,10000).start==0);
+ assert(v.zoom(1,0,10000).start==9984);
  for(unsigned n:{1,63,64,65,511,512,4097,32769}){
   std::vector<float> pcm(2*n);
   for(unsigned i=0;i<n;i++){

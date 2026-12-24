@@ -59,6 +59,10 @@ int main(int argc,char **argv){@autoreleasepool{
  desktop=true;engine.project=[RelayProject new];NSString *path=@(argv[1]);
  engine.addTrack(path,@"sample");engine.addTrack(path,@"sample");
  assert(engine.published==2&&engine.voices[0]->sample.pcm.size()>0);
+ auto stereo=stereoPath(engine.current()->sample,{0,engine.current()->length()},NSMakeRect(0,0,200,80),2);
+ assert(NSMinY(stereo.bounds)==20&&NSMaxY(stereo.bounds)==60);
+ auto coarse=stereoPath(engine.current()->sample,{0,engine.current()->length()},NSMakeRect(0,0,4,80),2);
+ assert(NSHeight(coarse.bounds)==40);
  auto pathPreview=waveformPath(*engine.current(),NSMakeRect(0,3,162,44),54,1);
  assert(NSWidth(pathPreview.bounds)==161&&NSHeight(pathPreview.bounds)==1);
  engine.transport.play();engine.voices[0]->playing=true;engine.voices[1]->playing=true;

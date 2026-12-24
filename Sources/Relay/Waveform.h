@@ -57,3 +57,15 @@ public:
   return result;
  }
 };
+
+// Half-open source frame range. Rendering and mouse gestures share this transform.
+struct WaveView {
+ unsigned start=0,count=1;
+ double fraction(double frame)const{return (frame-start)/count;}
+ double frame(double fraction)const{return start+fraction*count;}
+ WaveView zoom(double anchor,double factor,unsigned total)const{
+  anchor=std::clamp(anchor,0.,1.);
+  unsigned n=unsigned(std::clamp(std::round(count*factor),double(std::min(16u,total)),double(total)));
+  return {unsigned(std::clamp(std::round(frame(anchor)-anchor*n),0.,double(total-n))),n};
+ }
+};
