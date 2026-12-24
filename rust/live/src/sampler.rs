@@ -63,14 +63,30 @@ pub unsafe extern "C" fn relay_loop(
     }
     let source = unsafe { slice::from_raw_parts(pcm.cast::<[f32; 2]>(), length as usize) };
     let mut pos = (start % u64::from(length)) as usize;
-    // These planes need not be initialized before loop playback.
-    for i in 0..frames as usize {
-        let [l, r] = source[pos];
-        unsafe {
-            left.add(i).write(l);
-            right.add(i).write(r);
+    if frames == 0 {
+        return pos as u32;
+    }
+    // Split only at loop boundaries so the inner copy has no wrap branch.
+    // The host lends disjoint, possibly uninitialized scratch planes.
+    let n = frames as usize;
+    let plane = |ptr: *mut f32| unsafe {
+        slice::from_raw_parts_mut(ptr.cast::<std::mem::MaybeUninit<f32>>(), n)
+    };
+    let (left, right) = (plane(left), plane(right));
+    let mut written = 0;
+    while written < n {
+        let count = (source.len() - pos).min(n - written);
+        let end = written + count;
+        for (([l, r], a), b) in source[pos..pos + count]
+            .iter()
+            .zip(&mut left[written..end])
+            .zip(&mut right[written..end])
+        {
+            a.write(*l);
+            b.write(*r);
         }
-        pos += 1;
+        written = end;
+        pos += count;
         if pos == source.len() {
             pos = 0;
         }
@@ -179,5 +195,33 @@ pub unsafe extern "C" fn relay_sampler_render(
         tails: state.tails as u32,
         triggers: total.wrapping_sub(before) as u32,
         last_slice: last as u32,
+    }
+}
+
+#[test]
+fn loop_spans_preserve_stereo_and_exact_wrap_position() {
+    for length in [1, 2, 3, 31, 64, 127, 513] {
+        let pcm: Vec<_> = (0..length).map(|i| [i as f32, -(i as f32) - 1.]).collect();
+        for start in [0, length - 1, 1u64 << 36] {
+            for frames in [0, 1, 63, 128, 257, MAX_FRAMES] {
+                let mut left = vec![f32::NAN; frames + 1];
+                let mut right = left.clone();
+                let end = unsafe {
+                    relay_loop(
+                        pcm.as_ptr().cast(),
+                        length as u32,
+                        start,
+                        left.as_mut_ptr(),
+                        right.as_mut_ptr(),
+                        frames as u32,
+                    )
+                };
+                assert_eq!(u64::from(end), (start + frames as u64) % length);
+                for i in 0..frames {
+                    assert_eq!([left[i], right[i]], pcm[(start as usize + i) % pcm.len()]);
+                }
+                assert!(left[frames].is_nan() && right[frames].is_nan());
+            }
+        }
     }
 }
