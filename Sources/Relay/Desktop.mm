@@ -139,7 +139,7 @@ static id desktopCommand(NSDictionary *q){
  }
  for(unsigned i=0;i<engine.published;i++){
   auto t=engine.project.tracks[i];auto &v=*engine.voices[i];BOOL active=engine.selected()==i;
-  auto strip=panel(list,NSMakeRect(0,i*row,width,row-1),active?paper:casework);
+  auto strip=panel(list,NSMakeRect(0,i*row,width,row),active?paper:casework);
   strip.layer.cornerRadius=0;
   auto select=keyFace(strip,RelayKey::Track,t[@"name"],NSMakeRect(12,4,124,27),@selector(selectRow:),i);
   select.trackNumber=[NSString stringWithFormat:@"%02u",i+1];
@@ -150,7 +150,7 @@ static id desktopCommand(NSDictionary *q){
   label(strip,v.instrument.unit?@"AU":@"SAMPLER",NSMakeRect(89,36,95,16),10,muted);
   Monitor *meter=[[Monitor alloc]initWithFrame:NSMakeRect(13,55,187,18)];
   meter.index=i;meter.toolTip=@"Stereo peak after level and pan, dBFS";[strip addSubview:meter];
-  ClipLane *wave=[[ClipLane alloc]initWithFrame:NSMakeRect(sidebar,0,lane,row-1)];
+  ClipLane *wave=[[ClipLane alloc]initWithFrame:NSMakeRect(sidebar,0,lane,row)];
   wave.index=i;wave.wantsLayer=YES;wave.toolTip=@"Select track · Double-click to edit notes";[strip addSubview:wave];
   for(int j=0;j<2;j++){
    NSString *key=j?@"pan":@"gain";

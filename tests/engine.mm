@@ -34,7 +34,17 @@ static bool laneContained(){
  voice.playing=playing;
  std::swap(voice.sample,fixture);
  track[@"clip"]=old;
- for(int y:{height/4,3*height/4})assert(pixels[width*y+pad+20]);
+ // No empty rows around either strip, even where two partial clips meet.
+ for(int y=0;y<height;y++){
+  assert(pixels[width*y+pad+20]);
+  assert(pixels[width*y+pad+Layout::lane-1]);
+ }
+ for(int y:{0,height/2,height-1}){
+  auto row=pixels.data()+width*y+pad;
+  int seam=int(round(Layout::lane/8.));
+  assert(row[20]!=row[100]&&row[20]==row[370]);
+  assert(row[seam]!=row[20]&&row[seam]!=row[100]);
+ }
  for(int i=0;i<width*height;i++)
   if((i%width<pad||i%width>=width-pad)&&pixels[i])return false;
  return true;
@@ -106,7 +116,7 @@ int main(int argc,char **argv){@autoreleasepool{
  engine.addTrack(path,@"sample");engine.addTrack(path,@"sample");
  assert(engine.published==2&&engine.voices[0]->sample.pcm.size()>0);
  if(!laneContained()){fprintf(stderr,"Clip painted over track controls\n");return 1;}
- puts("PASS: partial clip cycles stay inside timeline bounds");
+ puts("PASS: continuous clip fills, repeat seams and bounded partial cycles");
  auto stereo=stereoPath(engine.current()->sample,{0,engine.current()->length()},NSMakeRect(0,0,200,80),2);
  assert(NSMinY(stereo.bounds)==20&&NSMaxY(stereo.bounds)==60);
  auto coarse=stereoPath(engine.current()->sample,{0,engine.current()->length()},NSMakeRect(0,0,4,80),2);

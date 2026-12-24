@@ -16,7 +16,7 @@ Desktop validation included launch at 44.1 kHz with three MIDI sources, saving a
 
 ## Timeline and sequencer
 
-The timeline follows playback in eight-bar pages. Outlines show the entire clip duration including rests. A gap marks each repeat. Full-file loops show stereo audio at the decoded duration and can drift against the beat grid when tempos differ. Sequenced chops show the triggered portion of each waveform. Instrument clips show MIDI notes. If both are active, each has its own strip. Track meters show post-fader stereo peaks. M and S control mute and solo.
+The timeline follows playback in eight-bar pages. Continuous lanes show the entire clip duration including rests. Subtle changes in shading and vertical seams mark repeats. An unsequenced sampler with its loop off shows a single labeled source preview. Full-file loops show stereo audio at the decoded duration and can drift against the beat grid when tempos differ. Sequenced chops show the triggered portion of each waveform. Instrument clips show MIDI notes. If both are active, each has its own strip. Track meters show post-fader stereo peaks. M and S control mute and solo.
 
 The timeline is a read-only overview. Select a track to edit below it. AU instruments show the piano roll directly. For a sampler choose **Sequencer**. Each track has one clip, initially empty. Click to add a note, drag to move, drag the right edge to resize, or right-click to delete. The slider sets selected or new note velocity. Use the arrows to page by bar and − / + to shift pitch range. Follow tracks the playhead. Sampler rows show the currently mapped cut. Unmapped keys make no sound. Turn the full sample loop off to hear just the sequenced slices.
 

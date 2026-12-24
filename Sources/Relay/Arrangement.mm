@@ -1,7 +1,7 @@
 #include "Timeline.h"
 namespace Layout {
 constexpr int width=1060,sidebar=208,lane=676,row=76,top=136;
-constexpr unsigned paper=0xeeeDE6,casework=0xdcdad1,graphite=0x242520,muted=0x605f59;
+constexpr unsigned paper=0xeeece4,casework=0xd9d7cd,graphite=0x242521,muted=0x585953;
 static void fill(NSRect r,unsigned color){[ink(color)setFill];NSRectFill(r);}
 static void type(NSString *s,CGFloat x,CGFloat y,unsigned color){
  [s drawAtPoint:NSMakePoint(x,y) withAttributes:@{NSFontAttributeName:[NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightMedium],NSForegroundColorAttributeName:ink(color)}];
@@ -38,27 +38,20 @@ static double tick(){return displayedFrame()/BeatClock{rate,double(engine.transp
  double scale=std::max(1.,self.window.backingScaleFactor);
  double fpt=BeatClock{rate,double(engine.transport.bpm())}.framesPerTick();
  auto x=[&](double tick){return w*page.fraction(tick);};
- const bool selected=engine.selected()==_index;
- // Distinct clip surfaces with an inset gap at each cycle, including repeats.
- auto outline=[&](double start,double end,NSRect band,bool enabled){
-  double left=x(start),span=x(end)-left;
-  if(span<1)return;
-  NSRect box=NSMakeRect(left+.5,NSMinY(band)+3,std::max(1.,span-2),NSHeight(band)-6);
-  auto path=[NSBezierPath bezierPathWithRoundedRect:box xRadius:3 yRadius:3];
-  [ink(!enabled?0xd5d4cb:selected?0xfaf9f4:0xe8e7df)setFill];[path fill];
-  [ink(selected?0x717269:0xb2b0a6)setStroke];path.lineWidth=1;[path stroke];
- };
- // Fit the entire trace inside its outline. Cropping would drop the
- // transient on the downbeat. Keep the same transform across page breaks.
- auto beginContent=[&](double start,double length){
+ // Snap shared edges once in backing pixels. The waveform and notes keep
+ // their absolute time coordinates, including across partial page cycles.
+ auto cycle=[&](double start,double length,NSRect band,bool enabled,auto draw){
+  double left=round(x(start)*scale)/scale;
+  double right=round(x(start+length)*scale)/scale;
+  if(right<=left)return;
+  bool alternate=std::llround(start/length)%2!=0;
+  NSRect box=NSMakeRect(left,NSMinY(band),right-left,NSHeight(band));
   [NSGraphicsContext saveGraphicsState];
-  double left=x(start),span=x(start+length)-left;
-  if(span<=6)return;
-  auto transform=[NSAffineTransform transform];
-  [transform translateXBy:left+2 yBy:0];
-  [transform scaleXBy:(span-5)/span yBy:1];
-  [transform translateXBy:-left yBy:0];
-  [transform concat];
+  NSRectClip(box);
+  fill(box,!enabled?0xd5d4cb:alternate?0xe4e2d9:paper);
+  draw();
+  if(left>0&&right-left>=4)fill(NSMakeRect(left,NSMinY(band),1,NSHeight(band)),0x85857c);
+  [NSGraphicsContext restoreGraphicsState];
  };
  auto trace=[&](double start,WaveView source,NSRect band,double velocity){
   double left=x(start),span=source.count/fpt*w/Timeline::span;
@@ -77,11 +70,6 @@ static double tick(){return displayedFrame()/BeatClock{rate,double(engine.transp
  // An unsequenced sampler still has a source. Show it once, outside
  // transport time, so it cannot be mistaken for a repeating clip.
  if(v.sampler&&!audio&&!notes.count){
-  NSRect well=NSMakeRect(6,6,222,h-12);
-  [ink(0x96968e)setStroke];
-  CGFloat dash[]={3,3};
-  auto border=[NSBezierPath bezierPathWithRect:NSInsetRect(well,.5,.5)];
-  [border setLineDash:dash count:2 phase:0];[border stroke];
   type(@"SOURCE   /   LOOP OFF",15,9,muted);
   auto preview=stereoPath(v.sample,{0,v.length()},NSMakeRect(15,26,204,h-36),scale,1);
   [ink(0x85857c)setStroke];[preview stroke];
@@ -91,13 +79,13 @@ static double tick(){return displayedFrame()/BeatClock{rate,double(engine.transp
   double length=v.length()/fpt;
   // Subpixel loops can repeat hundreds of thousands of times per screen.
   if(w*length<Timeline::span){
-   outline(_first,_first+Timeline::span,band,true);
+   fill(band,paper);
    type(@"Short loop",8,NSMidY(band)-7,muted);
   }else page.cycles(length,true,[&](double start){
-   outline(start,start+length,band,true);
-   beginContent(start,length);
-   [ink(_quiet?0xa4a399:graphite)setStroke];trace(start,{0,v.length()},band,1);
-   [NSGraphicsContext restoreGraphicsState];
+   cycle(start,length,band,true,[&]{
+    [ink(_quiet?0xa4a399:graphite)setStroke];
+    trace(start,{0,v.length()},band,1);
+   });
   });
   band.origin.y=h/2;
  }
@@ -109,25 +97,24 @@ static double tick(){return displayedFrame()/BeatClock{rate,double(engine.transp
    int key=[note[@"key"] intValue];lo=std::min(lo,key);hi=std::max(hi,key);
   }
   page.cycles(length,[clip[@"loop"] boolValue],[&](double start){
-   outline(start,start+length,band,enabled);
-   beginContent(start,length);
-   unsigned tone=_quiet||!enabled?0x9e9d95:graphite;
-   [ink(tone)setStroke];[ink(tone)setFill];
-   for(NSDictionary *note in notes){
-    double tick=start+[note[@"tick"] doubleValue],duration=[note[@"duration"] doubleValue];
-    int key=[note[@"key"] intValue];
-    if(tick+duration<=_first||tick>=_first+Timeline::span)continue;
-    if(!v.sampler){
-     double pos=hi==lo?.5:double(hi-key)/(hi-lo);
-     NSRectFill(NSMakeRect(x(tick)+1,9+pos*(h-22),std::max(1.,x(tick+duration)-x(tick)-2),4));
-    }else{
-     unsigned i=unsigned(key)-v.slices.root;
-     if(i>=v.slices.count)continue;
-     unsigned a=v.slices.boundary(i,v.length()),b=v.slices.boundary(i+1,v.length());
-     trace(tick,{a,std::min(b-a,unsigned(std::round(duration*fpt)))},band,[note[@"velocity"] doubleValue]/127.);
+   cycle(start,length,band,enabled,[&]{
+    unsigned tone=_quiet||!enabled?0x9e9d95:graphite;
+    [ink(tone)setStroke];[ink(tone)setFill];
+    for(NSDictionary *note in notes){
+     double tick=start+[note[@"tick"] doubleValue],duration=[note[@"duration"] doubleValue];
+     int key=[note[@"key"] intValue];
+     if(tick+duration<=_first||tick>=_first+Timeline::span)continue;
+     if(!v.sampler){
+      double pos=hi==lo?.5:double(hi-key)/(hi-lo);
+      NSRectFill(NSMakeRect(x(tick)+1,9+pos*(h-22),std::max(1.,x(tick+duration)-x(tick)-2),4));
+     }else{
+      unsigned i=unsigned(key)-v.slices.root;
+      if(i>=v.slices.count)continue;
+      unsigned a=v.slices.boundary(i,v.length()),b=v.slices.boundary(i+1,v.length());
+      trace(tick,{a,std::min(b-a,unsigned(std::round(duration*fpt)))},band,[note[@"velocity"] doubleValue]/127.);
+     }
     }
-   }
-   [NSGraphicsContext restoreGraphicsState];
+   });
   });
  }
  for(int i=1;i<32;i++){
