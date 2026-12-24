@@ -153,3 +153,79 @@ fn native_sampler_parity() {
     assert_eq!(frames, 1024);
     assert_eq!(peak_voices, MAX_VOICES);
 }
+
+#[test]
+#[cfg(target_os = "macos")]
+fn native_loop_wrap_pause_resume_and_rewind() {
+    let reference = common::reference("loop");
+    let mut expected = reference.split_whitespace();
+    let mut sampler = Sampler::new(
+        &[[1., -1.], [2., -2.], [3., -3.]],
+        SliceMap::divide(3, 48, 1).unwrap(),
+        0,
+    )
+    .unwrap();
+    let (mut control, mut cursor) = relay_engine::transport();
+    for i in 0..12 {
+        match i {
+            0 | 3 | 8 => control.play(),
+            2 => control.pause(),
+            7 => control.stop(),
+            10 => {
+                control.stop();
+                control.play();
+            }
+            _ => {}
+        }
+        let n = if i == 0 { 5 } else { 11 };
+        let block = cursor.advance(n, 0);
+        let mut output = vec![[f32::NAN; 2]; n as usize];
+        sampler
+            .render_track(&block, i != 5, &mut output, &[], false)
+            .unwrap();
+        assert_eq!(
+            sampler.loop_cursor(),
+            expected.next().unwrap().parse::<usize>().unwrap()
+        );
+        for value in output.into_iter().flatten() {
+            assert_eq!(value, expected.next().unwrap().parse::<f32>().unwrap());
+        }
+    }
+    assert!(expected.next().is_none());
+}
+
+#[test]
+fn loop_and_live_hit_have_independent_lifetimes() {
+    let source = [[1., -1.]; 8];
+    let mut sampler = Sampler::new(&source, SliceMap::divide(8, 48, 1).unwrap(), 0).unwrap();
+    let (mut control, mut cursor) = relay_engine::transport();
+    let mut output = [[0.; 2]; 2];
+    control.play();
+    sampler
+        .render_track(
+            &cursor.advance(2, 0),
+            true,
+            &mut output,
+            &[Hit::Live(Event {
+                key: 48,
+                velocity: 127,
+                offset: 0,
+            })],
+            true,
+        )
+        .unwrap();
+    assert_eq!(output, [[2., -2.]; 2]);
+    control.pause();
+    sampler
+        .render_track(&cursor.advance(2, 0), true, &mut output, &[], true)
+        .unwrap();
+    assert_eq!(output, source[..2]);
+    assert_eq!(sampler.loop_cursor(), 2);
+    control.stop();
+    let state = sampler
+        .render_track(&cursor.advance(2, 0), true, &mut output, &[], true)
+        .unwrap();
+    assert_eq!(output, [[0.; 2]; 2]);
+    assert_eq!(state, State::default());
+    assert_eq!(sampler.loop_cursor(), 0);
+}

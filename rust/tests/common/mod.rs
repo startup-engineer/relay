@@ -4,11 +4,21 @@ pub fn reference(name: &str) -> String {
         .join("target")
         .join(format!("{name}-{}", std::process::id()));
     std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
-    let status = Command::new("c++")
-        .args(["-std=c++17", &format!("tests/{name}.cpp"), "-o"])
-        .arg(&exe)
-        .status()
-        .unwrap();
+    let mut compile = Command::new("c++");
+    compile.arg("-std=c++17");
+    if name == "loop" {
+        compile.args([
+            "-fobjc-arc",
+            "tests/loop.mm",
+            "-framework",
+            "Foundation",
+            "-framework",
+            "AudioToolbox",
+        ]);
+    } else {
+        compile.arg(format!("tests/{name}.cpp"));
+    }
+    let status = compile.arg("-o").arg(&exe).status().unwrap();
     assert!(status.success());
     let output = Command::new(&exe).output().unwrap();
     std::fs::remove_file(&exe).unwrap();

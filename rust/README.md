@@ -10,7 +10,9 @@ Compile clips on the control thread. Each clip stores up to 256 notes in a fixed
 
 Prepare a `SliceMap` from normalized boundaries or equal divisions before playback. Each of the 1–32 regions needs a distinct MIDI key and at least one source frame. The sampler borrows decoded stereo frames, so the source stays valid for its lifetime. It mixes up to 16 voices into caller-provided frames. Choke releases older voices. Live hits play to their end while sequenced voices follow their gates.
 
-Dispatch up to 4,096 events per block in offset order. Invalid batches return an error before any mutation. The caller owns event merging and overflow recovery. The render path uses fixed voice storage and performs no heap allocation. Loading files, updating maps across threads, preview requests and full-file loop playback are outside this milestone.
+Dispatch up to 4,096 events per block in offset order. Invalid batches return an error before any mutation. The caller owns event merging and overflow recovery. The render path uses fixed voice storage and performs no heap allocation. Loading files, updating maps across threads and preview requests are outside this milestone.
+
+Use `render_track` to fill a track buffer with a full-file loop or silence before adding live and scheduled hits. Full loops follow the absolute transport frame, so enabling a loop mid-session aligns with other tracks. Pausing freezes the loop and lets live voices continue. Rewind clears old voices before dispatching new hits. Use `render` for additive hits only.
 
 ## Verification
 
@@ -23,7 +25,7 @@ export PATH="$CARGO_HOME/bin:$PATH"
 
 The integration test compiles the shipping C++ headers in isolation. It compares 1,024 successive callbacks and 288 tick boundary observations across four sample rates and four tempos. It also compares 72 scheduled events using the fixture in `tests/clip.cpp`. Additional cases cover pause, panic, rewind, disabled and replaced clips, invalid input, capacity, exact callback boundaries and same-tempo edits. The publication tests exercise 20,000 concurrent reads and writes, writer preemption, skipped edits and release ordering. They cannot prove all possible thread interleavings.
 
-The sampler test reuses the arithmetic fixture from the native sampler tests. Across 1,024 stereo frames it compares both output channels within 0.00001 and checks voice counts, masks, cursor and idle state against C++. The harness never opens a device or writes audio.
+The sampler test reuses the arithmetic fixture from the native sampler tests. Across 1,024 stereo frames it compares both output channels within 0.00001 and checks voice counts, masks, cursor and idle state against C++. On macOS, an Objective-C++ test also compares the native loop reader over 12 blocks including repeated wraps, pause, resume, disabled playback and rewinds. The harness never opens a device or writes audio.
 
 Run `cargo run --offline --release --example publication_cost` to time the start of 10,000 callbacks with and without full-capacity updates. This measures the reader and initial scheduling only. It excludes publication on the control thread, thread contention, device I/O, plug-in work and event dispatch.
 

@@ -1,5 +1,5 @@
-//! One-shot playback of borrowed, decoded stereo samples.
-use crate::clip::Event;
+//! Full-loop and one-shot playback of borrowed, decoded stereo samples.
+use crate::{clip::Event, Block};
 
 pub const MAX_SLICES: usize = 32;
 pub const MAX_HITS: usize = 4096;
@@ -141,6 +141,7 @@ pub struct State {
 }
 
 pub struct Sampler<'a> {
+    loop_cursor: usize,
     source: &'a [[f32; 2]],
     map: SliceMap,
     voices: [Voice; MAX_VOICES],
@@ -161,6 +162,7 @@ impl<'a> Sampler<'a> {
             fade: fade.into(),
             choke: false,
             serial: 0,
+            loop_cursor: 0,
         })
     }
 
@@ -244,12 +246,62 @@ impl<'a> Sampler<'a> {
         hits: &[Hit],
         choke: bool,
     ) -> Result<State, Error> {
+        Self::validate(output.len(), hits)?;
+        Ok(self.mix_hits(output, hits, choke))
+    }
+
+    /// Next source frame of the full loop. Pause retains it, rewind resets it.
+    pub fn loop_cursor(&self) -> usize {
+        self.loop_cursor
+    }
+
+    /// Fill one track's scratch buffer from transport time, then overlay hits.
+    /// Pausing transport does not silence live keyboard voices.
+    pub fn render_track(
+        &mut self,
+        block: &Block,
+        loop_enabled: bool,
+        output: &mut [[f32; 2]],
+        hits: &[Hit],
+        choke: bool,
+    ) -> Result<State, Error> {
+        Self::validate(output.len(), hits)?;
+        if block.rewind {
+            self.voices.fill(Voice::default());
+            self.loop_cursor = 0;
+        }
+        if block.running && loop_enabled {
+            // Source cannot be empty because the validated map has a nonempty slice.
+            let mut position = (block.start % self.source.len() as u64) as usize;
+            let mut remaining = &mut output[..];
+            while !remaining.is_empty() {
+                let count = remaining.len().min(self.source.len() - position);
+                let (dst, rest) = remaining.split_at_mut(count);
+                dst.copy_from_slice(&self.source[position..position + count]);
+                remaining = rest;
+                position += count;
+                if position == self.source.len() {
+                    position = 0;
+                }
+            }
+            self.loop_cursor = position;
+        } else {
+            output.fill([0.; 2]);
+        }
+        Ok(self.mix_hits(output, hits, choke))
+    }
+
+    fn validate(frames: usize, hits: &[Hit]) -> Result<(), Error> {
         if hits.len() > MAX_HITS
-            || hits.iter().any(|h| h.offset() >= output.len())
+            || hits.iter().any(|h| h.offset() >= frames)
             || hits.windows(2).any(|w| w[0].offset() > w[1].offset())
         {
             return Err(Error::InvalidBlock);
         }
+        Ok(())
+    }
+
+    fn mix_hits(&mut self, output: &mut [[f32; 2]], hits: &[Hit], choke: bool) -> State {
         if choke && !self.choke {
             let keep = self
                 .voices
@@ -285,6 +337,6 @@ impl<'a> Sampler<'a> {
                 state.cursor = v.pos;
             }
         }
-        Ok(state)
+        state
     }
 }
