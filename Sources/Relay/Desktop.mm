@@ -65,7 +65,7 @@ static void updateDeviceControls(){
 }
 -(void)refresh;
 -(void)importSample:(NSString*)path completion:(MediaCompletion)done;
--(void)importInstrument:(NSString*)source;
+-(void)importInstrument:(NSString*)source completion:(MediaCompletion)done;
 -(void)importProject:(NSString*)path completion:(MediaCompletion)done;
 -(void)focusRow:(NSInteger)index;
 -(BOOL)saveAs:(id)sender;
@@ -119,7 +119,7 @@ static id legacyCommand(NSDictionary *q){
    @"peakPercent":@(renderStats.peakPermille.load()/10.),@"bufferFrames":@(renderStats.blockSize.load()),
    @"overruns":@(renderStats.overruns.load()),@"errors":@(renderStats.failures.load())};
   return @{@"backend":renderBackend,@"revision":projectRevision(),@"path":currentPath?:@"",@"recentTimelineGaps":uiStats.recent?:@[],@"startingDevices":@(startingDevices),
-   @"loadMs":uiStats.timings(),@"uiStages":uiStats.stageStats(),@"timelineGapsOver50ms":@(uiStats.gaps),@"lastTimelineGapMs":@(uiStats.lastGap),
+   @"loadMs":uiStats.timings(),@"uiStages":uiStats.stageStats(),@"workerStages":workerStages?:@{},@"timelineGapsOver50ms":@(uiStats.gaps),@"lastTimelineGapMs":@(uiStats.lastGap),
    @"choosingFile":@(fileChooser!=nil),@"loadingSamples":@(loadingSamples),@"render":render,@"rollRefreshHz":@(roll.refreshHz),@"bpm":@(engine.transport.bpm()),@"bar":@(p.bar),@"beat":@(p.beat),@"tick":@(p.tick),@"sampler":sampler,@"transportMode":state,@"running":@(mode==Transport::Mode::Playing),@"transportFrame":@(frame),@"midiOn":@(box?box->on.load():0),@"midiOff":@(box?box->off.load():0),
    @"midiDrops":@(input.drops.load()),@"held":@(input.held.load()),@"unmatched":@(input.unmatched.load()),@"resets":@(input.resets.load()),@"midiErrors":@(box?box->failures.load():0),@"peak":@(engine.masterPeak.load()),@"tracks":rows,@"selected":engine.project.selected,@"plugin":au&&au->plugin?au->plugin:@"",@"parameters":@(au?au->params.count:0),@"audio":@(engine.audio.available()),@"audioRestartError":@(engine.audio.restartError),@"rate":@(rate),@"frames":@(frames.load()),@"midiSources":@(sources),@"pid":@(getpid()),@"dirty":@(dirty)};
  }
@@ -162,7 +162,7 @@ struct ProjectOpen {
 };
 static void installProject(PreparedProject &media,uint64_t expectedRevision){
  require(expectedRevision==documentRevision,@"The session changed during loading. Open the project again to continue.");
- engine.replaceProject(media.project,&media.samples);
+ engine.installGraph(media.project,media.staged);
  ++documentRevision;
 }
 static void markSaved(NSString *path,NSData *bytes=nil){
@@ -270,14 +270,23 @@ static void markSaved(NSString *path,NSData *bytes=nil){
 -(void)addSample:(id)sender{
  chooseFile(@"sample",^(NSString *path){[self importSample:path completion:nil];});
 }
--(void)importInstrument:(NSString*)source{
- engine.addTrack(source,@"instrument");
- changed([@"Added   /   " stringByAppendingString:source.lastPathComponent]);[self refresh];
+-(void)importInstrument:(NSString*)source completion:(MediaCompletion)done{
+ const auto revision=documentRevision;
+ const double sampleRate=rate;
+ auto row=[RelayProject newTrack:source kind:@"instrument"];
+ using PendingTrack=std::unique_ptr<Track>;
+ loadMedia<PendingTrack>(@"Loading instrument…",^(PendingTrack &track){
+  track=engine.prepareTrack(row,nullptr,sampleRate);
+ },^(PendingTrack &track){
+  checkRevision(revision);
+  engine.appendTrack(row,std::move(track));
+  changed([@"Added   /   " stringByAppendingString:source.lastPathComponent]);[self refresh];
+ },done);
 }
 -(void)addInstrument:(id)sender{
  NSString *source=picker.titleOfSelectedItem;
  if(!source)return;
- @try{[self importInstrument:source];}
+ @try{[self importInstrument:source completion:nil];}
  @catch(NSException *e){alert(e.reason);}
 }
 -(BOOL)write:(NSString*)path{
@@ -315,6 +324,7 @@ static void markSaved(NSString *path,NSData *bytes=nil){
   double start=CACurrentMediaTime();
   job.pages=initialPages(job.media.project,job.media.samples,sampleRate,scale,capacity);
   job.pageMs=(CACurrentMediaTime()-start)*1000;
+  engine.stageProject(job.media.staged,job.media.project,&job.media.samples,sampleRate);
  },^(ProjectOpen &job){
   double start=CACurrentMediaTime();
   uiStats.mark(@"install",start);

@@ -4,6 +4,7 @@ struct PreparedProject {
  RelayProject *project=nil;
  NSData *bytes=nil;
  SampleBatch samples;
+ TrackGraph staged;
  double readMs=0,decodeMs=0;
 
  void read(NSString *path,double sampleRate){
@@ -19,6 +20,7 @@ struct PreparedProject {
  }
 };
 
+static NSDictionary *workerStages=nil;
 static bool loadingSamples=false;
 using MediaCompletion=void (^)(NSException *);
 
@@ -33,9 +35,12 @@ static void loadMedia(NSString *message,void (^prepare)(Result &),void (^install
   @autoreleasepool{
    auto result=std::make_shared<Result>();
    NSException *error=nil;
+   uiStats=DesktopStats{};
    @try{prepare(*result);}
    @catch(NSException *e){error=e;}
+   NSDictionary *timings=uiStats.stageStats();
    dispatch_async(dispatch_get_main_queue(),^{
+    workerStages=timings;
     loadingSamples=false;
     updateDeviceControls();
     @try{

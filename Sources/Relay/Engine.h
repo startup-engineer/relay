@@ -133,7 +133,7 @@ struct RenderBlock {
 struct Engine {
  Transport transport;
  RelayProject *project=nil;
- uint64_t nextID=1;
+ std::atomic<uint64_t> nextID{1};
  TrackGraph voices;
  GraphOutput audio;
 
@@ -190,7 +190,7 @@ void focusTrack(){
  Track *v=current();
  input.selected=v?v->port.id:0;
 }
-void syncMix(Track &v,NSDictionary *t){
+static void syncMix(Track &v,NSDictionary *t){
  v.mix.gain=[t[@"gain"] floatValue];v.mix.pan=[t[@"pan"] floatValue];
  v.mix.mute=[t[@"mute"] boolValue];v.mix.solo=[t[@"solo"] boolValue];
 }
@@ -232,14 +232,15 @@ void setBpm(unsigned bpm){
  require(transport.setTempo(bpm),@"Tempo must be 30–300 BPM");
  project.bpm=bpm;
 }
-std::unique_ptr<Track> prepareTrack(NSDictionary *t,SampleData *prepared=nullptr){
+// Preparation can overlap playback. Only the ID allocator is shared.
+std::unique_ptr<Track> prepareTrack(NSDictionary *t,SampleData *prepared=nullptr,double sampleRate=rate){
  auto v=std::make_unique<Track>(nextID++);syncMix(*v,t);
  if(t[@"clip"]){
   Clip clip;require(decodeClip(t[@"clip"],clip),@"Invalid clip");
   v->player.publish(clip);
  }
  if([t[@"kind"] isEqual:@"sample"]){
-  v->sample=prepared?std::move(*prepared):decodeSample(t[@"source"],rate);
+  v->sample=prepared?std::move(*prepared):decodeSample(t[@"source"],sampleRate);
   v->sampler=std::make_unique<Sampler>();
   SliceMap map;
   if(t[@"cuts"]){
@@ -262,7 +263,7 @@ std::unique_ptr<Track> prepareTrack(NSDictionary *t,SampleData *prepared=nullptr
   auto &au=v->instrument;
   au.load(t[@"source"]);
   require(au.desc.componentType==kAudioUnitType_MusicDevice,@"Choose an AU instrument");
-  au.initUnit();
+  au.initUnit(sampleRate);
   if(t[@"state"])au.restore(t[@"state"]);
   for(NSString *key in t[@"overrides"]){
    au.setParam(key.intValue,[t[@"overrides"][key] floatValue]);
@@ -274,7 +275,10 @@ std::unique_ptr<Track> prepareTrack(NSDictionary *t,SampleData *prepared=nullptr
 void addTrack(NSString *source,NSString *kind,SampleData *prepared=nullptr){
  require(project.tracks.count<32,@"Maximum 32 tracks");
  auto t=[RelayProject newTrack:source kind:kind];
- auto v=prepareTrack(t,prepared);
+ appendTrack(t,prepareTrack(t,prepared));
+}
+void appendTrack(NSDictionary *t,std::unique_ptr<Track> v){
+ require(project.tracks.count<32,@"Maximum 32 tracks");
  require([project append:t],@"Invalid track");
  voices.append(std::move(v));focusTrack();
 }
@@ -303,12 +307,20 @@ NSData *saveProject(NSString *path){
   return data;
 
 }
-void replaceProject(RelayProject *next,SampleBatch *samples=nullptr){
+void stageProject(TrackGraph &staged,RelayProject *next,SampleBatch *samples,double sampleRate){
  require(next&&next.tracks.count<=32&&Transport::validTempo(next.bpm),@"Invalid project");
  require(!samples||samples->size()==next.tracks.count,@"Incomplete sample batch");
- TrackGraph staged;
  for(unsigned i=0;i<next.tracks.count;i++)
-  staged.append(prepareTrack(next.tracks[i],samples?&(*samples)[i]:nullptr));
+  staged.append(prepareTrack(next.tracks[i],samples?&(*samples)[i]:nullptr,sampleRate));
+}
+void replaceProject(RelayProject *next,SampleBatch *samples=nullptr){
+ TrackGraph staged;
+ stageProject(staged,next,samples,rate);
+ installGraph(next,staged);
+}
+void installGraph(RelayProject *next,TrackGraph &staged){
+ require(next&&staged.size()==next.tracks.count,@"Incomplete project graph");
+ TrackGraph retired;
  // Retain the old document until its tracks have left the render graph.
  RelayProject *oldProject __attribute__((objc_precise_lifetime))=project;
  publishGraph([&]{
@@ -316,6 +328,7 @@ void replaceProject(RelayProject *next,SampleBatch *samples=nullptr){
   input.clear();
   transport.stop();
   voices.swap(staged);
+  retired.swap(staged);
   project=next;
   setBpm(next.bpm);
   focusTrack();

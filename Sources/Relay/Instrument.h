@@ -92,8 +92,8 @@ void restore(NSDictionary *state){
  CFPropertyListRef value=(__bridge CFPropertyListRef)state;
  check(invoke(kAudioUnitSetPropertySelect,AudioUnitSetProperty,unit,kAudioUnitProperty_ClassInfo,0,0,&value,sizeof(value)),@"Restore");
 }
-void initUnit(){
- AudioStreamBasicDescription fmt={rate,kAudioFormatLinearPCM,kAudioFormatFlagsNativeFloatPacked|kAudioFormatFlagIsNonInterleaved,4,1,4,2,32,0};
+void initUnit(double sampleRate=rate){
+ AudioStreamBasicDescription fmt={sampleRate,kAudioFormatLinearPCM,kAudioFormatFlagsNativeFloatPacked|kAudioFormatFlagIsNonInterleaved,4,1,4,2,32,0};
  if(desc.componentType!=kAudioUnitType_MusicDevice)check(invoke(kAudioUnitSetPropertySelect,AudioUnitSetProperty,unit,kAudioUnitProperty_StreamFormat,1,0,&fmt,sizeof(fmt)),@"Stereo input");
  check(invoke(kAudioUnitSetPropertySelect,AudioUnitSetProperty,unit,kAudioUnitProperty_StreamFormat,2,0,&fmt,sizeof(fmt)),@"Stereo output");
  {
