@@ -38,6 +38,18 @@ static int sources;
 #include "Instrument.h"
 static Instrument standalone;
 #include "Midi.h"
+#include <mach/mach_time.h>
+static MidiInbox standaloneInbox;
+static MidiClock midiClock;
+static MidiBlock liveBlock(const AudioTimeStamp *ts,UInt32 n){
+ const auto host=ts&&(ts->mFlags&kAudioTimeStampHostTimeValid)?ts->mHostTime:0;
+ return midiClock.block(host,mach_absolute_time(),n);
+}
+static void sendMidi(MidiInbox &box,AudioUnit au,MidiBlock block){
+ box.drain(block,[au](unsigned s,unsigned key,unsigned value,unsigned offset){
+  return MusicDeviceMIDIEvent(au,s,key,value,offset);
+ });
+}
 static std::atomic<MidiInbox*> midiTarget{nullptr};
 static std::atomic<int> midiReaders{0};
 static OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp*,UInt32,AudioBufferList*);
@@ -58,6 +70,7 @@ static std::vector<float> ring;
 static MIDIClientRef midi;
 static MIDIPortRef inputPort;
 static OSStatus render(void*,AudioUnitRenderActionFlags *flags,const AudioTimeStamp *ts,UInt32,UInt32 n,AudioBufferList *io){
+ if(!desktop)sendMidi(standaloneInbox,standalone.unit,liveBlock(ts,n));
  OSStatus err=desktop?mixTracks(flags,ts,n,io):AudioUnitRender(standalone.unit,flags,ts,0,n,io);
  if(err||io->mNumberBuffers!=2)return err;
  auto index=frames.load(std::memory_order_relaxed);
@@ -77,6 +90,8 @@ static void connectAudio(){
  AudioStreamBasicDescription fmt={};UInt32 sz=sizeof(fmt);
  check(AudioUnitGetProperty(output,kAudioUnitProperty_StreamFormat,2,0,&fmt,&sz),@"Hardware format");
  rate=fmt.mSampleRate;require(rate>=8000&&rate<=192000,@"Unsupported sample rate");
+ mach_timebase_info_data_t timebase{};mach_timebase_info(&timebase);
+ midiClock.framesPerTick=rate*1e-9*timebase.numer/timebase.denom;
  ring.resize(size_t(rate)*60);
  fmt={rate,kAudioFormatLinearPCM,kAudioFormatFlagsNativeFloatPacked|kAudioFormatFlagIsNonInterleaved,4,1,4,2,32,0};
  check(AudioUnitSetProperty(output,kAudioUnitProperty_StreamFormat,1,0,&fmt,sizeof(fmt)),@"Output format");
@@ -86,7 +101,7 @@ static void connectAudio(){
 }
 static void connectMIDI(){
  if(MIDIClientCreate(CFSTR("Relay"),nullptr,nullptr,&midi))return;
- if(MIDIInputPortCreateWithProtocol(midi,CFSTR("Keyboard"),kMIDIProtocol_1_0,&inputPort,^(const MIDIEventList *events,void*){
+ if(MIDIInputPortCreateWithProtocol(midi,CFSTR("Keyboard"),kMIDIProtocol_1_0,&inputPort,^(const MIDIEventList *events,void *source){
   const MIDIEventPacket *p=&events->packet[0];
   static const int lengths[16]={1,1,1,2,2,4,1,1,2,2,2,3,3,4,4,4};
   for(UInt32 i=0;i<events->numPackets;i++,p=MIDIEventPacketNext(p)){
@@ -94,8 +109,8 @@ static void connectMIDI(){
     UInt32 w=p->words[j],type=w>>28;j+=lengths[type];
     if(type==2){
      ++midiReaders;
-     if(desktop){if(auto box=midiTarget.load())box->push(w);}
-     else MusicDeviceMIDIEvent(standalone.unit,(w>>16)&255,(w>>8)&127,w&127,0);
+     auto box=desktop?midiTarget.load():&standaloneInbox;
+     if(box)box->push(w,p->timeStamp?p->timeStamp:mach_absolute_time(),uint32_t(uintptr_t(source)));
      --midiReaders;
     }
    }
@@ -103,7 +118,7 @@ static void connectMIDI(){
  }))return;
  for(ItemCount i=0;i<MIDIGetNumberOfSources();i++){
   auto src=MIDIGetSource(i);
-  if(src&&!MIDIPortConnectSource(inputPort,src,nullptr))sources++;
+  if(src&&!MIDIPortConnectSource(inputPort,src,reinterpret_cast<void*>(uintptr_t(i))))sources++;
  }
 }
 

@@ -31,15 +31,14 @@ OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n
  float *left=(float*)io->mBuffers[0].mData,*right=(float*)io->mBuffers[1].mData;
  if(!left||!right)return kAudio_ParamError;
  std::fill_n(left,n,0);std::fill_n(right,n,0);
+ const auto block=liveBlock(ts,n);
  unsigned count=published.load();bool solo=false;
  for(unsigned i=0;i<count;i++)solo|=voices[i]->mix.solo.load();
  for(unsigned i=0;i<count;i++){
   Track &v=*voices[i];
   float *a=scratch[0],*b=scratch[1];
   if(v.instrument.unit){
-   v.inbox.drain([&](unsigned s,unsigned d,unsigned value){
-    return MusicDeviceMIDIEvent(v.instrument.unit,s,d,value,0);
-   });
+   sendMidi(v.inbox,v.instrument.unit,block);
    struct {UInt32 count;AudioBuffer ch[2];} buf={2,{{1,n*4,a},{1,n*4,b}}};
    AudioUnitRenderActionFlags f=0;
    OSStatus e=AudioUnitRender(v.instrument.unit,&f,ts,0,n,(AudioBufferList*)&buf);
