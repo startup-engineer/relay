@@ -189,6 +189,7 @@ static void markSaved(NSString *path,NSData *bytes=nil){
  mainWindow.documentEdited=NO;
 }
 #include "AgentControl.mm"
+#include "ColorUI.mm"
 #include "RegionUI.mm"
 static void redrawTheme(NSView *view){
  if([view isKindOfClass:RelayLabel.class]){

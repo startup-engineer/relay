@@ -102,6 +102,7 @@ static bool isTransport(RelayKey role){
  return self;
 }
 -(BOOL)isFlipped{return YES;}
+-(NSMenu*)menuForEvent:(NSEvent*)event{return _contextMenu?_contextMenu():[super menuForEvent:event];}
 -(NSView*)hitTest:(NSPoint)point{
  // Transparent margins must never steal a neighboring key press.
  return NSPointInRect(point,NSInsetRect(self.frame,2,4))?[super hitTest:point]:nil;
@@ -112,6 +113,10 @@ static bool isTransport(RelayKey role){
  bool on=(!transport&&self.highlighted)||(_role!=RelayKey::Action&&self.state==NSControlStateValueOn);
  unsigned color=self.enabled?Text:Secondary;
  if(_role==RelayKey::Track){
+  [ink(_trackColor)setFill];
+  CGFloat heights[]={5,13,20,9,14,6};
+  for(int i=0;i<6;i++)NSRectFill(NSMakeRect(NSMinX(r)+4+i*3,NSMidY(r)-heights[i]/2,2,heights[i]));
+  r.origin.x+=24;r.size.width-=24;
   text(self.title,NSInsetRect(r,5,0),13,color,true,NSFontWeightMedium,NSTextAlignmentLeft,-.35);
   return;
  }

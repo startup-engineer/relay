@@ -81,7 +81,7 @@ run: build/relay
 	./relay open Serum2
 .PHONY: test test-core run
 
-build/project-test: tests/project.mm Sources/Relay/Project.h Sources/Relay/Clip.h Sources/Relay/ClipDocument.h Sources/Relay/Transport.h Sources/Relay/BeatClock.h
+build/project-test: tests/project.mm Sources/Relay/TrackColors.h Sources/Relay/Project.h Sources/Relay/Clip.h Sources/Relay/ClipDocument.h Sources/Relay/Transport.h Sources/Relay/BeatClock.h
 	@mkdir -p build
 	$(CXX) $(FLAGS) $< -o $@
 

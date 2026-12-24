@@ -147,7 +147,7 @@ static void scrollPlayback(){
  for(RetinaTestLane *lane in lanes)assert(lane.paints==0);
  auto lane=lanes[0];
  lane.first=BeatClock::bar;
- assert([lane pageIsCurrent]); // Offset the repeating tile, preserving its alternating shades.
+ assert([lane pageIsCurrent]); // Offset the repeating tile, preserving its boundaries.
  lane.first=Timeline::span;
  auto &track=*engine.voices[0];
  track.sample.pcm.resize(track.sample.pcm.size()+2);
@@ -351,6 +351,17 @@ static void checkRegionGestures(){
  [lane mouseDown:mouse(NSEventTypeLeftMouseDown,36000,2)];
  assert(rows().count==2&&[rows()[1][@"sourceOffsetFrames"] intValue]==12000);
  assert([regionSelection[@"region"] isEqual:@"a"]);
+ auto colorActions=[lane menuForEvent:mouse(NSEventTypeRightMouseDown,33000)];
+ ColorGrid *grid=(ColorGrid*)[colorActions itemAtIndex:1].view;
+ assert([grid isKindOfClass:ColorGrid.class]);
+ [grid apply:@"#112233"];
+ assert([rows()[0][@"color"] isEqual:@"#112233"]&&!rows()[1][@"color"]);
+ raster=laneBitmap(lane.bounds.size,2,[&]{[lane paintPage:2 at:0];});
+ pixels=CGDataProviderCopyData(CGImageGetDataProvider(raster));
+ for(unsigned x=504;x<=510;x++)assert(alpha(x)==255);
+ CFRelease(pixels);CGImageRelease(raster);
+ [studio undoRegions:nil];
+ assert(rows().count==2&&!rows()[0][@"color"]);
  [studio undoRegions:nil];
  assert(rows().count==1);
  auto menu=[lane menuForEvent:mouse(NSEventTypeRightMouseDown,36000)];
