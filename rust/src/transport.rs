@@ -1,0 +1,132 @@
+use std::sync::{
+    atomic::{AtomicU64, Ordering::SeqCst},
+    Arc,
+};
+
+// A single command word makes a tempo edit and the accompanying rewind indivisible.
+const PLAY: u64 = 1;
+const EPOCH: u64 = 1 << 10;
+const BPM_MASK: u64 = (EPOCH - 1) >> 1;
+
+#[derive(Default)]
+struct Shared {
+    request: AtomicU64,
+    sequence: AtomicU64,
+    host_time: AtomicU64,
+    first: AtomicU64,
+    end: AtomicU64,
+}
+
+pub struct Controller(Arc<Shared>);
+
+pub struct RenderCursor {
+    shared: Arc<Shared>,
+    epoch: u64,
+    cursor: u64,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Block {
+    pub start: u64,
+    pub running: bool,
+    pub rewind: bool,
+    pub bpm: u16,
+}
+
+/// Allocate once, outside the callback. Keep both endpoints alive until output stops.
+pub fn transport() -> (Controller, RenderCursor) {
+    let shared = Arc::new(Shared {
+        request: AtomicU64::new(120 << 1),
+        ..Shared::default()
+    });
+    (
+        Controller(shared.clone()),
+        RenderCursor {
+            shared,
+            epoch: 0,
+            cursor: 0,
+        },
+    )
+}
+
+impl Controller {
+    pub fn play(&mut self) {
+        self.0.request.fetch_or(PLAY, SeqCst);
+    }
+    pub fn pause(&mut self) {
+        self.0.request.fetch_and(!PLAY, SeqCst);
+    }
+    pub fn stop(&mut self) {
+        let word = self.0.request.load(SeqCst);
+        self.0
+            .request
+            .store((word & !PLAY).wrapping_add(EPOCH), SeqCst);
+    }
+
+    pub fn set_tempo(&mut self, bpm: u16) -> bool {
+        if !(30..=300).contains(&bpm) {
+            return false;
+        }
+        let word = self.0.request.load(SeqCst);
+        if (word >> 1) & BPM_MASK != u64::from(bpm) {
+            let epoch = (word & !(EPOCH - 1)).wrapping_add(EPOCH);
+            self.0.request.store(epoch | (u64::from(bpm) << 1), SeqCst);
+        }
+        true
+    }
+
+    pub fn position(&self) -> u64 {
+        self.0.end.load(SeqCst)
+    }
+
+    /// UI-only bounded retry. A stalled device cannot move the playhead past rendered audio.
+    pub fn display_frame(&self, target: u64, frames_per_host_tick: f64) -> f64 {
+        for _ in 0..3 {
+            let stamp = self.0.sequence.load(SeqCst);
+            if stamp & 1 != 0 {
+                continue;
+            }
+            let host = self.0.host_time.load(SeqCst);
+            let first = self.0.first.load(SeqCst);
+            let end = self.position();
+            if self.0.sequence.load(SeqCst) != stamp {
+                continue;
+            }
+            if host == 0 || target == 0 || first == end {
+                return end as f64;
+            }
+            let delta = i128::from(target) - i128::from(host);
+            return (first as f64 + delta as f64 * frames_per_host_tick).clamp(0.0, end as f64);
+        }
+        self.position() as f64
+    }
+}
+
+impl RenderCursor {
+    /// The sole writer of presentation data. No allocation, locking or retry.
+    pub fn advance(&mut self, frames: u32, presentation: u64) -> Block {
+        let shared = &self.shared;
+        let request = shared.request.load(SeqCst);
+        let epoch = request / EPOCH;
+        let rewind = epoch != self.epoch;
+        if rewind {
+            self.epoch = epoch;
+            self.cursor = 0;
+        }
+        let block = Block {
+            start: self.cursor,
+            running: request & PLAY != 0,
+            rewind,
+            bpm: ((request >> 1) & BPM_MASK) as u16,
+        };
+        if block.running {
+            self.cursor = self.cursor.saturating_add(u64::from(frames));
+        }
+        shared.sequence.fetch_add(1, SeqCst);
+        shared.first.store(block.start, SeqCst);
+        shared.host_time.store(presentation, SeqCst);
+        shared.end.store(self.cursor, SeqCst);
+        shared.sequence.fetch_add(1, SeqCst);
+        block
+    }
+}
