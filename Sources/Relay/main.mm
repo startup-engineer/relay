@@ -33,7 +33,9 @@ static int desktopMain();
 static bool desktop,quitting;
 static NSString *local(NSString *);
 static id capture(double);
-static std::atomic<uint64_t> frames{0};
+#include "Capture.h"
+static CaptureRing ring;
+static auto &frames=ring.frames;
 static int sources;
 #include "Instrument.h"
 static Instrument standalone;
@@ -60,7 +62,7 @@ int main(int argc,char **argv){@autoreleasepool{
 }}
 
 // Local control runs on the main run loop. The render callback only copies samples.
-static std::vector<float> ring;
+
 static MIDIClientRef midi;
 static MIDIPortRef inputPort;
 static OSStatus render(void*,AudioUnitRenderActionFlags *flags,const AudioTimeStamp *ts,UInt32,UInt32 n,AudioBufferList *io){
@@ -70,14 +72,10 @@ static OSStatus render(void*,AudioUnitRenderActionFlags *flags,const AudioTimeSt
   });
  OSStatus err=desktop?mixTracks(flags,ts,n,io):AudioUnitRender(standalone.unit,flags,ts,0,n,io);
  if(err||io->mNumberBuffers!=2)return err;
- auto index=frames.load(std::memory_order_relaxed);
+
  auto l=(float*)io->mBuffers[0].mData,r=(float*)io->mBuffers[1].mData;
  if(!l||!r)return noErr;
- for(UInt32 i=0;i<n;i++){
-  size_t j=((index+i)*2)%ring.size();
-  ring[j]=l[i];ring[j+1]=r[i];
- }
- frames.store(index+n,std::memory_order_release);return noErr;
+ ring.append(l,r,n);return noErr;
 }
 static void connectAudio(){
  if(!desktop)require(standalone.desc.componentType==kAudioUnitType_MusicDevice,@"Live playback currently requires an instrument");
@@ -89,7 +87,7 @@ static void connectAudio(){
  rate=fmt.mSampleRate;require(rate>=8000&&rate<=192000,@"Unsupported sample rate");
  mach_timebase_info_data_t timebase{};mach_timebase_info(&timebase);
  midiClock.framesPerTick=rate*1e-9*timebase.numer/timebase.denom;
- ring.resize(size_t(rate)*60);
+ ring.configure(size_t(rate)*30);
  fmt={rate,kAudioFormatLinearPCM,kAudioFormatFlagsNativeFloatPacked|kAudioFormatFlagIsNonInterleaved,4,1,4,2,32,0};
  check(AudioUnitSetProperty(output,kAudioUnitProperty_StreamFormat,1,0,&fmt,sizeof(fmt)),@"Output format");
  AURenderCallbackStruct cb={render,NULL};
@@ -123,11 +121,7 @@ static id capture(double seconds){
  auto end=frames.load(std::memory_order_acquire);
  size_t count=std::min(end,(uint64_t)(seconds*rate));require(count>0,@"Empty buffer");
  NSMutableData *data=[NSMutableData dataWithLength:count*8];
- // Read completed frames with two seconds of headroom before wraparound.
- size_t start=((end-count)*2)%ring.size(),first=std::min(count*2,ring.size()-start);
- memcpy(data.mutableBytes,ring.data()+start,first*4);
- memcpy((float*)data.mutableBytes+first,ring.data(),(count*2-first)*4);
- require(frames.load()-end<rate,@"Capture overrun");
+ require(ring.read(end,count,(float*)data.mutableBytes),@"Capture overrun");
  NSString *path=local(@"recent.wav");
  NSURL *url=[NSURL fileURLWithPath:path];
  AudioStreamBasicDescription fmt={rate,kAudioFormatLinearPCM,kAudioFormatFlagsNativeFloatPacked,8,1,8,2,32,0};

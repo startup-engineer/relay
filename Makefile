@@ -1,9 +1,10 @@
 CXX := xcrun clang++
 FLAGS := -std=c++17 -O2 -fobjc-arc -Wall -framework Cocoa -framework UniformTypeIdentifiers -framework AudioToolbox -framework CoreMIDI -framework CoreAudio
-build/relay: Sources/Relay/main.mm Sources/Relay/Scheduler.h Sources/Relay/Instrument.h Sources/Relay/Midi.h Sources/Relay/Engine.h Sources/Relay/Project.h Sources/Relay/Desktop.mm Makefile
+build/relay: Sources/Relay/main.mm Sources/Relay/Capture.h Sources/Relay/Scheduler.h Sources/Relay/Instrument.h Sources/Relay/Midi.h Sources/Relay/Engine.h Sources/Relay/Project.h Sources/Relay/Desktop.mm Makefile
 	@mkdir -p build
 	$(CXX) $(FLAGS) $< -o $@
-test: build/midi-test build/relay build/project-test build/engine-test
+test: build/concurrency-test build/midi-test build/relay build/project-test build/engine-test
+	./build/concurrency-test
 	./build/midi-test
 	python3 tests/engine.py
 	./build/project-test
@@ -29,3 +30,22 @@ app: build/relay Sources/Relay/Info.plist
 build/midi-test: tests/midi.cpp Sources/Relay/Midi.h Sources/Relay/Scheduler.h
 	@mkdir -p build
 	$(CXX) -std=c++17 -O2 -Wall $< -o $@
+
+build/concurrency-test: tests/concurrency.cpp Sources/Relay/Capture.h Sources/Relay/Midi.h Sources/Relay/Scheduler.h
+	@mkdir -p build
+	$(CXX) -std=c++17 -O2 -Wall $< -o $@
+
+sanitize: undefined-check thread-check address-check
+undefined-check:
+	@mkdir -p build
+	$(CXX) -std=c++17 -O1 -g -fsanitize=undefined -fno-sanitize-recover=all tests/midi.cpp -o build/midi-ubsan
+	./build/midi-ubsan
+address-check:
+	@mkdir -p build
+	$(CXX) -std=c++17 -O1 -g -fsanitize=address,undefined tests/midi.cpp -o build/midi-asan
+	python3 tests/sanitizer.py address
+thread-check:
+	@mkdir -p build
+	$(CXX) -std=c++17 -O1 -g -fsanitize=thread tests/concurrency.cpp -o build/concurrency-tsan
+	python3 tests/sanitizer.py thread
+.PHONY: sanitize undefined-check address-check thread-check

@@ -31,7 +31,8 @@ std::atomic<float> masterPeak{0};
 OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n,AudioBufferList *io){
  if(n>blockLimit||io->mNumberBuffers!=2)return kAudioUnitErr_TooManyFramesToProcess;
  float *left=(float*)io->mBuffers[0].mData,*right=(float*)io->mBuffers[1].mData;
- if(!left||!right)return kAudio_ParamError;
+ if(!left||!right||io->mBuffers[0].mDataByteSize<n*sizeof(float)||
+    io->mBuffers[1].mDataByteSize<n*sizeof(float))return kAudio_ParamError;
  std::fill_n(left,n,0);std::fill_n(right,n,0);
  const auto block=liveBlock(ts,n);
  unsigned count=published.load();bool solo=false;
@@ -146,7 +147,7 @@ void replaceProject(RelayProject *next){
  input.selected=0;input.clear();
  published=0;
  for(int i=0;i<32;i++)voices[i]=std::move(staged[i]);
- project=next;published=next.tracks.count;focusTrack();frames=0;
+ project=next;published=next.tracks.count;focusTrack();ring.reset();
  if(output)check(AudioOutputUnitStart(output),@"Restart playback");
 }
 void removeTrack(NSInteger i){
