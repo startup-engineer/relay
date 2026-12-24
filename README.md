@@ -72,3 +72,9 @@ Each press remembers its source, channel, key and original track. Matching relea
 Run `make test` for project, scheduling, routing, concurrency, offline mixing and plug-in checks. The mixer benchmark uses silent sample fixtures at 48 kHz and reports elapsed times for 3000 blocks each at 64, 128 and 256 frames. It measures the mixer and capture path, excluding hardware and third-party DSP. Timing is informational because scheduler load varies.
 
 Run `make undefined-check`, `make thread-check` and `make address-check` separately for instrumentation. On this Mac the MIDI undefined-behavior check passed. ThreadSanitizer failed interceptor initialization and AddressSanitizer stalled in shadow memory setup before the tests started. Both checks remain unverified. Hardware acceptance includes playing repeated keys, switching between instruments with a key held, releasing sustain after switching, checking audible tails, and monitoring counters. Offline Pro-Q state capture still fails with -1.
+
+### Live check on the stabilized desktop build
+
+With Serum 2 and XO restored at 44.1 kHz, a live switch from Serum to XO left one key held and the master signal active. Releasing it on XO brought the held count and peak to zero. XO stayed at 12 presses and 12 releases. Returning to Serum showed 272 presses and 272 releases. Further rapid and overlapping input returned to silence at 291 and 298 paired events. No reported drops, unmatched releases, AU MIDI errors or panic resets appeared during the check.
+
+The default output buffer measured 512 frames, about 11.6 ms of scheduling lookback. Total keyboard-to-speaker latency and subjective feel remain unmeasured. The live counters do not identify individual keys or pedal events. Physical sustain behavior and audible tails still require listener confirmation.
