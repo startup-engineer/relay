@@ -35,6 +35,13 @@ fn compare_native_timing_and_scheduling() {
             _ => {}
         }
         let host = 1000 + 1024 * u64::from(i);
+        let before = format!(
+            "{} {} {}",
+            control.mode() as u64,
+            control.position(),
+            control.display_frame(host, 0.5)
+        );
+        assert_eq!(before, expected.next().unwrap(), "before callback {i}");
         let b = cursor.advance(1 + i % 512, host);
         let row = format!(
             "{} {} {} {} {} {} {}",
@@ -270,4 +277,57 @@ fn pause_drains_last_block_and_resume_preserves_run_bounds() {
     cursor.advance(128, 2500);
     assert_eq!(control.display_frame(2450, 1.), 0.);
     assert_eq!(control.display_frame(2540, 1.), 40.);
+}
+
+#[test]
+fn pause_at_zero_is_distinct_from_stopped_and_each_stop_rewinds() {
+    use relay_engine::Mode;
+    let (mut control, mut cursor) = transport();
+    assert_eq!(control.mode(), Mode::Stopped);
+    control.pause();
+    assert_eq!(control.mode(), Mode::Stopped);
+    control.play();
+    control.pause();
+    assert_eq!(control.mode(), Mode::Paused);
+    let block = cursor.advance(256, 1000);
+    assert!(!block.running && !block.rewind);
+    assert_eq!(control.position(), 0);
+    for _ in 0..2 {
+        control.stop();
+        assert_eq!(control.mode(), Mode::Stopped);
+        assert!(cursor.advance(256, 1100).rewind);
+        assert!(!cursor.advance(256, 1200).rewind);
+    }
+}
+
+#[test]
+fn pending_stop_and_tempo_changes_hide_previous_presentation_immediately() {
+    use relay_engine::Mode;
+    for tempo_change in [false, true] {
+        let (mut control, mut cursor) = transport();
+        control.play();
+        cursor.advance(256, 1000);
+        control.pause();
+        cursor.advance(256, 1256);
+        control.play();
+        cursor.advance(256, 1512);
+        assert_eq!(control.display_frame(1511, 1.), 256.);
+        if tempo_change {
+            assert!(control.set_tempo(137));
+        } else {
+            control.stop();
+        }
+        assert_eq!(control.mode(), Mode::Stopped);
+        assert_eq!(control.position(), 0);
+        assert_eq!(control.display_frame(1511, 1.), 0.);
+        control.play();
+        assert_eq!(control.mode(), Mode::Playing);
+        assert_eq!(control.position(), 0);
+        assert_eq!(control.display_frame(1600, 1.), 0.);
+        let block = cursor.advance(128, 1768);
+        assert!(block.running && block.rewind);
+        assert_eq!(block.start, 0);
+        assert_eq!(control.position(), 128);
+        assert_eq!(control.display_frame(1800, 1.), 32.);
+    }
 }

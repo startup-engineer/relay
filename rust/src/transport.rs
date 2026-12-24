@@ -4,13 +4,32 @@ use std::sync::{
 };
 
 // A single command word makes a tempo edit and the accompanying rewind indivisible.
-const PLAY: u64 = 1;
-const EPOCH: u64 = 1 << 10;
-const BPM_MASK: u64 = (EPOCH - 1) >> 1;
+const MODE_MASK: u64 = 3;
+const EPOCH: u64 = 1 << 11;
+const BPM_MASK: u64 = (EPOCH - 1) >> 2;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u64)]
+pub enum Mode {
+    Stopped = 0,
+    Playing = 1,
+    Paused = 2,
+}
+
+impl Mode {
+    fn from_request(word: u64) -> Self {
+        match word & MODE_MASK {
+            1 => Self::Playing,
+            2 => Self::Paused,
+            _ => Self::Stopped,
+        }
+    }
+}
 
 #[derive(Default)]
 struct Shared {
     request: AtomicU64,
+    published_epoch: AtomicU64,
     sequence: AtomicU64,
     host_time: AtomicU64,
     first: AtomicU64,
@@ -38,7 +57,7 @@ pub struct Block {
 /// Allocate once, outside the callback. Keep both endpoints alive until output stops.
 pub fn transport() -> (Controller, RenderCursor) {
     let shared = Arc::new(Shared {
-        request: AtomicU64::new(120 << 1),
+        request: AtomicU64::new(120 << 2),
         ..Shared::default()
     });
     (
@@ -53,17 +72,32 @@ pub fn transport() -> (Controller, RenderCursor) {
 }
 
 impl Controller {
+    pub fn mode(&self) -> Mode {
+        Mode::from_request(self.0.request.load(SeqCst))
+    }
+
+    fn set_mode(&mut self, mode: Mode) {
+        let word = self.0.request.load(SeqCst);
+        self.0
+            .request
+            .store((word & !MODE_MASK) | mode as u64, SeqCst);
+    }
+
     pub fn play(&mut self) {
-        self.0.request.fetch_or(PLAY, SeqCst);
+        self.set_mode(Mode::Playing);
     }
+
     pub fn pause(&mut self) {
-        self.0.request.fetch_and(!PLAY, SeqCst);
+        if self.mode() == Mode::Playing {
+            self.set_mode(Mode::Paused);
+        }
     }
+
     pub fn stop(&mut self) {
         let word = self.0.request.load(SeqCst);
         self.0
             .request
-            .store((word & !PLAY).wrapping_add(EPOCH), SeqCst);
+            .store((word & !MODE_MASK).wrapping_add(EPOCH), SeqCst);
     }
 
     pub fn set_tempo(&mut self, bpm: u16) -> bool {
@@ -71,14 +105,21 @@ impl Controller {
             return false;
         }
         let word = self.0.request.load(SeqCst);
-        if (word >> 1) & BPM_MASK != u64::from(bpm) {
+        if (word >> 2) & BPM_MASK != u64::from(bpm) {
             let epoch = (word & !(EPOCH - 1)).wrapping_add(EPOCH);
-            self.0.request.store(epoch | (u64::from(bpm) << 1), SeqCst);
+            self.0.request.store(epoch | (u64::from(bpm) << 2), SeqCst);
         }
         true
     }
 
+    fn rewind_pending(&self) -> bool {
+        self.0.published_epoch.load(SeqCst) != self.0.request.load(SeqCst) / EPOCH
+    }
+
     pub fn position(&self) -> u64 {
+        if self.rewind_pending() {
+            return 0;
+        }
         self.0.end.load(SeqCst)
     }
 
@@ -92,9 +133,13 @@ impl Controller {
             let host = self.0.host_time.load(SeqCst);
             let first = self.0.first.load(SeqCst);
             let run_start = self.0.run_start.load(SeqCst);
-            let end = self.position();
+            let end = self.0.end.load(SeqCst);
+            let pending = self.rewind_pending();
             if self.0.sequence.load(SeqCst) != stamp {
                 continue;
+            }
+            if pending {
+                return 0.0;
             }
             if host == 0 || target == 0 || first == end {
                 return end as f64;
@@ -120,9 +165,9 @@ impl RenderCursor {
         }
         let block = Block {
             start: self.cursor,
-            running: request & PLAY != 0,
+            running: Mode::from_request(request) == Mode::Playing,
             rewind,
-            bpm: ((request >> 1) & BPM_MASK) as u16,
+            bpm: ((request >> 2) & BPM_MASK) as u16,
         };
         let resumed = block.running && !self.was_running;
         self.was_running = block.running;
@@ -142,6 +187,9 @@ impl RenderCursor {
         shared.first.store(block.start, SeqCst);
         shared.host_time.store(presentation, SeqCst);
         shared.end.store(self.cursor, SeqCst);
+        if rewind {
+            shared.published_epoch.store(epoch, SeqCst);
+        }
         shared.sequence.fetch_add(1, SeqCst);
         block
     }

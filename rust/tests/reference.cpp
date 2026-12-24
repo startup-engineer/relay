@@ -11,6 +11,7 @@ int main() {
             case 5: t.setTempo(30 + i % 271); break;
         }
         const uint64_t host=1000+1024*i;
+        std::cout << unsigned(t.mode()) << ' ' << t.position() << ' ' << t.displayFrame(host, 0.5) << '\n';
         auto b = t.advance(1 + i % 512, host);
         std::cout << b.start << ' ' << b.running << ' ' << b.rewind << ' ' << b.bpm
                   << ' ' << t.position() << ' ' << t.displayFrame(host+50, 0.5)

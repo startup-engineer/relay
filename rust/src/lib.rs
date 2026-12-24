@@ -3,7 +3,7 @@
 pub mod clip;
 pub mod sampler;
 mod transport;
-pub use transport::{transport, Block, Controller, RenderCursor};
+pub use transport::{transport, Block, Controller, Mode, RenderCursor};
 
 pub const PPQ: u64 = 960;
 pub const BAR: u64 = 4 * PPQ;
