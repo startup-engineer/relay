@@ -24,29 +24,6 @@ static constexpr unsigned mint=0xe1e1d5,white=0xf7f6ee,dim=0xbcbcb1,bg=0x1c1d1a;
 static NSTextField *activity,*master,*titleLabel;
 static NSWindow *mainWindow;
 static NSPopUpButton *picker;
-// Non-overlay scroll bars can reduce the viewport by a few points.
-// Always pin the channel strips to the ruler, including during momentum.
-@interface TrackViewport:NSClipView
-@end
-@implementation TrackViewport
--(NSRect)constrainBoundsRect:(NSRect)proposed{
- NSRect result=[super constrainBoundsRect:proposed];
- result.origin.x=0;
- return result;
-}
-@end
-@class TrackStrip;
-@interface TrackList:NSScrollView
-@property(nonatomic,copy) NSArray<TrackStrip*> *rows;
-@end
-@implementation TrackList
--(void)scrollWheel:(NSEvent*)event{
- // Do not start a momentum gesture when the timeline is already fully visible.
- if(NSHeight(self.documentView.frame)<=NSHeight(self.contentView.bounds))return;
- [super scrollWheel:event];
-}
-@end
-static TrackList *scroll;
 static NSString *currentPath,*savedSelection;
 static BOOL dirty;
 static uint64_t documentRevision;
@@ -187,6 +164,7 @@ static void markSaved(NSString *path){
 // Recreate views only when the track list changes.
 -(void)refresh{[self refreshWithPages:nil scale:1];}
 -(void)refreshWithPages:(NSDictionary*)pages scale:(CGFloat)scale{
+ scroll.rows=nil; // Ignore bounds notifications until the new document is positioned.
  [header syncMode];
  titleLabel.stringValue=currentPath?currentPath.lastPathComponent.stringByDeletingPathExtension:@"Untitled session";
  [editorPanel bindSelection];presentEditor(false);
@@ -198,7 +176,7 @@ static void markSaved(NSString *path){
   label(list,@"Add an instrument or load a sample. Select its track to play from your keyboard.",NSMakeRect(30,110,760,25),14,muted);
  }
  NSInteger selected=engine.selected();
- NSMutableArray *rows=[NSMutableArray arrayWithCapacity:engine.published.load()];
+ NSMutableArray<TrackStrip*> *rows=[NSMutableArray arrayWithCapacity:engine.published.load()];
  for(unsigned i=0;i<engine.published;i++){
   TrackStrip *strip=[[TrackStrip alloc]initWithIndex:i];
   [strip showSelection:i==selected];
@@ -206,10 +184,11 @@ static void markSaved(NSString *path){
   [list addSubview:strip];
   [rows addObject:strip];
  }
- scroll.rows=rows;
  scroll.hasVerticalScroller=NSHeight(list.frame)>available;
  scroll.documentView=list;
- if(selected!=NSNotFound)[list scrollRectToVisible:scroll.rows[selected].frame];
+ if(selected!=NSNotFound)[list scrollRectToVisible:rows[selected].frame];
+ scroll.rows=rows;
+ [scroll prepareVisibleRows:nil];
  [ruler showTick:displayedFrame()/BeatClock{rate,double(engine.transport.bpm())}.framesPerTick() force:YES];
 }
 -(void)selectRow:(id)sender{[self focusRow:[sender tag]];}
@@ -422,7 +401,6 @@ static void discoverInstruments(NSPopUpButton *menu){
  cap(v,@"Save As…",NSMakeRect(950,69,96,31),@selector(saveAs:));
  ruler=[[Ruler alloc]initWithFrame:NSMakeRect(0,top-25,width,24)];[v addSubview:ruler];
  scroll=[[TrackList alloc]initWithFrame:NSMakeRect(0,top,width,height-top-324)];
- scroll.contentView=[[TrackViewport alloc]initWithFrame:scroll.bounds];
  scroll.hasHorizontalScroller=NO;
  scroll.horizontalScrollElasticity=NSScrollElasticityNone;
  scroll.verticalScrollElasticity=NSScrollElasticityNone;

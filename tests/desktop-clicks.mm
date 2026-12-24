@@ -77,6 +77,45 @@ static void scrollPlayback(){
  printf("PASS: 65 playback scroll steps, one rasterization per exposed lane. Worst step %.2f ms\n",worst);
 }
 
+// Replacing a session recreates every engine track, even when the saved
+// track IDs and lane revisions match. Time only the main-thread view work.
+static void projectRefresh(unsigned count){
+ RelayProject *next=[RelayProject new];
+ for(unsigned i=0;i<count;i++)[next add:@"offline.wav" kind:@"sample"];
+ std::vector<double> times;
+ for(int trial=0;trial<11;trial++){@autoreleasepool{
+  SampleBatch samples(count);
+  for(auto &sample:samples){
+   sample.pcm.resize(2048);
+   sample.waveform.build(sample.pcm);
+  }
+  engine.replaceProject(next,&samples);
+  double start=CACurrentMediaTime();
+  [studio refresh];
+  double elapsed=1000*(CACurrentMediaTime()-start);
+  if(trial)times.push_back(elapsed);
+  else printf("%u strips, initial refresh %.3f ms\n",count,elapsed);
+  assert(scroll.rows.count==count);
+ }}
+ std::sort(times.begin(),times.end());
+ printf("%u strips, reload median %.3f ms\n",count,(times[4]+times[5])/2);
+ if(count==32){
+  auto rows=scroll.documentView;
+  assert(!findKey(rows,RelayKey::Mute,0));
+  assert(findKey(rows,RelayKey::Mute,62));
+  [scroll.contentView scrollToPoint:NSZeroPoint];
+  auto first=findKey(rows,RelayKey::Mute,0);
+  press(first);
+  assert(engine.voices[0]->mix.mute&&!engine.voices[31]->mix.mute);
+  auto size=scroll.rows[0].subviews.count;
+  [rows scrollRectToVisible:scroll.rows.lastObject.frame];
+  [rows scrollRectToVisible:scroll.rows[0].frame];
+  assert(findKey(rows,RelayKey::Mute,0)==first&&first.state);
+  assert(scroll.rows[0].subviews.count==size);
+  puts("PASS: first exposure binds the correct controls and scrollback reuses them");
+ }
+}
+
 int main(){@autoreleasepool{
  [NSApplication sharedApplication];
  engine.project=[RelayProject new];studio=[Studio new];NSApp.delegate=studio;
@@ -215,5 +254,6 @@ int main(){@autoreleasepool{
  assert(!scroll.rows.count);
  [studio presentFrame:0 atTime:5];
  puts("PASS: row controls follow removal and empty project replacement");
+ projectRefresh(4);projectRefresh(32);
  engine.shutdown();
 }}

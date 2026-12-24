@@ -213,11 +213,13 @@ static NSDictionary *initialPages(RelayProject *next,const SampleBatch &batch,do
 // change during playback instead of rediscovering them by class or tag.
 @interface TrackStrip:Canvas {
  RelayButton *_selectKey;
+ BOOL _prepared;
 }
 @property(nonatomic,readonly) Monitor *meter;
 @property(nonatomic,strong) ClipLane *wave;
 -(instancetype)initWithIndex:(unsigned)i;
 -(void)showSelection:(BOOL)selected;
+-(void)prepareControls;
 @end
 @implementation TrackStrip
 -(instancetype)initWithIndex:(unsigned)i{
@@ -225,19 +227,29 @@ static NSDictionary *initialPages(RelayProject *next,const SampleBatch &batch,do
  if(!(self=[super initWithFrame:NSMakeRect(0,i*row,width,row)]))return nil;
  self.wantsLayer=YES;
  auto t=engine.project.tracks[i];
- auto &v=*engine.voices[i];
  _selectKey=keyFace(self,RelayKey::Track,t[@"name"],NSMakeRect(12,4,124,27),@selector(selectRow:),i);
  _selectKey.trackNumber=[NSString stringWithFormat:@"%02u",i+1];
  _selectKey.toolTip=t[@"name"];
  _selectKey.accessibilityLabel=[@"Select " stringByAppendingString:t[@"name"]];
- auto source=cap(self,v.instrument.unit?@"Editor":v.playing?@"Loop on":@"Loop off",NSMakeRect(10,30,75,26),@selector(play:),i);
- source.toolTip=v.instrument.unit?@"Open instrument":@"Toggle full sample playback independently of the sequencer";
- label(self,v.instrument.unit?@"AU":@"SAMPLER",NSMakeRect(89,36,95,16),10,muted);
  _meter=[[Monitor alloc]initWithFrame:NSMakeRect(13,55,187,18)];
  _meter.wantsLayer=YES;_meter.index=i;_meter.toolTip=@"Stereo peak after level and pan, dBFS";[self addSubview:_meter];
  _wave=[[ClipLane alloc]initWithFrame:NSMakeRect(sidebar,0,lane,row)];
  _wave.index=i;
  _wave.wantsLayer=YES;_wave.toolTip=@"Select track · Double-click to edit notes";[self addSubview:_wave];
+ return self;
+}
+// Keep each lane and selection key addressable for keyboard navigation.
+// Materialize the heavier mixer controls once, on first exposure.
+-(void)prepareControls{
+ if(_prepared||_wave.index>=engine.published)return;
+ _prepared=YES;
+ using namespace Layout;
+ unsigned i=_wave.index;
+ auto t=engine.project.tracks[i];
+ auto &v=*engine.voices[i];
+ auto source=cap(self,v.instrument.unit?@"Editor":v.playing?@"Loop on":@"Loop off",NSMakeRect(10,30,75,26),@selector(play:),i);
+ source.toolTip=v.instrument.unit?@"Open instrument":@"Toggle full sample playback independently of the sequencer";
+ label(self,v.instrument.unit?@"AU":@"SAMPLER",NSMakeRect(89,36,95,16),10,muted);
  for(int j=0;j<2;j++){
   NSString *key=j?@"pan":@"gain";
   auto value=[t[key] doubleValue];
@@ -254,11 +266,47 @@ static NSDictionary *initialPages(RelayProject *next,const SampleBatch &batch,do
   b.toolTip=j?@"Solo":@"Mute";b.accessibilityLabel=b.toolTip;
   b.state=[t[flag] boolValue];
  }
- return self;
 }
 -(void)showSelection:(BOOL)selected{
  _selectKey.state=selected;
  self.layer.backgroundColor=ink(selected?Layout::paper:Layout::casework).CGColor;
+}
+@end
+
+// Non-overlay scroll bars can reduce the viewport by a few points.
+// Always pin the channel strips to the ruler, including during momentum.
+@interface TrackViewport:NSClipView
+@end
+@implementation TrackViewport
+-(NSRect)constrainBoundsRect:(NSRect)proposed{
+ NSRect result=[super constrainBoundsRect:proposed];
+ result.origin.x=0;
+ return result;
+}
+@end
+@interface TrackList:NSScrollView
+@property(nonatomic,copy) NSArray<TrackStrip*> *rows;
+-(void)prepareVisibleRows:(NSNotification*)note;
+@end
+static TrackList *scroll;
+@implementation TrackList
+-(instancetype)initWithFrame:(NSRect)frame{
+ if(!(self=[super initWithFrame:frame]))return nil;
+ self.contentView=[[TrackViewport alloc]initWithFrame:self.bounds];
+ self.contentView.postsBoundsChangedNotifications=YES;
+ [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(prepareVisibleRows:)
+    name:NSViewBoundsDidChangeNotification object:self.contentView];
+ return self;
+}
+-(void)prepareVisibleRows:(NSNotification*)note{
+ NSRect visible=self.documentVisibleRect;
+ for(TrackStrip *strip in self.rows)
+  if(NSIntersectsRect(visible,strip.frame))[strip prepareControls];
+}
+-(void)scrollWheel:(NSEvent*)event{
+ // Do not start a momentum gesture when the timeline is already fully visible.
+ if(NSHeight(self.documentView.frame)<=NSHeight(self.contentView.bounds))return;
+ [super scrollWheel:event];
 }
 @end
 
