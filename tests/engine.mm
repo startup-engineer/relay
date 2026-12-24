@@ -203,7 +203,7 @@ int main(int argc,char **argv){@autoreleasepool{
  puts("PASS: display diagnostics ignore hidden intervals and keep eight recent gaps");
  desktop=true;engine.project=[RelayProject new];NSString *path=@(argv[1]);
  engine.addTrack(path,@"sample");engine.addTrack(path,@"sample");
- assert(engine.published==2&&engine.voices[0]->sample.pcm.size()>0);
+ assert(engine.voices.size()==2&&engine.voices[0]->sample.pcm.size()>0);
  if(!laneContained()){fprintf(stderr,"Clip painted over track controls\n");return 1;}
  puts("PASS: continuous clip fills, repeat seams and bounded partial cycles");
  auto stereo=stereoPath(engine.current()->sample,{0,engine.current()->length()},NSMakeRect(0,0,200,80),2);
@@ -267,9 +267,9 @@ int main(int argc,char **argv){@autoreleasepool{
  assert(engine.current()->sampler->triggerCount==before+1&&!engine.current()->sampler->activeVoices);
  NSString *dest=[path stringByAppendingString:@".relayproject"];
  engine.saveProject(dest);NSString *key=engine.project.selected;
- engine.replaceProject([RelayProject new]);assert(!engine.published);
+ engine.replaceProject([RelayProject new]);assert(!engine.voices.size());
  engine.replaceProject([RelayProject read:[NSDictionary dictionaryWithContentsOfFile:dest]]);
- assert(engine.published==2&&[engine.project.selected isEqual:key]&&engine.voices[0]->playing&&!engine.transport.running());
+ assert(engine.voices.size()==2&&[engine.project.selected isEqual:key]&&engine.voices[0]->playing&&!engine.transport.running());
  assert(engine.transport.bpm()==134&&[engine.project.tracks[1][@"clip"] isEqual:doc]);
  doc[@"bars"]=@1.5;
  @try{engine.setClip(1,doc);assert(false);}@catch(NSException *e){}
@@ -293,25 +293,25 @@ int main(int argc,char **argv){@autoreleasepool{
  puts("PASS: agent clip read, duplicate, stale rejection, targeted replacement and transport");
  puts("PASS: sampler choke leaves separate loop playing and recalls per track");
  puts("PASS: sampler keyboard routing while stopped and chop project recall");
- @try{engine.addTrack(@"/missing.wav",@"sample");assert(false);}@catch(NSException *e){assert(engine.published==2);}
+ @try{engine.addTrack(@"/missing.wav",@"sample");assert(false);}@catch(NSException *e){assert(engine.voices.size()==2);}
  {
   auto original=engine.current();
   auto badTempo=[RelayProject new];
   @try{badTempo.bpm=0;assert(false);}@catch(NSException *e){}
   assert(badTempo.bpm==120);
-  assert(engine.current()==original&&engine.published==2);
+  assert(engine.current()==original&&engine.voices.size()==2);
   RenderAccess::Claim callback(renderAccess);
   assert(callback&&!output);
   @try{engine.removeTrack(0);assert(false);}@catch(NSException *e){}
   @try{engine.replaceProject([RelayProject new]);assert(false);}@catch(NSException *e){}
-  assert(engine.current()==original&&engine.published==2&&engine.project.tracks.count==2);
+  assert(engine.current()==original&&engine.voices.size()==2&&engine.project.tracks.count==2);
  }
  puts("PASS: failed graph publication preserves active tracks and selection");
  engine.removeTrack(0);
- assert(engine.published==1&&engine.current()==engine.voices[0].get());
+ assert(engine.voices.size()==1&&engine.current()==engine.voices[0]);
  assert([engine.project.selected isEqual:key]);
  auto invalid=[RelayProject new];[invalid add:@"/missing.wav" kind:@"sample"];
- @try{engine.replaceProject(invalid);assert(false);}@catch(NSException *e){assert(engine.published==1&&[engine.project.selected isEqual:key]);}
+ @try{engine.replaceProject(invalid);assert(false);}@catch(NSException *e){assert(engine.voices.size()==1&&[engine.project.selected isEqual:key]);}
  puts("PASS: sample decode, simultaneous mix, save, reopen, missing source");
  // Only pre-render regular full loops at the requested display scale.
  auto preview=[RelayProject new];
@@ -328,7 +328,7 @@ int main(int argc,char **argv){@autoreleasepool{
  auto next=[RelayProject read:[NSDictionary dictionaryWithContentsOfFile:dest]];
  uint64_t revision=documentRevision;
  __block bool loaded=false;
- @try{PreparedProject{}.read(path,rate);assert(false);}@catch(NSException *e){assert(engine.published==1);}
+ @try{PreparedProject{}.read(path,rate);assert(false);}@catch(NSException *e){assert(engine.voices.size()==1);}
  const double sampleRate=rate;
  loadMedia<PreparedProject>(@"Loading",^(PreparedProject &media){
   assert(!NSThread.isMainThread);
@@ -340,7 +340,7 @@ int main(int argc,char **argv){@autoreleasepool{
   assert([NSThread isMainThread]&&batch.size()==2);
   auto pcm=batch[0].pcm.data();
   @try{installProject(media,revision);assert(false);}
-  @catch(NSException *e){assert(engine.published==1&&engine.project!=next);}
+  @catch(NSException *e){assert(engine.voices.size()==1&&engine.project!=next);}
   installProject(media,documentRevision);
   assert(engine.voices[0]->sample.pcm.data()==pcm);
   loaded=true;
@@ -350,7 +350,7 @@ int main(int argc,char **argv){@autoreleasepool{
  NSDate *deadline=[NSDate dateWithTimeIntervalSinceNow:5];
  while(!loaded&&deadline.timeIntervalSinceNow>0)
   [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.01]];
- assert(loaded&&!loadingSamples&&engine.published==2);
+ assert(loaded&&!loadingSamples&&engine.voices.size()==2);
  __block bool imported=false;
  loadMedia<SampleData>(@"Import",^(SampleData &sample){
   assert(!NSThread.isMainThread);
@@ -366,8 +366,8 @@ int main(int argc,char **argv){@autoreleasepool{
  @catch(NSException *e){assert([engine.project.document isEqual:next.document]);}
  engine.removeTrack(1);
  puts("PASS: async load, stale project rejection, missing file and buffer transfer");
- while(engine.published<32)engine.addTrack(path,@"sample");
- for(auto &track:engine.voices)track->playing=true;
+ while(engine.voices.size()<32)engine.addTrack(path,@"sample");
+ for(unsigned i=0;i<engine.voices.size();i++)engine.voices[i]->playing=true;
  engine.transport.play();
  ring.configure(48000*30);
  auto io=(AudioBufferList*)&buf;
@@ -388,8 +388,7 @@ int main(int argc,char **argv){@autoreleasepool{
          n,times[2970],times.back(),deadline,times.end()-std::upper_bound(times.begin(),times.end(),deadline));
  }
  engine.shutdown();
- assert(!engine.published&&!engine.current()&&!input.selected);
- for(auto &voice:engine.voices)assert(!voice);
+ assert(!engine.voices.size()&&!engine.current()&&!input.selected);
  engine.shutdown();
  puts("PASS: explicit track teardown before process exit");
 }}

@@ -60,7 +60,7 @@ static void editSampler(NSDictionary *q,unsigned i){
 
 // The caller resolves the stable ID and checks the document revision.
 static void editTrack(NSDictionary *q,unsigned i){
- require(i<engine.published,@"Unknown track");
+ require(i<engine.voices.size(),@"Unknown track");
  NSString *op=q[@"op"];
  if([op isEqual:@"sampler-preview"]){
   checkFields(q,@[@"slice"]);
@@ -85,7 +85,7 @@ static void editTrack(NSDictionary *q,unsigned i){
    engine.updateTrack(i,@{@"name":name});
    [scroll.rows[i] showName:name];
   }
-  if(selected==engine.voices[i].get()){
+  if(selected==engine.voices[i]){
    [editorPanel bindSelection];
    presentEditor(notes);
   }
@@ -95,7 +95,7 @@ static void editTrack(NSDictionary *q,unsigned i){
    engine.removeTrack(i);
   }else if([op isEqual:@"track-move"]){
    checkFields(q,@[@"index"]);
-   require(integerIn(q[@"index"],0,engine.published-1),@"Invalid track position");
+   require(integerIn(q[@"index"],0,engine.voices.size()-1),@"Invalid track position");
    engine.moveTrack(i,[q[@"index"] unsignedIntValue]);
   }else require(false,@"Unknown track operation");
   [studio refresh];

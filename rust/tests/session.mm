@@ -10,8 +10,7 @@ int main() { @autoreleasepool {
     Clip fixture;
     if (!fixture.add(0,fixture.length,0,1) || !fixture.compile()) return 1;
     for (unsigned i=0;i<2;++i) {
-        auto &v=engine.voices[i];
-        v=std::make_unique<Track>(i+1);
+        auto v=std::make_unique<Track>(i+1);
         v->sampler=std::make_unique<Sampler>();
         v->mix.gain=.5;
         if (i==0) {
@@ -26,8 +25,8 @@ int main() { @autoreleasepool {
             v->playing=true;
             v->mix.pan=1;
         }
+        engine.voices.append(std::move(v));
     }
-    engine.published=2;
     std::cout << std::setprecision(9);
     float left[8192],right[8192];
     struct { UInt32 count; AudioBuffer channels[2]; } io={2,{{1,sizeof(left),left},{1,sizeof(right),right}}};

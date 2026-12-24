@@ -8,7 +8,7 @@
 @end
 @implementation Monitor
 -(void)tick {
- if(self.index<0||self.index>=engine.published.load())return;
+ if(self.index<0||self.index>=engine.voices.size())return;
  auto &mix=engine.voices[self.index]->mix;
  for(int i=0;i<2;i++){
   float next=std::max(mix.meters[i].drain(),levels[i]*.78f);

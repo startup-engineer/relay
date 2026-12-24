@@ -13,14 +13,13 @@ int main(int argc,char **argv){@autoreleasepool{
  for(NSDictionary *track in project.tracks){
   if(![track[@"kind"] isEqual:@"sample"])continue;
   unsigned index=lanes.count;
-  engine.voices[index]=engine.prepareTrack(track);
+  engine.voices.append(engine.prepareTrack(track));
   assert([engine.project append:track]);
   auto lane=[[ClipLane alloc]initWithFrame:NSMakeRect(0,0,Layout::lane,Layout::row)];
   lane.index=index;
   [lanes addObject:lane];
  }
  if(!lanes.count)return 1;
- engine.published=lanes.count;
  auto space=CGColorSpaceCreateDeviceRGB();
  auto ctx=CGBitmapContextCreate(nullptr,Layout::lane,Layout::row,8,0,space,kCGImageAlphaPremultipliedLast);
  CGColorSpaceRelease(space);

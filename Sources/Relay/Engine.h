@@ -40,6 +40,7 @@ struct Track {
 
  }
 };
+#include "TrackGraph.h"
 // A single engine owns the active document and its matching render objects.
 // Control thread only. Prepare resources first, publish while exclusive,
 // and destroy retired tracks after the callback can use the new graph.
@@ -60,8 +61,7 @@ struct Engine {
  Transport transport;
  RelayProject *project=nil;
  uint64_t nextID=1;
-std::unique_ptr<Track> voices[32];
-std::atomic<unsigned> published{0};
+ TrackGraph voices;
 float scratch[2][blockLimit];
 std::atomic<float> masterPeak{0};
 OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n,AudioBufferList *io){
@@ -72,7 +72,7 @@ OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n
  std::fill_n(left,n,0);std::fill_n(right,n,0);
  const auto timeline=transport.advance(n,ts&&(ts->mFlags&kAudioTimeStampHostTimeValid)?ts->mHostTime:0);
  const auto block=liveBlock(ts,n);
- unsigned count=published.load();bool solo=false;
+ unsigned count=voices.size();bool solo=false;
  // Clip events use channel 16 on AUs and a separate gated voice owner on samplers.
  auto sender=[&](unsigned i){
   return [&,i](unsigned key,unsigned velocity,unsigned offset){
@@ -152,7 +152,7 @@ OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n
 NSInteger selected(){return project.selectedIndex;}
 Track *current(){
  NSInteger i=selected();
- return i==NSNotFound?nullptr:voices[i].get();
+ return i==NSNotFound?nullptr:voices[i];
 }
 void focusTrack(){
  Track *v=current();
@@ -188,7 +188,7 @@ bool setSampler(unsigned i,const SliceMap *map,NSNumber *choke){
  return true;
 }
 void setClip(unsigned i,NSDictionary *doc){
- require(i<published.load(),@"Unknown track");
+ require(i<voices.size(),@"Unknown track");
  Clip clip;
  require(decodeClip(doc,clip),@"Invalid clip. Check bounds, same-key overlaps and the 256 note limit.");
  updateTrack(i,@{@"clip":doc});
@@ -244,13 +244,13 @@ void addTrack(NSString *source,NSString *kind,SampleData *prepared=nullptr){
  auto t=[RelayProject newTrack:source kind:kind];
  auto v=prepareTrack(t,prepared);
  require([project append:t],@"Invalid track");
- unsigned i=published;voices[i]=std::move(v);published=i+1;focusTrack();
+ voices.append(std::move(v));focusTrack();
 }
 NSData *projectData(){
   // AU state belongs to the plug-in. Capture into a detached save snapshot.
   NSMutableDictionary *doc=[project.document mutableCopy];
   NSMutableArray *rows=[project.tracks mutableCopy];
-  for(unsigned i=0;i<published;i++){
+  for(unsigned i=0;i<voices.size();i++){
    if(voices[i]->sampler)continue;
    auto &au=voices[i]->instrument;
    NSMutableDictionary *t=[rows[i] mutableCopy];t[@"state"]=au.snapshot();
@@ -272,21 +272,20 @@ NSData *saveProject(NSString *path){
 
 }
 void replaceProject(RelayProject *next,SampleBatch *samples=nullptr){
- require(next&&next.tracks.count<=std::size(voices)&&Transport::validTempo(next.bpm),@"Invalid project");
+ require(next&&next.tracks.count<=32&&Transport::validTempo(next.bpm),@"Invalid project");
  require(!samples||samples->size()==next.tracks.count,@"Incomplete sample batch");
- decltype(voices) staged;
+ TrackGraph staged;
  for(unsigned i=0;i<next.tracks.count;i++)
-  staged[i]=prepareTrack(next.tracks[i],samples?&(*samples)[i]:nullptr);
+  staged.append(prepareTrack(next.tracks[i],samples?&(*samples)[i]:nullptr));
  // Retain the old document until its tracks have left the render graph.
  RelayProject *oldProject __attribute__((objc_precise_lifetime))=project;
  publishGraph([&]{
   input.selected=0;
   input.clear();
   transport.stop();
-  std::swap(voices,staged);
+  voices.swap(staged);
   project=next;
   setBpm(next.bpm);
-  published=next.tracks.count;
   focusTrack();
   ring.reset();
  });
@@ -295,34 +294,27 @@ void replaceProject(RelayProject *next,SampleBatch *samples=nullptr){
 // Main thread only, after disconnecting MIDI and disposing the output unit.
 void shutdown(){
  input.selected=0;
- published=0;
+ TrackGraph retired;
+ voices.swap(retired);
  project=[RelayProject new];
- for(auto &voice:voices)voice.reset();
 }
 // Move document rows and their existing render objects together. The selected
 // track ID, MIDI endpoints, active voices and AU editors all retain identity.
 void moveTrack(unsigned from,unsigned to){
- require(from<published&&to<published,@"Unknown track position");
+ require(from<voices.size()&&to<voices.size(),@"Unknown track position");
  if(from==to)return;
  publishGraph([&]{
   [project move:from to:to];
-  while(from!=to){
-   unsigned next=from<to?from+1:from-1;
-   std::swap(voices[from],voices[next]);
-   from=next;
-  }
+  voices.move(from,to);
  });
 }
 void removeTrack(NSInteger i){
-  require(i>=0&&i<published.load(),@"Unknown track");
+  require(i>=0&&i<voices.size(),@"Unknown track");
   std::unique_ptr<Track> retired;
   publishGraph([&]{
    if(i==selected())input.selected=0;
-   retired=std::move(voices[i]);
    [project remove:unsigned(i)];
-   const unsigned count=project.tracks.count;
-   for(unsigned j=i;j<count;j++)voices[j]=std::move(voices[j+1]);
-   published=count;
+   retired=voices.remove(unsigned(i));
    focusTrack();
   });
 }

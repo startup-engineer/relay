@@ -21,7 +21,8 @@ void measure(const char *name,unsigned n,unsigned voices=0){
     engine.transport.play();
     for(unsigned block=0;block<trials+100;++block){
         if(voices && block%(40000/n)==0){
-            for(auto &track:engine.voices){
+            for(unsigned i=0;i<engine.voices.size();++i){
+                auto *track=engine.voices[i];
                 track->sampler->stop();
                 for(unsigned v=0;v<voices;++v)track->sampler->midi(144,48,1,0);
             }
@@ -32,7 +33,7 @@ void measure(const char *name,unsigned n,unsigned voices=0){
         double us=std::chrono::duration<double,std::micro>(Clock::now()-start).count();
         assert(!error);
         if(block>=100)times[block-100]=us;
-        for(unsigned i=0;i<engine.published;++i){
+        for(unsigned i=0;i<engine.voices.size();++i){
             auto &track=*engine.voices[i];
             assert(!track.error);
             if(track.sampler)assert(track.sampler->activeVoices==voices);
@@ -46,18 +47,18 @@ void measure(const char *name,unsigned n,unsigned voices=0){
 }
 
 void samples(){
-    for(auto &track:engine.voices){
-        track=std::make_unique<Track>(engine.nextID++);
+    for(unsigned i=0;i<32;++i){
+        auto track=std::make_unique<Track>(engine.nextID++);
         track->sampler=std::make_unique<Sampler>();
         track->sample.pcm.resize(2*48000);
+        engine.voices.append(std::move(track));
     }
-    engine.published=32;
     for(unsigned n:{64u,128u,256u}){
-        for(auto &t:engine.voices){t->playing=false;t->sampler->stop();}
+        for(unsigned i=0;i<engine.voices.size();i++){engine.voices[i]->playing=false;engine.voices[i]->sampler->stop();}
         measure("idle",n);
-        for(auto &t:engine.voices)t->playing=true;
+        for(unsigned i=0;i<engine.voices.size();i++)engine.voices[i]->playing=true;
         measure("loops",n);
-        for(auto &t:engine.voices)t->playing=false;
+        for(unsigned i=0;i<engine.voices.size();i++)engine.voices[i]->playing=false;
         measure("mono",n,1);
         measure("four",n,4);
         measure("full",n,16);
@@ -65,11 +66,11 @@ void samples(){
         Clip dense;
         for(unsigned j=0;j<Clip::limit;++j)assert(dense.add(j*15,1,0,1));
         assert(dense.compile());
-        for(auto &t:engine.voices){t->sampler->stop();t->player.publish(dense);}
+        for(unsigned i=0;i<engine.voices.size();i++){engine.voices[i]->sampler->stop();engine.voices[i]->player.publish(dense);}
         auto before=engine.voices[0]->player.triggers.load();
         measure("sequencer",n);
         assert(engine.voices[0]->player.triggers.load()>before);
-        for(auto &t:engine.voices)t->player.publish(Clip{});
+        for(unsigned i=0;i<engine.voices.size();i++)engine.voices[i]->player.publish(Clip{});
     }
 }
 }

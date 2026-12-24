@@ -29,7 +29,7 @@ int main() { @autoreleasepool {
         word(project.bpm);
         word(unsigned(project.tracks.count));
         unsigned longest=0;
-        for(unsigned i=0;i<engine.published;++i) {
+        for(unsigned i=0;i<engine.voices.size();++i) {
             auto &v=*engine.voices[i];
             auto &map=v.slices;
             word(v.length());

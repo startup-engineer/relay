@@ -76,7 +76,7 @@ static void updateDeviceControls(){
 static Studio *studio;
 static void stopNotes(){
  input.panic=true;
- for(auto &v:engine.voices)if(v&&v->sampler)v->sampler->stop();
+ for(unsigned i=0;i<engine.voices.size();i++)if(auto &sampler=engine.voices[i]->sampler)sampler->stop();
  activity.stringValue=@"Panic   /   Released MIDI notes and sustain";
 }
 #include "SequenceControl.mm"
@@ -146,9 +146,9 @@ static id legacyCommand(NSDictionary *q){
 }
 static bool needsSavePrompt(){
  if(dirty)return true;
- if(!engine.published)return false;
+ if(!engine.voices.size())return false;
  if(!currentPath||![engine.project.selected isEqual:savedSelection])return true;
- for(unsigned i=0;i<engine.published;i++)if(engine.voices[i]->instrument.unit)return true;
+ for(unsigned i=0;i<engine.voices.size();i++)if(engine.voices[i]->instrument.unit)return true;
  return false;
 }
 // Keep presentation work out of the media loader. Page images are optional
@@ -189,8 +189,8 @@ static void markSaved(NSString *path,NSData *bytes=nil){
   label(list,@"Add an instrument or load a sample. Select its track to play from your keyboard.",NSMakeRect(30,110,760,25),14,muted);
  }
  NSInteger selected=engine.selected();
- NSMutableArray<TrackStrip*> *rows=[NSMutableArray arrayWithCapacity:engine.published.load()];
- for(unsigned i=0;i<engine.published;i++){
+ NSMutableArray<TrackStrip*> *rows=[NSMutableArray arrayWithCapacity:engine.voices.size()];
+ for(unsigned i=0;i<engine.voices.size();i++){
   TrackStrip *strip=[[TrackStrip alloc]initWithIndex:i];
   [strip showSelection:i==selected];
   [strip.wave seedImage:(__bridge CGImageRef)pages[@(i)] scale:scale];
@@ -206,7 +206,7 @@ static void markSaved(NSString *path,NSData *bytes=nil){
 }
 -(void)selectRow:(id)sender{[self focusRow:[sender tag]];}
 -(void)focusRow:(NSInteger)index{
- if(index<0||index>=engine.published)return;
+ if(index<0||index>=engine.voices.size())return;
  auto old=engine.selected();
  if(old!=NSNotFound&&old!=index)[scroll.rows[old] showSelection:NO];
  TrackStrip *strip=scroll.rows[index];
@@ -478,7 +478,7 @@ static void discoverInstruments(NSPopUpButton *menu){
   NSRect visible=scroll.documentVisibleRect;
   for(TrackStrip *strip in scroll.rows)
    if(NSIntersectsRect(strip.frame,visible))[strip.meter tick];
-  for(unsigned i=0;i<engine.published;i++)if(engine.voices[i]->error.load())master.stringValue=[NSString stringWithFormat:@"Track %d render error %d",i+1,engine.voices[i]->error.load()];
+  for(unsigned i=0;i<engine.voices.size();i++)if(engine.voices[i]->error.load())master.stringValue=[NSString stringWithFormat:@"Track %d render error %d",i+1,engine.voices[i]->error.load()];
 }
 @end
 // A callback may run during device setup but cannot access the unpublished engine.

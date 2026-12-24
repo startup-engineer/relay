@@ -165,14 +165,14 @@ static NSDictionary *initialPages(RelayProject *next,const SampleBatch &batch,do
 @implementation ClipLane
 -(NSInteger)tag{return _index;}
 -(void)mouseDown:(NSEvent*)e{
- if(_index>=engine.published)return;
+ if(_index>=engine.voices.size())return;
  auto target=NSApp.delegate;
  [NSApp sendAction:@selector(selectRow:) to:target from:self];
  if(e.clickCount==2)[NSApp sendAction:@selector(sequence:) to:target from:self];
 }
 -(void)dealloc{CGImageRelease(pageImage);}
 -(BOOL)pageIsCurrent{
- if(_index>=engine.published||!pageImage)return NO;
+ if(_index>=engine.voices.size()||!pageImage)return NO;
  auto &track=*engine.voices[_index];
  if(imageQuiet!=_quiet||imageRevision!=track.laneRevision||
     imageTempo!=engine.transport.bpm()||imageLoop!=track.playing.load())return NO;
@@ -191,7 +191,7 @@ static NSDictionary *initialPages(RelayProject *next,const SampleBatch &batch,do
  return [clip[@"loop"] boolValue]&&std::fmod(ticks,2*length)==0;
 }
 -(void)drawRect:(NSRect)rect{
- if(_index>=engine.published||NSIsEmptyRect(self.bounds))return;
+ if(_index>=engine.voices.size()||NSIsEmptyRect(self.bounds))return;
  NSRectClip(self.bounds);
  CGFloat scale=std::max(1.,self.window.backingScaleFactor);
  // Keep one backing-resolution page per lane. Scroll exposure only copies
@@ -256,7 +256,7 @@ static NSDictionary *initialPages(RelayProject *next,const SampleBatch &batch,do
 // Keep each lane and selection key addressable for keyboard navigation.
 // Materialize the heavier mixer controls once, on first exposure.
 -(void)prepareControls{
- if(_source||_wave.index>=engine.published)return;
+ if(_source||_wave.index>=engine.voices.size())return;
  using namespace Layout;
  unsigned i=_wave.index;
  auto &v=*engine.voices[i];
@@ -367,7 +367,7 @@ static Ruler *ruler;
   if(first!=page.first)self.needsDisplay=YES;
   first=page.first;revision=documentRevision;
   bool solo=false;
-  for(unsigned i=0;i<engine.published;i++)solo|=engine.voices[i]->mix.solo.load();
+  for(unsigned i=0;i<engine.voices.size();i++)solo|=engine.voices[i]->mix.solo.load();
   for(TrackStrip *strip in scroll.rows){
    ClipLane *wave=strip.wave;
    auto &mix=engine.voices[wave.index]->mix;
@@ -376,6 +376,6 @@ static Ruler *ruler;
    if(![wave pageIsCurrent])wave.needsDisplay=YES;
   }
  }
- moveLine(cursor,engine.published?sidebar+lane*page.fraction(now):-1);
+ moveLine(cursor,engine.voices.size()?sidebar+lane*page.fraction(now):-1);
 }
 @end

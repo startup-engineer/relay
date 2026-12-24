@@ -78,7 +78,7 @@ static NSDictionary *readTrack(unsigned i,bool includeParameters){
 }
 static NSDictionary *readProject(){
  NSMutableArray *rows=[NSMutableArray array];
- for(unsigned i=0;i<engine.published;i++)[rows addObject:readTrack(i,false)];
+ for(unsigned i=0;i<engine.voices.size();i++)[rows addObject:readTrack(i,false)];
  NSDictionary *status=legacyCommand(@{@"op":@"status"});
  return @{@"transport":[status dictionaryWithValuesForKeys:@[@"transportMode",@"transportFrame",@"bar",@"beat",@"tick",@"running"]],
           @"revision":projectRevision(),@"path":currentPath?:@"",@"selected":engine.project.selected,
@@ -159,7 +159,7 @@ static NSDictionary *fileCommand(NSDictionary *q){
   NSString *kind=textField(q,@"kind"),*source=textField(q,@"source");
   bool sample=[kind isEqual:@"sample"];
   require(sample?source.isAbsolutePath:[kind isEqual:@"instrument"],@"Use sample with an absolute path or instrument with a component basename");
-  require(engine.published<32,@"Maximum 32 tracks");
+  require(engine.voices.size()<32,@"Maximum 32 tracks");
   return scheduleOperation(op,^(MediaCompletion done){
    if(sample)[studio importSample:source completion:done];
    else{[studio importInstrument:source];done(nil);}
