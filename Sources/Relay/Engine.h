@@ -13,6 +13,8 @@ struct Track {
  explicit Track(uint64_t id):port(id){}
  MixChannel mix;
  std::vector<float> pcm;
+ std::array<float,872> waveform{};
+ std::vector<SliceMap> history;
  SliceMap slices; // main thread only
  std::unique_ptr<Sampler> sampler;
  unsigned length() const {return unsigned(pcm.size()/2);}
@@ -105,6 +107,10 @@ void decode(Track &v,NSString *path){
    v.pcm.insert(v.pcm.end(),buf,buf+2*n);
   }
   require(!v.pcm.empty(),@"Empty sample");
+  for(size_t i=0;i<v.waveform.size();i++){
+   size_t start=i*v.pcm.size()/v.waveform.size(),end=(i+1)*v.pcm.size()/v.waveform.size();
+   for(size_t j=start;j<end;j++)v.waveform[i]=std::max(v.waveform[i],fabsf(v.pcm[j]));
+  }
  }@finally{ExtAudioFileDispose(file);}
 }
 NSInteger selected(){

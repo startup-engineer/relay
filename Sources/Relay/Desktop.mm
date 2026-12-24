@@ -37,6 +37,7 @@ static void changed(NSString *message){
 static void alert(NSString *message){
  NSAlert *a=[NSAlert new];a.messageText=@"Relay";a.informativeText=message;[a runModal];
 }
+#include "SliceEditor.mm"
 @interface Monitor:Canvas
 @property NSInteger index;
 @property NSArray<NSNumber *> *peaks;
@@ -111,7 +112,10 @@ static id desktopCommand(NSDictionary *q){
 -(void)panic:(id)sender{stopNotes();}
 -(void)refresh{
  titleLabel.stringValue=currentPath?currentPath.lastPathComponent.stringByDeletingPathExtension:@"Untitled session";
- Canvas *list=[[Canvas alloc]initWithFrame:NSMakeRect(0,0,904,std::max(314.,engine.project.tracks.count*88.))];
+ [editorPanel bindSelection];
+ CGFloat available=editorPanel.hidden?458:190;
+ scroll.frame=NSMakeRect(28,184,904,available);
+ Canvas *list=[[Canvas alloc]initWithFrame:NSMakeRect(0,0,904,std::max(available,engine.project.tracks.count*88.))];
  if(!engine.project.tracks.count){
   label(list,@"Start with a sound",NSMakeRect(30,86,500,36),24,white);
   label(list,@"Choose an instrument above or load a sample from your Mac.",NSMakeRect(30,132,680,25),14,dim);
@@ -122,14 +126,14 @@ static id desktopCommand(NSDictionary *q){
   auto row=panel(list,NSMakeRect(0,i*88,894,80),active?0x283b3b:0x22262e);
   label(row,[NSString stringWithFormat:@"%02d",i+1],NSMakeRect(14,28,34,24),16,active?mint:dim);
   label(row,t[@"name"],NSMakeRect(52,13,199,24),16,white);
-  label(row,v.instrument.unit?@"AU INSTRUMENT":@"SAMPLE  /  LOOP",NSMakeRect(52,45,150,19),11,active?mint:dim);
+  label(row,v.instrument.unit?@"AU INSTRUMENT":@"SAMPLER",NSMakeRect(52,45,150,19),11,active?mint:dim);
   button(row,active?@"Selected":@"Select",NSMakeRect(238,10,94,31),@selector(selectRow:),i);
   button(row,v.instrument.unit?@"Editor":v.playing?@"Loop on":@"Loop off",NSMakeRect(238,41,94,31),@selector(play:),i);
   if(!v.instrument.unit){
    Monitor *wave=[[Monitor alloc]initWithFrame:NSMakeRect(346,14,164,50)];wave.index=i;
    NSMutableArray *peaks=[NSMutableArray array];
    for(int j=0;j<54;j++){
-    float a=0;for(size_t k=j*v.pcm.size()/54;k<(j+1)*v.pcm.size()/54;k++)a=std::max(a,fabsf(v.pcm[k]));
+    float a=0;for(size_t k=j*872/54;k<(j+1)*872/54;k++)a=std::max(a,v.waveform[k]);
     [peaks addObject:@(a)];
    }
    wave.peaks=peaks;[row addSubview:wave];
@@ -155,7 +159,7 @@ static id desktopCommand(NSDictionary *q){
   [self selectRow:b];
   @try{if(!v.window)v.window=v.instrument.editor();else [v.window makeKeyAndOrderFront:nil];}
   @catch(NSException *e){alert(e.reason);}
- }else{v.playing=!v.playing;if(v.playing)engine.transport.play();[self refresh];}
+ }else{v.playing=!v.playing;if(v.playing)engine.transport.play();changed(v.playing?@"Full loop enabled":@"Full loop disabled   /   Keyboard chops remain active");[self refresh];}
 }
 -(void)removeTrack:(id)sender{
  NSInteger i=engine.selected();if(i==NSNotFound)return;
@@ -230,10 +234,10 @@ static id desktopCommand(NSDictionary *q){
 }
 @end
 static void buildWindow(){
- mainWindow=[[NSWindow alloc]initWithContentRect:NSMakeRect(0,0,960,608) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable backing:NSBackingStoreBuffered defer:NO];
+ mainWindow=[[NSWindow alloc]initWithContentRect:NSMakeRect(0,0,960,712) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable backing:NSBackingStoreBuffered defer:NO];
  mainWindow.title=@"Relay";mainWindow.delegate=studio;mainWindow.releasedWhenClosed=NO;
  mainWindow.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
- Canvas *v=panel(nil,NSMakeRect(0,0,960,608),bg);mainWindow.contentView=v;
+ Canvas *v=panel(nil,NSMakeRect(0,0,960,712),bg);mainWindow.contentView=v;
  label(v,@"R E L A Y",NSMakeRect(28,24,115,24),16,mint);
  titleLabel=label(v,@"",NSMakeRect(150,18,388,38),24,white);
  button(v,@"New",NSMakeRect(569,19,80,32),@selector(openProject:),1);
@@ -263,10 +267,14 @@ static void buildWindow(){
  master=label(v,@"",NSMakeRect(541,160,390,20),12,mint);master.alignment=NSTextAlignmentRight;
  scroll=[[NSScrollView alloc]initWithFrame:NSMakeRect(28,190,904,334)];
  scroll.drawsBackground=NO;scroll.hasVerticalScroller=YES;[v addSubview:scroll];
- label(v,@"ACTIVITY",NSMakeRect(30,557,84,22),11,mint);
- activity=label(v,@"Session ready",NSMakeRect(122,553,804,26),14,white);
+ editorPanel=[[SliceEditor alloc]initWithFrame:NSMakeRect(28,387,904,254)];
+ editorPanel.wantsLayer=YES;editorPanel.layer.backgroundColor=ink(0x22262e).CGColor;
+ editorPanel.layer.cornerRadius=9;[v addSubview:editorPanel];
+ label(v,@"ACTIVITY",NSMakeRect(30,672,84,22),11,mint);
+ activity=label(v,@"Session ready",NSMakeRect(122,668,804,26),14,white);
  [studio refresh];[mainWindow center];[mainWindow makeKeyAndOrderFront:nil];[NSApp activateIgnoringOtherApps:YES];
  [NSTimer scheduledTimerWithTimeInterval:0.06 repeats:YES block:^(NSTimer *timer){
+  [editorPanel tick];
   auto box=input.selected.load()?&engine.current()->port:nullptr;
   double seconds=engine.transport.position()/rate;
   clockLabel.stringValue=[NSString stringWithFormat:@"%@  %02d:%05.2f",engine.transport.running()?@"▶":@"Ⅱ",int(seconds/60),fmod(seconds,60)];
