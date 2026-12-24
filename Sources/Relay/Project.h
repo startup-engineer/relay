@@ -19,7 +19,7 @@ struct MeterPeak {
 };
 
 // Only the main thread owns project documents. The renderer sees MixChannel instead.
-#ifdef RELAY_RUST_AUDIO
+#ifdef RELAY_RUST
 #include "LiveMix.h"
 #endif
 struct MixChannel {
@@ -28,7 +28,7 @@ struct MixChannel {
  std::atomic<bool> mute{false}, solo{false};
  void sum(const float *l,const float *r,float *left,float *right,size_t n,bool anySolo){
   float g=(mute.load()||(anySolo&&!solo.load()))?0:gain.load(),p=pan.load();
-#ifdef RELAY_RUST_AUDIO
+#ifdef RELAY_RUST
   const auto [highL,highR]=relay_sum(l,r,left,right,n,g,p);
 #else
   float gl=g*(1-std::max(0.f,p)),gr=g*(1+std::min(0.f,p)),highL=0,highR=0;

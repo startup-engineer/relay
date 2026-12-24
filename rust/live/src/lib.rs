@@ -2,6 +2,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 use relay_engine::mixer::{Channel, MAX_FRAMES};
 pub use relay_live_au::*;
+pub use relay_live_midi::*;
 use std::slice;
 
 #[repr(C)]

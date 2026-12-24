@@ -118,7 +118,7 @@ build/paint-test: tests/paint.mm Sources/Relay/StereoPath.mm Sources/Relay/Wavef
 	$(CXX) $(FLAGS) $< -o $@
 
 LIVE_LIB := rust/live/target/release/librelay_live.a
-LIVE_FLAGS := $(FLAGS) -DRELAY_RUST_AUDIO
+LIVE_FLAGS := $(FLAGS) -DRELAY_RUST
 .PHONY: live-lib test-live
 live-lib:
 	cargo build --manifest-path rust/live/Cargo.toml --offline --locked --release
@@ -131,9 +131,10 @@ build/live-relay: Sources/Relay/main.mm $(HOST_SOURCES) live-lib
 	@mkdir -p build
 	$(CXX) $(LIVE_FLAGS) $< $(CONTROLS) $(LIVE_LIB) -o $@
 
-test-live: build/live-engine build/live-relay
+test-live: build/live-midi build/live-engine build/live-relay
 	cargo test --manifest-path rust/live/Cargo.toml --offline --locked --release
 	python3 tests/engine.py build/live-engine
+	./build/live-midi
 
 build/test-live-au: tests/live-au.cpp Sources/Relay/LiveAU.h live-lib
 	@mkdir -p build
@@ -142,3 +143,7 @@ build/test-live-au: tests/live-au.cpp Sources/Relay/LiveAU.h live-lib
 .PHONY: test-live-au
 test-live-au: build/test-live-au
 	./build/test-live-au
+
+build/live-midi: tests/midi.cpp Sources/Relay/Midi.h Sources/Relay/Scheduler.h live-lib
+	@mkdir -p build
+	$(CXX) $(LIVE_FLAGS) $< $(LIVE_LIB) -o $@

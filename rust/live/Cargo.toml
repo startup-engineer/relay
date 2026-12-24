@@ -10,6 +10,7 @@ crate-type = ["staticlib"]
 [dependencies]
 relay-engine = { path = ".." }
 relay-live-au = { path = "../live-au" }
+relay-live-midi = { path = "../live-midi" }
 
 [profile.release]
 panic = "abort"

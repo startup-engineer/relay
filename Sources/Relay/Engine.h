@@ -5,7 +5,7 @@
 #include <memory>
 #include <unistd.h>
 
-#ifdef RELAY_RUST_AUDIO
+#ifdef RELAY_RUST
 #include "LiveAU.h"
 static constexpr auto sendInstrumentMIDI=relay_au_midi;
 #else
@@ -105,7 +105,7 @@ OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n
   v.player.until(n,sender(i));
   float *a=scratch[0],*b=scratch[1];
   if(v.instrument.unit){
-#ifdef RELAY_RUST_AUDIO
+#ifdef RELAY_RUST
    const auto status=relay_au_render(v.instrument.unit,ts,n,a,b);
    v.error=status==1?noErr:status;
    if(status){v.mix.peak=0;continue;}
@@ -133,7 +133,7 @@ OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n
   }
   v.mix.sum(a,b,left,right,n,solo);
  }
-#ifdef RELAY_RUST_AUDIO
+#ifdef RELAY_RUST
  masterPeak=relay_master(left,right,n);
 #else
  float high=0;
