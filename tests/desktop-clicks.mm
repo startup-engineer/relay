@@ -376,6 +376,9 @@ int main(){@autoreleasepool{
   engine.addTrack(@"offline.wav",@"sample",&silence);
  }
  [studio buildWindow];
+ assert([RelayStyle::plex(13).fontName isEqual:@"IBMPlexMono-Medium"]);
+ assert([RelayStyle::plex(19,true).fontName isEqual:@"IBMPlexMono-SemiBold"]);
+ assert(faderPosition(true,-1)==-50&&mixerValue(true,50)==1);
  checkRulerSeek();checkRegionGestures();
  presentationControls();presentationMotion();
  auto file=projectMenu(studio);
@@ -446,6 +449,11 @@ int main(){@autoreleasepool{
     characters:@" " charactersIgnoringModifiers:@" " isARepeat:repeat keyCode:49]];
  };
  space();expect(play);
+ bool startingDark=RelayStyle::dark();
+ auto originalRevision=documentRevision;
+ [studio toggleTheme:nil];expect(play);
+ assert(startingDark!=RelayStyle::dark()&&originalRevision==documentRevision);
+ [studio toggleTheme:nil];expect(play);
  space(YES);expect(play);
  engine.transport.advance(512);
  space();expect(pause);

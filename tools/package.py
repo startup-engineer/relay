@@ -21,6 +21,7 @@ def identity():
 
 
 def bundle(app, host, signer):
+    shutil.copytree(Path("Resources/Fonts"), app / "Contents/Resources/Fonts")
     helper = app / "Contents/Helpers/RelayChooser.app"
     for target, binary, name, info in [
         (helper, "build/RelayChooser", "RelayChooser", "Sources/Chooser/Info.plist"),

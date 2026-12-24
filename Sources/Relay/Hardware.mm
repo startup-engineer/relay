@@ -13,13 +13,13 @@ static RelayButton *toggleKey(NSView *view,NSString *name,NSRect frame,SEL actio
  key.target=view;return key;
 }
 
-// Only the controls use dB and percent. The project stores linear amplitude
+// Only the controls use dB and ±50 pan. The project stores linear amplitude
 // and signed pan. Preserve silence at the bottom of the gain fader.
 static double faderPosition(bool pan,double value){
- return pan?100*value:value>0?std::max(-60.,20*log10(value)):-60.;
+ return pan?50*value:value>0?std::max(-60.,20*log10(value)):-60.;
 }
 static double mixerValue(bool pan,double position){
- return pan?position/100.:position<=-60?0:pow(10.,position/20.);
+ return pan?position/50.:position<=-60?0:pow(10.,position/20.);
 }
 @interface TransportPanel:Canvas
 -(void)syncMode;
@@ -54,13 +54,22 @@ static void changeTempo(unsigned bpm){
  for(NSView *v in self.subviews){
   if(![v isKindOfClass:RelayButton.class])continue;
   RelayButton *key=(RelayButton*)v;
+  if(key.role==RelayKey::Play)key.hidden=selected==RelayKey::Play;
+  if(key.role==RelayKey::Pause)key.hidden=selected!=RelayKey::Play;
   BOOL active=key.role==selected;
   if(key.state!=active)key.state=active;
  }
 }
 -(void)drawRect:(NSRect)dirty{
- [[[NSGradient alloc]initWithStartingColor:ink(0xf2f0e9) endingColor:ink(0xdfddd4)]
-    drawInRect:self.bounds angle:90];
+ [ink(RelayStyle::Surface)setFill];NSRectFill(self.bounds);
+ [ink(RelayStyle::Rule)setFill];NSRectFill(NSMakeRect(0,63,NSWidth(self.bounds),1));
+ NSRectFill(NSMakeRect(110,22,1,20));
+ [ink(RelayStyle::Text)setStroke];
+ for(int j=0;j<3;j++){
+  auto path=[NSBezierPath bezierPath];path.lineWidth=3.5;
+  [path moveToPoint:NSMakePoint(17+j*6,j?41:35)];
+  [path lineToPoint:NSMakePoint(27+j*6,j==2?29:23)];[path stroke];
+ }
 }
 @end
 @interface TransportClock:Canvas
@@ -71,7 +80,7 @@ static void changeTempo(unsigned bpm){
 @end
 
 static NSString *mixReadout(BOOL pan,double value){
- if(pan)return fabs(value)<.005?@"C":[NSString stringWithFormat:@"%.0f %@",100*fabs(value),value<0?@"L":@"R"];
+ if(pan)return fabs(value)<.01?@"C":[NSString stringWithFormat:@"%+.0f",50*value];
  return value>0?[NSString stringWithFormat:@"%.1f",20*log10(value)]:@"−∞";
 }
 
@@ -80,15 +89,15 @@ static NSString *mixReadout(BOOL pan,double value){
 @implementation SelectorKey
 -(void)drawRect:(NSRect)dirty{
  NSRect box=NSInsetRect(self.bounds,2,2);
- [ink(0xf3f2eb)setFill];NSRectFill(box);
- [ink(0x9b9b91)setFill];NSFrameRect(box);
+ [ink(RelayStyle::CanvasFill)setFill];NSRectFill(box);
+ [ink(RelayStyle::Rule)setFill];NSFrameRect(box);
  NSDictionary *attrs=@{NSFontAttributeName:[NSFont systemFontOfSize:12 weight:NSFontWeightMedium],
-                       NSForegroundColorAttributeName:ink(0x292a26)};
+                       NSForegroundColorAttributeName:ink(RelayStyle::Text)};
  [self.titleOfSelectedItem drawInRect:NSMakeRect(10,round(NSMidY(box))-8,NSWidth(box)-26,16) withAttributes:attrs];
  CGFloat x=NSMaxX(box)-11,y=NSMidY(box);
  auto arrow=[NSBezierPath bezierPath];
  [arrow moveToPoint:NSMakePoint(x-4,y-2)];[arrow lineToPoint:NSMakePoint(x,y+2)];
  [arrow lineToPoint:NSMakePoint(x+4,y-2)];arrow.lineWidth=1.5;
- [ink(0x363731)setStroke];[arrow stroke];
+ [ink(RelayStyle::Text)setStroke];[arrow stroke];
 }
 @end

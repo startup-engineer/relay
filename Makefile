@@ -1,5 +1,5 @@
 CXX := xcrun clang++
-FLAGS := -std=c++17 -O2 -fobjc-arc -Wall -framework Cocoa -framework QuartzCore -framework UniformTypeIdentifiers -framework AudioToolbox -framework CoreMIDI -framework CoreAudio
+FLAGS := -std=c++17 -O2 -fobjc-arc -Wall -framework Cocoa -framework CoreText -framework QuartzCore -framework UniformTypeIdentifiers -framework AudioToolbox -framework CoreMIDI -framework CoreAudio
 CONTROLS := Sources/Controls/RelayControls.mm
 HOST_SOURCES := $(CONTROLS) Sources/Controls/RelayControls.h $(wildcard Sources/Relay/*.h Sources/Relay/*.mm)
 

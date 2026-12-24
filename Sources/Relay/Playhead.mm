@@ -8,7 +8,7 @@
 @end
 
 static Playhead *playhead(NSView *parent,CGFloat y,CGFloat height,unsigned color){
- Playhead *line=[[Playhead alloc]initWithFrame:NSMakeRect(0,y,2,height)];
+ Playhead *line=[[Playhead alloc]initWithFrame:NSMakeRect(0,y,1,height)];
  line.wantsLayer=YES;line.layer.backgroundColor=ink(color).CGColor;
  line.hidden=YES;[parent addSubview:line];return line;
 }

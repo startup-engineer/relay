@@ -94,8 +94,8 @@ static SliceEditor *editorPanel;
 // project can bind its sampler without constructing a menu and view hierarchy.
 -(void)prepareControls{
  if(heading)return;
- line=playhead(self,50,155,white);
- heading=label(self,@"",NSMakeRect(16,15,311,24),15,Layout::graphite);
+ line=playhead(self,50,155,RelayStyle::Accent);
+ heading=label(self,@"",NSMakeRect(16,15,311,24),15,Layout::graphite);heading.font=RelayStyle::plex(14);
  chokeButton=toggleKey(self,@"Choke",NSMakeRect(334,11,78,29),@selector(toggleChoke:));
  chokeButton.toolTip=@"Each new chop fades out the previous chop on this sampler only.";
 
@@ -142,7 +142,7 @@ static SliceEditor *editorPanel;
  displayedKey=-2;
  [self prepareControls];
  if(zoomMode>0)[self zoom:nil];
- heading.stringValue=[NSString stringWithFormat:@"SAMPLER    /    %.2f s    /    %@",t->length()/rate,engine.project.tracks[engine.selected()][@"name"]];
+ heading.stringValue=[NSString stringWithFormat:@"%@   ·   %.2f s",engine.project.tracks[engine.selected()][@"name"],t->length()/rate];
  chokeButton.state=t->sampler->choke.load()?NSControlStateValueOn:NSControlStateValueOff;
  [self updateKeyCount:129-t->slices.count];
  [first selectItemAtIndex:t->slices.root];undo.enabled=!t->history.empty();
@@ -207,7 +207,7 @@ static SliceEditor *editorPanel;
  const CGFloat width=[self span],scale=std::max(1.,self.window.backingScaleFactor);
  if(!waveform||scale!=cachedScale||width!=cachedWidth){
   cachedScale=scale;cachedWidth=width;
-  waveform=stereoPath(t->sample,view,NSMakeRect(16,53,width,128),scale,amplitude.doubleValue);
+  waveform=stereoPath(t->sample,view,NSMakeRect(16,71,width,110),scale,amplitude.doubleValue);
  }
  [NSGraphicsContext saveGraphicsState];NSRectClip(NSMakeRect(16,50,width,155));
  for(unsigned i=0;i<m.count;i++){
@@ -215,23 +215,21 @@ static SliceEditor *editorPanel;
   CGFloat w=std::min(16+width,[self xForEdge:m.edge[i+1]])-x;
   if(w<=0)continue;
   bool lit=active&(1u<<i);
-  [ink(lit?0x56594f:(i==focused?0x393c35:0x252821))setFill];
+  [ink(lit?RelayStyle::Rail:(i==focused?RelayStyle::Slice:RelayStyle::CanvasFill))setFill];
   NSRectFill(NSMakeRect(x,50,w,155));
-  if(w>20&&i==focused){
+  if(w>20){
+   Layout::type([NSString stringWithFormat:@"%02u",i+1],x+5,54,Layout::muted);
    NSString *key=noteName(m.root+i);
-   [key drawInRect:NSMakeRect(x+3,184,w-3,17) withAttributes:@{NSFontAttributeName:[NSFont monospacedSystemFontOfSize:w>34?11:9 weight:NSFontWeightMedium],NSForegroundColorAttributeName:ink(lit?white:dim)}];
+   [key drawInRect:NSMakeRect(x+3,184,w-3,17) withAttributes:@{NSFontAttributeName:[NSFont monospacedSystemFontOfSize:w>34?11:9 weight:NSFontWeightMedium],NSForegroundColorAttributeName:ink(i==focused?white:dim)}];
   }
  }
- [ink(0x4a4c44)setFill];
- for(int y=57;y<180;y+=12)
-  for(int x=22;x<16+width;x+=12)NSRectFill(NSMakeRect(x,y,1,1));
- [ink(0x53564d)setFill];
- for(int y:{85,149})NSRectFill(NSMakeRect(16,y,width,1/scale));
- [waveform drawWithColor:ink(0xedece1)];
+ [waveform drawWithColor:ink(Layout::graphite)];
  for(unsigned i=1;i<m.count;i++){
   CGFloat x=[self xForEdge:m.edge[i]];
-  [ink(i==drag?white:0xaaa99f)setFill];NSRectFill(NSMakeRect(x,50,1,155));
-  NSRectFill(NSMakeRect(x-3,50,7,6));
+  [ink(i==drag?white:RelayStyle::Rail)setFill];NSRectFill(NSMakeRect(x,50,1,155));
+  auto marker=[NSBezierPath bezierPath];
+  [marker moveToPoint:NSMakePoint(x,50)];[marker lineToPoint:NSMakePoint(x+6,50)];
+  [marker lineToPoint:NSMakePoint(x,56)];[marker fill];
  }
  [NSGraphicsContext restoreGraphicsState];
 }

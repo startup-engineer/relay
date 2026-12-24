@@ -100,8 +100,8 @@ static double laneHeight(unsigned i){
    NSRectFillUsingOperation(box,NSCompositingOperationSourceOver);
   }
   [ink(preview?0xbc4815:Layout::graphite)setFill];
-  NSFrameRectWithWidth(box,1.5);
-  for(double edge:{x,NSMaxX(box)-3})NSRectFill(NSMakeRect(edge,NSMidY(box)-6,3,12));
+  NSFrameRectWithWidth(box,.8);
+  for(double edge:{x,NSMaxX(box)-1})NSRectFill(NSMakeRect(edge,NSMidY(box)-4,1,8));
  });
 }
 -(NSMenu*)regionMenu:(NSEvent*)event{
