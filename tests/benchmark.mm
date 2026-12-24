@@ -61,6 +61,15 @@ void samples(){
         measure("mono",n,1);
         measure("four",n,4);
         measure("full",n,16);
+        // Exercise scheduling on all tracks without hitting a mapped sampler key.
+        Clip dense;
+        for(unsigned j=0;j<Clip::limit;++j)assert(dense.add(j*15,1,0,1));
+        assert(dense.compile());
+        for(auto &t:engine.voices){t->sampler->stop();t->player.publish(dense);}
+        auto before=engine.voices[0]->player.triggers.load();
+        measure("sequencer",n);
+        assert(engine.voices[0]->player.triggers.load()>before);
+        for(auto &t:engine.voices)t->player.publish(Clip{});
     }
 }
 }
