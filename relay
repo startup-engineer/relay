@@ -1,62 +1,178 @@
 #!/usr/bin/env python3
 """Relay's local JSON control client. One running host per checkout."""
-import fcntl,json,os,sys,time,subprocess,uuid
+import fcntl
+import json
+import os
 from pathlib import Path
-base=Path(__file__).resolve().parent
-os.chdir(base)
+import subprocess
+import sys
+import time
+import uuid
+
+base = Path(__file__).resolve().parent
 os.umask(0o077)
-root=Path(os.environ.get('RELAY_HOME',base/'.local'/'session'))
-root.mkdir(parents=True,exist_ok=True)
-args=sys.argv[1:]
-if not args:
- sys.exit('relay open|offline|probe PLUGIN / plugins / status / play|pause|stop / tempo BPM / clip TRACK / clip-set TRACK REVISION FILE / clip-double TRACK REVISION / panic / tracks / select TRACK_ID / list [filter] / get ID / set ID VALUE / save|restore SLOT / capture SECONDS / quit')
-op=args[0]
-if op=='plugins':
- print('\n'.join(sorted(p.stem for p in Path('/Library/Audio/Plug-Ins/Components').glob('*.component'))))
- sys.exit()
+root = Path(os.environ.get("RELAY_HOME", base / ".local" / "session")).absolute()
+
+# Entries name wire fields in positional order. A patch adds top-level fields.
+arguments = {
+    "commands": "", "project": "", "track": "track", "operation": "operation",
+    "project-new": "revision", "project-open": "revision path",
+    "project-save": "revision", "project-save-as": "revision path",
+    "track-add": "revision kind source", "track-remove": "track revision",
+    "track-rename": "track revision name", "track-move": "track revision index",
+    "track-mix": "track revision patch", "sampler-set": "track revision patch",
+    "sampler-preview": "track revision slice",
+    "select": "track", "clip": "track", "clip-set": "track revision clip",
+    "clip-double": "track revision", "tempo": "bpm", "get": "id",
+    "set": "id value", "save": "slot", "restore": "slot", "capture": "seconds",
+    "status": "", "play": "", "pause": "", "stop": "", "panic": "",
+    "tracks": "", "quit": "",
+}
+
+
+def fail(code, message):
+    print(json.dumps({"error": message, "code": code}))
+    sys.exit(1)
+
+
+def read_object(source):
+    if source == "-":
+        value = json.load(sys.stdin)
+    elif source.lstrip().startswith("{"):
+        value = json.loads(source)
+    else:
+        value = json.loads(Path(source).expanduser().read_text())
+    if not isinstance(value, dict):
+        raise ValueError("Expected a JSON object")
+    return value
+
+
+def command(op, args):
+    if op == "request":
+        if len(args) != 1:
+            raise ValueError("Usage: relay request JSON")
+        q = read_object(args[0])
+        if "key" in q or not isinstance(q.get("op"), str) or not q["op"]:
+            raise ValueError("Supply an op string and omit the internal request key")
+        return q
+    if op == "list" and len(args) <= 1:
+        return {"op": "list"}
+    if op not in arguments:
+        raise ValueError("Unknown command. Run relay --help")
+    discard = op in ("project-open", "project-new") and "--discard" in args
+    if discard:
+        args = args.copy()
+        args.remove("--discard")
+    fields = arguments[op].split()
+    if len(args) != len(fields):
+        raise ValueError(f"Usage: relay {op} {arguments[op].upper()}".rstrip())
+    q = dict(zip(fields, args), op=op)
+    if discard:
+        q["discard"] = True
+    if op == "track-add" and q["kind"] not in ("sample", "instrument"):
+        raise ValueError("Choose sample or instrument")
+    for field in fields:
+        value = q[field]
+        if field in ("index", "slice", "id", "bpm"):
+            q[field] = int(value)
+        elif field in ("value", "seconds"):
+            q[field] = float(value)
+        elif field == "path" or (field == "source" and q["kind"] == "sample"):
+            if not value:
+                raise ValueError("Supply a file path")
+            q[field] = str(Path(value).expanduser().absolute())
+        elif field == "clip":
+            q[field] = read_object(value)
+        elif field == "patch":
+            patch = read_object(q.pop(field))
+            if patch.keys() & {"op", "key", "track", "revision"}:
+                raise ValueError("A patch cannot override command or target fields")
+            q.update(patch)
+    return q
+
+
 def lock(name):
- f=(root/name).open('a')
- try:fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
- except BlockingIOError:sys.exit('Relay busy: '+name)
- return f
-if op in ('open','probe','offline'):
- if len(args)!=2:sys.exit('Supply the plugin basename')
- subprocess.run(['make','-s'],check=True)
- if op!='probe':
-  guard=lock('host.lock')
-  os.set_inheritable(guard.fileno(),True)
-  (root/'request.json').unlink(missing_ok=True)
- os.execv('build/relay',['relay',op,args[1],str(root)])
-guard=lock('client.lock')
-try:
- f=(root/'host.lock').open('a')
- fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
- sys.exit('Start ./relay open Serum2 or ./relay offline Serum2 first')
-except BlockingIOError:pass
-q=dict(op=op,key=uuid.uuid4().hex)
-try:
- if op in ('select','clip','clip-set','clip-double'):q['track']=args[1]
- if op in ('clip-set','clip-double'):q['revision']=args[2]
- if op=='clip-set':
-  data=sys.stdin if args[3]=='-' else Path(args[3]).open()
-  with data:q['clip']=json.load(data)
- if op=='tempo':q['bpm']=int(args[1])
- if op in ('get','set'):q['id']=int(args[1])
- if op=='set':q['value']=float(args[2])
- if op in ('save','restore'):q['slot']=args[1]
- if op=='capture':q['seconds']=float(args[1])
-except (IndexError,ValueError,OSError):sys.exit('Invalid command arguments')
-tmp=root/'pending'
-tmp.write_text(json.dumps(q,allow_nan=False))
-tmp.replace(root/'request.json')
-for _ in range(250):
- time.sleep(.02)
- try:r=json.loads((root/'response.json').read_text())
- except FileNotFoundError:continue
- if r['key']!=q['key']:continue
- result=r['result']
- if op=='list' and len(args)>1 and isinstance(result,list):
-  result=[p for p in result if args[1].lower() in p['name'].lower()]
- print(json.dumps(result,indent=2))
- sys.exit(int(isinstance(result,dict) and 'error' in result))
-sys.exit('Host timeout')
+    f = (root / name).open("a")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        f.close()
+        fail("busy", f"Relay busy: {name}")
+    return f
+
+
+def exchange(q):
+    key = uuid.uuid4().hex
+    payload = json.dumps(dict(q, key=key), allow_nan=False)
+    with lock("client.lock"), (root / "host.lock").open("a") as host:
+        try:
+            fcntl.flock(host, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            pass
+        else:
+            fail("no_host", "Start Relay first")
+        tmp = root / "pending"
+        tmp.write_text(payload)
+        tmp.replace(root / "request.json")
+        for _ in range(250):
+            time.sleep(.02)
+            try:
+                reply = json.loads((root / "response.json").read_text())
+            except FileNotFoundError:
+                continue
+            if reply["key"] == key:
+                return reply["result"]
+        fail("timeout", "Host timeout. Verify state before retrying")
+
+
+def run(op, args):
+    if op in ("--help", "-h"):
+        print("relay open|offline|probe PLUGIN / plugins / list [filter] / request JSON / wait ID")
+        for name, fields in arguments.items():
+            option = " [--discard]" if name in ("project-new", "project-open") else ""
+            print(f"relay {name} {fields.upper()}{option}".rstrip())
+        print("PATCH, CLIP and JSON accept an inline object, a file or - for stdin.")
+        return
+    if op == "plugins":
+        path = Path("/Library/Audio/Plug-Ins/Components")
+        print("\n".join(sorted(p.stem for p in path.glob("*.component"))))
+        return
+    root.mkdir(parents=True, exist_ok=True)
+    if op in ("open", "probe", "offline"):
+        if len(args) != 1:
+            raise ValueError("Supply the plugin basename")
+        os.chdir(base)
+        subprocess.run(["make", "-s"], check=True)
+        if op != "probe":
+            guard = lock("host.lock")
+            os.set_inheritable(guard.fileno(), True)
+            (root / "request.json").unlink(missing_ok=True)
+        os.execv("build/relay", ["relay", op, args[0], str(root)])
+    q = command("operation" if op == "wait" else op, args)
+    result = exchange(q)
+    if op == "wait":
+        # Each exchange releases the client lock while the host works.
+        while isinstance(result, dict) and result.get("status") == "pending" and "error" not in result:
+            time.sleep(.1)
+            result = exchange(q)
+    if op == "list" and args and isinstance(result, list):
+        result = [p for p in result if args[0].lower() in p["name"].lower()]
+    failed = isinstance(result, dict) and ("error" in result or result.get("status") == "failed")
+    if failed:
+        result.setdefault("code", "host_error")
+        result.setdefault("error", "Operation failed")
+    print(json.dumps(result, indent=2))
+    sys.exit(int(failed))
+
+
+if __name__ == "__main__":
+    try:
+        if len(sys.argv) < 2:
+            raise ValueError("Run relay --help for available commands")
+        run(sys.argv[1], sys.argv[2:])
+    except ValueError as exc:
+        fail("invalid_arguments", str(exc))
+    except OSError as exc:
+        fail("io_error", str(exc))
+    except subprocess.CalledProcessError:
+        fail("build_failed", "Could not build Relay")

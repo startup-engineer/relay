@@ -1,0 +1,90 @@
+"""Exercise the actual client against an isolated file-channel fixture, no audio host."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import time
+
+client = Path(__file__).resolve().parents[1] / "relay"
+
+
+def check(args, requests=(), *, stdin="", error=None):
+    with subprocess.Popen([client, *args], cwd=home, env=dict(os.environ, RELAY_HOME=str(home)),
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as proc:
+        proc.stdin.write(stdin)
+        proc.stdin.close()
+        proc.stdin = None
+        path = home / "request.json"
+        keys = set()
+        for expected, response in requests:
+            deadline = time.monotonic() + 3
+            while not path.exists():
+                assert time.monotonic() < deadline and proc.poll() is None, args
+                time.sleep(.005)
+            wire = json.loads(path.read_text())
+            path.unlink()
+            key = wire.pop("key")
+            assert key and key not in keys
+            keys.add(key)
+            assert wire == expected, (args, wire, expected)
+            reply = home / "reply"
+            reply.write_text(json.dumps({"key": key, "result": response}))
+            reply.replace(home / "response.json")
+        output = json.loads(proc.communicate(timeout=3)[0])
+        assert not path.exists(), args
+        assert bool(proc.returncode) == bool(error), (args, output)
+        if error:
+            assert output["code"] == error and output["error"], output
+        return output
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    home = Path(tmp).resolve()
+    check(["status"], error="no_host")
+    host = (home / "host.lock").open("a")
+    fcntl.flock(host, fcntl.LOCK_EX)
+    rev = {"revision": "0001"}
+    track = {"track": "abc", **rev}
+    project = {**rev, "path": str(home / "One.relayproject")}
+    clip = {"notes": []}
+    (home / "patch.json").write_text('{"gain":0.6}')
+    for args, fields in [
+        (["commands"], {}), (["project"], {}), (["track", "abc"], {"track": "abc"}),
+        (["operation", "id"], {"operation": "id"}),
+        (["project-new", "0001"], rev),
+        (["project-new", "0001", "--discard"], {**rev, "discard": True}),
+        (["project-open", "0001", "One.relayproject"], project),
+        (["project-open", "--discard", "0001", "One.relayproject"], {**project, "discard": True}),
+        (["project-save", "0001"], rev),
+        (["project-save-as", "0001", "One.relayproject"], project),
+        (["track-add", "0001", "sample", "input.wav"],
+         {**rev, "source": str(home / "input.wav"), "kind": "sample"}),
+        (["track-add", "0001", "instrument", "Serum2"], {**rev, "source": "Serum2", "kind": "instrument"}),
+        (["track-remove", "abc", "0001"], track),
+        (["track-rename", "abc", "0001", "Glass & Sub"], {**track, "name": "Glass & Sub"}),
+        (["track-move", "abc", "0001", "2"], {**track, "index": 2}),
+        (["track-mix", "abc", "0001", "patch.json"], {**track, "gain": .6}),
+        (["sampler-set", "abc", "0001", '{"choke":true}'], {**track, "choke": True}),
+        (["sampler-preview", "abc", "0001", "0"], {**track, "slice": 0}),
+        (["clip-set", "abc", "0001", "-"], {**track, "clip": clip}),
+        (["set", "11", ".5"], {"id": 11, "value": .5}),
+    ]:
+        check(args, [({"op": args[0], **fields}, {"ok": True})], stdin=json.dumps(clip))
+    for args in [
+        ["project-save-as", "0001", "foo", "--replace"],
+        ["sampler-set", "abc", "0001", '{"track":"xyz"}'],
+        ["track-mix", "abc", "0001", '{"op":"quit"}'],
+        ["track-move", "abc", "0001", "1.5"], ["request", '{"op":"status","key":"test"}'],
+    ]:
+        check(args, error="invalid_arguments")
+    stale = {"code": "stale_revision", "error": "stale"}
+    check(["request", "-"], [({"op": "test"}, stale)], stdin='{"op":"test"}', error="stale_revision")
+    query = {"op": "operation", "operation": "job"}
+    pending = {"operation": "job", "status": "pending"}
+    success = {"operation": "job", "status": "succeeded"}
+    assert check(["wait", "job"], [(query, pending), (query, success)]) == success
+    check(["wait", "job"], [(query, {**stale, "status": "failed"})], error="stale_revision")
+    host.close()
+    print("PASS: isolated CLI protocol, revisions, paths, patches, waits and structured errors")
