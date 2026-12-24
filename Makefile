@@ -1,6 +1,6 @@
 CXX := xcrun clang++
 FLAGS := -std=c++17 -O2 -fobjc-arc -Wall -framework Cocoa -framework UniformTypeIdentifiers -framework AudioToolbox -framework CoreMIDI -framework CoreAudio
-build/relay: Sources/Relay/main.mm Sources/Relay/Midi.h Sources/Relay/Engine.h Sources/Relay/Project.h Sources/Relay/Desktop.mm Makefile
+build/relay: Sources/Relay/main.mm Sources/Relay/Instrument.h Sources/Relay/Midi.h Sources/Relay/Engine.h Sources/Relay/Project.h Sources/Relay/Desktop.mm Makefile
 	@mkdir -p build
 	$(CXX) $(FLAGS) $< -o $@
 test: build/relay build/project-test build/engine-test

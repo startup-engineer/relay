@@ -43,8 +43,8 @@ static void alert(NSString *message){
 @end
 @implementation Monitor
 -(void)drawRect:(NSRect)rect{
- if(self.index<0||self.index>=published.load())return;
- auto &v=*voices[self.index];CGFloat w=self.bounds.size.width,h=self.bounds.size.height;
+ if(self.index<0||self.index>=engine.published.load())return;
+ auto &v=*engine.voices[self.index];CGFloat w=self.bounds.size.width,h=self.bounds.size.height;
  [ink(0x111419)setFill];NSRectFill(self.bounds);
  if(self.peaks){
   int x=v.pcm.empty()?0:w*v.position.load()/v.pcm.size();
@@ -66,57 +66,59 @@ static void alert(NSString *message){
 @end
 static Studio *studio;
 static void stopNotes(){
- for(unsigned i=0;i<published;i++)voices[i]->inbox.panic=true;
+ for(unsigned i=0;i<engine.published;i++)engine.voices[i]->inbox.panic=true;
  activity.stringValue=@"Panic   /   Released MIDI notes and sustain";
 }
 static id desktopCommand(NSDictionary *q){
  NSString *op=q[@"op"];
+ auto track=engine.current();
+ auto au=track?&track->instrument:nullptr;
  if([op isEqual:@"panic"]){stopNotes();return @{@"ok":@YES};}
  if([op isEqual:@"status"]||[op isEqual:@"tracks"]){
   NSMutableArray *rows=[NSMutableArray array];
-  for(NSDictionary *t in project.tracks)[rows addObject:[t dictionaryWithValuesForKeys:@[@"id",@"kind",@"source",@"name",@"mute",@"solo",@"gain",@"pan"]]];
+  for(NSDictionary *t in engine.project.tracks)[rows addObject:[t dictionaryWithValuesForKeys:@[@"id",@"kind",@"source",@"name",@"mute",@"solo",@"gain",@"pan"]]];
   auto box=midiTarget.load();
   return @{@"midiOn":@(box?box->on.load():0),@"midiOff":@(box?box->off.load():0),
-   @"midiDrops":@(box?box->drops.load():0),@"midiErrors":@(box?box->failures.load():0),@"peak":@(masterPeak.load()),@"tracks":rows,@"selected":project.selected,@"plugin":plugin?:@"",@"parameters":@(params.count),@"audio":@(output!=nullptr),@"rate":@(rate),@"frames":@(frames.load()),@"midiSources":@(sources),@"pid":@(getpid()),@"dirty":@(dirty)};
+   @"midiDrops":@(box?box->drops.load():0),@"midiErrors":@(box?box->failures.load():0),@"peak":@(engine.masterPeak.load()),@"tracks":rows,@"selected":engine.project.selected,@"plugin":au&&au->plugin?au->plugin:@"",@"parameters":@(au?au->params.count:0),@"audio":@(output!=nullptr),@"rate":@(rate),@"frames":@(frames.load()),@"midiSources":@(sources),@"pid":@(getpid()),@"dirty":@(dirty)};
  }
  if([op isEqual:@"select"]){
-  require([[project.tracks valueForKey:@"id"] containsObject:q[@"track"]],@"Unknown track");
-  project.selected=q[@"track"];focusTrack();[studio refresh];return desktopCommand(@{@"op":@"status"});
+  require([[engine.project.tracks valueForKey:@"id"] containsObject:q[@"track"]],@"Unknown track");
+  engine.project.selected=q[@"track"];engine.focusTrack();[studio refresh];return desktopCommand(@{@"op":@"status"});
  }
  if([op isEqual:@"quit"]){dispatch_async(dispatch_get_main_queue(),^{[NSApp terminate:nil];});return @{@"ok":@YES};}
- if([op isEqual:@"capture"])return command(q);
- require(unit,@"Select an instrument track first");
+ if([op isEqual:@"capture"])return capture([q[@"seconds"] doubleValue]);
+ require(au&&au->unit,@"Select an instrument track first");
  if([op isEqual:@"save"]||[op isEqual:@"restore"]){
   require([q[@"slot"] length]<=14,@"Use up to 14 characters for desktop snapshots");
   NSMutableDictionary *request=[q mutableCopy];
-  request[@"slot"]=[NSString stringWithFormat:@"D%@X%@",[project.selected stringByReplacingOccurrencesOfString:@"-" withString:@""],q[@"slot"]];
-  id r=command(request);
-  if([op isEqual:@"restore"]){voices[selected()]->changes=edits;changed(@"Agent restored a track snapshot");}
+  request[@"slot"]=[NSString stringWithFormat:@"D%@X%@",[engine.project.selected stringByReplacingOccurrencesOfString:@"-" withString:@""],q[@"slot"]];
+  id r=au->command(request);
+  if([op isEqual:@"restore"]){changed(@"Agent restored a track snapshot");}
   return r;
  }
- id r=command(q);
- if([op isEqual:@"set"])changed([NSString stringWithFormat:@"Agent   /   %@     Parameter %@ → %@",plugin,q[@"id"],r[@"value"]]);
+ id r=au->command(q);
+ if([op isEqual:@"set"])changed([NSString stringWithFormat:@"Agent   /   %@     Parameter %@ → %@",au->plugin,q[@"id"],r[@"value"]]);
  return r;
 }
 @implementation Studio
 -(void)panic:(id)sender{stopNotes();}
 -(void)refresh{
  titleLabel.stringValue=currentPath?currentPath.lastPathComponent.stringByDeletingPathExtension:@"Untitled session";
- Canvas *list=[[Canvas alloc]initWithFrame:NSMakeRect(0,0,904,std::max(314.,project.tracks.count*88.))];
- if(!project.tracks.count){
+ Canvas *list=[[Canvas alloc]initWithFrame:NSMakeRect(0,0,904,std::max(314.,engine.project.tracks.count*88.))];
+ if(!engine.project.tracks.count){
   label(list,@"Start with a sound",NSMakeRect(30,86,500,36),24,white);
   label(list,@"Choose an instrument above or load a sample from your Mac.",NSMakeRect(30,132,680,25),14,dim);
   label(list,@"Select a track to route your MIDI keyboard to it.",NSMakeRect(30,160,680,25),14,dim);
  }
- for(unsigned i=0;i<published;i++){
-  auto t=project.tracks[i];auto &v=*voices[i];BOOL active=selected()==i;
+ for(unsigned i=0;i<engine.published;i++){
+  auto t=engine.project.tracks[i];auto &v=*engine.voices[i];BOOL active=engine.selected()==i;
   auto row=panel(list,NSMakeRect(0,i*88,894,80),active?0x283b3b:0x22262e);
   label(row,[NSString stringWithFormat:@"%02d",i+1],NSMakeRect(14,28,34,24),16,active?mint:dim);
   label(row,t[@"name"],NSMakeRect(52,13,199,24),16,white);
-  label(row,v.au?@"AU INSTRUMENT":@"SAMPLE  /  LOOP",NSMakeRect(52,45,150,19),11,active?mint:dim);
+  label(row,v.instrument.unit?@"AU INSTRUMENT":@"SAMPLE  /  LOOP",NSMakeRect(52,45,150,19),11,active?mint:dim);
   button(row,active?@"Selected":@"Select",NSMakeRect(238,10,94,31),@selector(selectRow:),i);
-  button(row,v.au?@"Editor":v.playing?@"Pause":@"Play",NSMakeRect(238,41,94,31),@selector(play:),i);
-  if(!v.au){
+  button(row,v.instrument.unit?@"Editor":v.playing?@"Pause":@"Play",NSMakeRect(238,41,94,31),@selector(play:),i);
+  if(!v.instrument.unit){
    Monitor *wave=[[Monitor alloc]initWithFrame:NSMakeRect(346,14,164,50)];wave.index=i;
    NSMutableArray *peaks=[NSMutableArray array];
    for(int j=0;j<54;j++){
@@ -137,44 +139,37 @@ static id desktopCommand(NSDictionary *q){
   Monitor *m=[[Monitor alloc]initWithFrame:NSMakeRect(800,34,76,10)];m.index=i;[row addSubview:m];
  }
  scroll.documentView=list;
- if(selected()!=NSNotFound)[list scrollRectToVisible:NSMakeRect(0,selected()*88,880,80)];
+ if(engine.selected()!=NSNotFound)[list scrollRectToVisible:NSMakeRect(0,engine.selected()*88,880,80)];
 }
--(void)selectRow:(NSButton*)b{project.selected=project.tracks[b.tag][@"id"];focusTrack();[self refresh];}
+-(void)selectRow:(NSButton*)b{engine.project.selected=engine.project.tracks[b.tag][@"id"];engine.focusTrack();[self refresh];}
 -(void)play:(NSButton*)b{
- auto &v=*voices[b.tag];
- if(v.au){
+ auto &v=*engine.voices[b.tag];
+ if(v.instrument.unit){
   [self selectRow:b];
-  @try{if(!v.window)v.window=editor();else [v.window makeKeyAndOrderFront:nil];}
+  @try{if(!v.window)v.window=v.instrument.editor();else [v.window makeKeyAndOrderFront:nil];}
   @catch(NSException *e){alert(e.reason);}
  }else{v.playing=!v.playing;[self refresh];}
 }
 -(void)removeTrack:(id)sender{
- NSInteger i=selected();if(i==NSNotFound)return;
- NSAlert *a=[NSAlert new];a.messageText=[@"Remove track “" stringByAppendingFormat:@"%@”?",project.tracks[i][@"name"]];
+ NSInteger i=engine.selected();if(i==NSNotFound)return;
+ NSAlert *a=[NSAlert new];a.messageText=[@"Remove track “" stringByAppendingFormat:@"%@”?",engine.project.tracks[i][@"name"]];
  [a addButtonWithTitle:@"Cancel"];[a addButtonWithTitle:@"Remove"];
  if([a runModal]!=NSAlertSecondButtonReturn)return;
  @try{
-  if(output)check(AudioOutputUnitStop(output),@"Pause");
-  midiTarget=nullptr;while(midiReaders.load())usleep(100);
-  [project.tracks removeObjectAtIndex:i];
-  --published;
-  for(unsigned j=i;j<published;j++)voices[j]=std::move(voices[j+1]);
-  voices[published].reset();project.selected=project.tracks.firstObject[@"id"]?:@"";
-  focusTrack();[self refresh];changed(@"Track removed");
-  if(output)check(AudioOutputUnitStart(output),@"Restart");
+  engine.removeTrack(i);[self refresh];changed(@"Track removed");
  }@catch(NSException *e){alert(e.reason);}
 }
 -(void)loops:(NSButton*)b{
- for(unsigned i=0;i<published;i++)if(!voices[i]->au)voices[i]->playing=b.tag==1;
+ for(unsigned i=0;i<engine.published;i++)if(!engine.voices[i]->instrument.unit)engine.voices[i]->playing=b.tag==1;
  [self refresh];
 }
 -(void)slide:(NSSlider*)s{
- auto t=project.tracks[s.tag/2];t[s.tag%2?@"pan":@"gain"]=@(s.doubleValue);
- syncMix(*voices[s.tag/2],t);changed([NSString stringWithFormat:@"%@    /    %@  %.2f",t[@"name"],s.tag%2?@"Pan":@"Level",s.doubleValue]);
+ auto t=engine.project.tracks[s.tag/2];t[s.tag%2?@"pan":@"gain"]=@(s.doubleValue);
+ engine.syncMix(*engine.voices[s.tag/2],t);changed([NSString stringWithFormat:@"%@    /    %@  %.2f",t[@"name"],s.tag%2?@"Pan":@"Level",s.doubleValue]);
 }
 -(void)toggle:(NSButton*)b{
- auto t=project.tracks[b.tag/2];t[b.tag%2?@"solo":@"mute"]=@(b.state==NSControlStateValueOn);
- syncMix(*voices[b.tag/2],t);changed(@"Updated mix");
+ auto t=engine.project.tracks[b.tag/2];t[b.tag%2?@"solo":@"mute"]=@(b.state==NSControlStateValueOn);
+ engine.syncMix(*engine.voices[b.tag/2],t);changed(@"Updated mix");
 }
 -(void)add:(NSButton*)b{
  NSString *source=picker.titleOfSelectedItem;
@@ -183,12 +178,12 @@ static id desktopCommand(NSDictionary *q){
   if([p runModal]!=NSModalResponseOK)return;source=p.URL.path;
  }
  if(!source)return;
- @try{addTrack(source,b.tag==1?@"sample":@"instrument");changed([@"Added   /   " stringByAppendingString:source.lastPathComponent]);[self refresh];}
+ @try{engine.addTrack(source,b.tag==1?@"sample":@"instrument");changed([@"Added   /   " stringByAppendingString:source.lastPathComponent]);[self refresh];}
  @catch(NSException *e){alert(e.reason);}
 }
 -(BOOL)write:(NSString*)path{
  @try{
-  saveProject(path);currentPath=path;dirty=NO;mainWindow.documentEdited=NO;
+  engine.saveProject(path);currentPath=path;dirty=NO;mainWindow.documentEdited=NO;
   activity.stringValue=[@"Saved   /   " stringByAppendingString:path];[self refresh];return YES;
  }@catch(NSException *e){alert(e.reason);return NO;}
 }
@@ -199,7 +194,7 @@ static id desktopCommand(NSDictionary *q){
 }
 -(BOOL)save:(id)sender{return currentPath?[self write:currentPath]:[self saveAs:sender];}
 -(BOOL)canLeave{
- if(!dirty&&!project.tracks.count)return YES;
+ if(!dirty&&!engine.project.tracks.count)return YES;
  NSAlert *a=[NSAlert new];a.messageText=@"Save this session before leaving?";
  a.informativeText=@"Instrument editor changes may not be marked as unsaved.";
  [a addButtonWithTitle:@"Save"];[a addButtonWithTitle:@"Cancel"];[a addButtonWithTitle:@"Discard"];
@@ -213,7 +208,7 @@ static id desktopCommand(NSDictionary *q){
  }
  if(![self canLeave])return;
  @try{
-  replaceProject(path?[RelayProject read:[NSDictionary dictionaryWithContentsOfFile:path]]:[RelayProject new]);
+  engine.replaceProject(path?[RelayProject read:[NSDictionary dictionaryWithContentsOfFile:path]]:[RelayProject new]);
   currentPath=path;dirty=NO;mainWindow.documentEdited=NO;activity.stringValue=path?:@"New session";[self refresh];
  }@catch(NSException *e){alert(e.reason);}
 }
@@ -263,10 +258,10 @@ static void buildWindow(){
  [NSTimer scheduledTimerWithTimeInterval:0.06 repeats:YES block:^(NSTimer *timer){
   auto box=midiTarget.load();
   counts.stringValue=box?[NSString stringWithFormat:@"MIDI   %u on   /   %u off",box->on.load(),box->off.load()]:@"No MIDI target";
-  master.stringValue=output?[NSString stringWithFormat:@"%.0f Hz     /     %d MIDI sources     /     MASTER   %.1f dBFS",rate,sources,20*log10(std::max(.00001f,masterPeak.load()))]:@"Audio unavailable   /   Reopen Relay to retry";
+  master.stringValue=output?[NSString stringWithFormat:@"%.0f Hz     /     %d MIDI sources     /     MASTER   %.1f dBFS",rate,sources,20*log10(std::max(.00001f,engine.masterPeak.load()))]:@"Audio unavailable   /   Reopen Relay to retry";
   for(NSView *row in [scroll.documentView subviews])
    for(NSView *m in row.subviews)if([m isKindOfClass:Monitor.class])m.needsDisplay=YES;
-  for(unsigned i=0;i<published;i++)if(voices[i]->error.load())master.stringValue=[NSString stringWithFormat:@"Track %d render error %d",i+1,voices[i]->error.load()];
+  for(unsigned i=0;i<engine.published;i++)if(engine.voices[i]->error.load())master.stringValue=[NSString stringWithFormat:@"Track %d render error %d",i+1,engine.voices[i]->error.load()];
  }];
 }
 static int desktopMain(){
@@ -278,7 +273,7 @@ static int desktopMain(){
  int fd=open(local(@"host.lock").fileSystemRepresentation,O_CREAT|O_RDWR|O_CLOEXEC,0600);
  if(fd<0||flock(fd,LOCK_EX|LOCK_NB)){alert(@"Relay is already running or the session is unavailable.");return 1;}
  [[NSFileManager defaultManager]removeItemAtPath:local(@"request.json") error:nil];
- project=[RelayProject new];studio=[Studio new];NSApp.delegate=studio;
+ engine.project=[RelayProject new];studio=[Studio new];NSApp.delegate=studio;
  NSMenu *menu=[NSMenu new];NSMenuItem *item=[menu addItemWithTitle:@"Relay" action:NULL keyEquivalent:@""];
  item.submenu=[NSMenu new];[item.submenu addItemWithTitle:@"Quit Relay" action:@selector(terminate:) keyEquivalent:@"q"];
  NSMenuItem *edit=[menu addItemWithTitle:@"Edit" action:NULL keyEquivalent:@""];

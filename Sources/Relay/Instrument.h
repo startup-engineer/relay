@@ -1,0 +1,172 @@
+#pragma once
+// Each AU owns its parameter catalog, editor factory and snapshot overrides.
+// Only the standalone offline probe may use the direct factory fallback.
+struct Instrument {
+ AudioUnit unit=nullptr;
+ AudioComponentPlugInInterface *direct=nullptr;
+ AudioComponentDescription desc{};
+ NSString *plugin=nil;
+ NSArray *params=nil;
+ NSMutableDictionary *edits=[NSMutableDictionary dictionary];
+ id<AUCocoaUIBase> factory=nil;
+ Instrument()=default;
+ Instrument(const Instrument&)=delete;
+ ~Instrument(){
+  factory=nil;
+  if(unit){AudioUnitUninitialize(unit);AudioComponentInstanceDispose(unit);}
+ }
+
+template <typename R,typename... T,typename... A>
+OSStatus invoke(int selector,R (*fn)(AudioUnit,T...),AudioUnit u,A... args){
+ if(!direct)return fn(u,args...);
+ auto method=reinterpret_cast<R(*)(void*,T...)>(direct->Lookup(selector));
+ return method?method(direct,args...):kAudio_UnimplementedError;
+}
+void load(NSString *name){
+ require(name.length && [name isEqual:name.lastPathComponent],@"Use a component basename");
+ plugin=name;
+ NSString *path=[NSString stringWithFormat:@"/Library/Audio/Plug-Ins/Components/%@.component",name];
+ NSBundle *bundle=[NSBundle bundleWithPath:path];
+ NSDictionary *meta=[bundle.infoDictionary[@"AudioComponents"] firstObject];
+ require(meta!=nil,@"Missing AUv2 metadata");
+ desc={code(meta[@"type"]),code(meta[@"subtype"]),code(meta[@"manufacturer"]),0,0};
+ AudioComponent c=AudioComponentFindNext(nullptr,&desc);
+ if(!c){
+  void *lib=dlopen(bundle.executablePath.fileSystemRepresentation,RTLD_NOW);
+  require(lib!=nullptr,@"Cannot load component binary");
+  NSString *sym=meta[@"factoryFunction"];require(sym.length,@"Missing factory name");
+  auto factory=(AudioComponentFactoryFunction)dlsym(lib,sym.UTF8String);
+  require(factory!=nullptr,@"Cannot find AU factory");
+  c=AudioComponentRegister(&desc,(__bridge CFStringRef)meta[@"name"],[meta[@"version"] unsignedIntValue],factory);
+  if(!c&&probing){
+   direct=factory(&desc);require(direct!=nullptr,@"No AU factory instance");
+   AudioComponentInstance noInstance={};check(direct->Open(direct,noInstance),@"Offline open");return;
+  }
+ }
+ require(c!=nullptr,@"Registration failed");
+ check(AudioComponentInstanceNew(c,&unit),@"Instantiate");
+}
+NSArray *catalog(){
+ UInt32 n=0;check(invoke(kAudioUnitGetPropertyInfoSelect,AudioUnitGetPropertyInfo,unit,kAudioUnitProperty_ParameterList,0,0,&n,nullptr),@"List");
+ std::vector<UInt32> ids(n/4);
+ if(n)check(invoke(kAudioUnitGetPropertySelect,AudioUnitGetProperty,unit,kAudioUnitProperty_ParameterList,0,0,ids.data(),&n),@"IDs");
+ NSMutableArray *out=[NSMutableArray array];
+ for(auto i:ids){
+  AudioUnitParameterInfo p={};UInt32 size=sizeof(p);
+  if(invoke(kAudioUnitGetPropertySelect,AudioUnitGetProperty,unit,kAudioUnitProperty_ParameterInfo,0,i,&p,&size))continue;
+  NSString *label=(p.flags&kAudioUnitParameterFlag_HasCFNameString)&&p.cfNameString?[(__bridge NSString*)p.cfNameString copy]:[NSString stringWithUTF8String:p.name];
+  if(p.cfNameString&&(p.flags&kAudioUnitParameterFlag_CFNameRelease))CFRelease(p.cfNameString);
+  if(!std::isfinite(p.minValue)||!std::isfinite(p.maxValue))continue;
+  [out addObject:@{@"id":@(i),@"name":label?:@"?",@"min":@(p.minValue),@"max":@(p.maxValue),@"unit":@(p.unit),@"write":@((bool)(p.flags&kAudioUnitParameterFlag_IsWritable))}];
+ }
+ return out;
+}
+float get(UInt32 i){float v;check(invoke(kAudioUnitGetParameterSelect,AudioUnitGetParameter,unit,i,0,0,&v),@"Read");return v;}
+NSDictionary *readParam(UInt32 i){
+ float v=get(i);AudioUnitParameterStringFromValue s={i,&v,nullptr};UInt32 n=sizeof(s);
+ NSString *label=@"";
+ if(!invoke(kAudioUnitGetPropertySelect,AudioUnitGetProperty,unit,kAudioUnitProperty_ParameterStringFromValue,0,0,&s,&n)&&s.outString)label=CFBridgingRelease(s.outString);
+ return @{@"id":@(i),@"value":@(v),@"display":label};
+}
+void setParam(UInt32 i,float v){
+ for(NSDictionary *p in params)if([p[@"id"] unsignedIntValue]==i){
+  require([p[@"write"] boolValue]&&v>=[p[@"min"] floatValue]&&v<=[p[@"max"] floatValue],@"Outside writable range");
+  check(invoke(kAudioUnitSetParameterSelect,AudioUnitSetParameter,unit,i,0,0,v,0),@"Write");return;
+ }
+ require(false,@"Unknown parameter");
+}
+NSDictionary *snapshot(){
+ CFPropertyListRef state=nullptr;UInt32 n=sizeof(state);
+ check(invoke(kAudioUnitGetPropertySelect,AudioUnitGetProperty,unit,kAudioUnitProperty_ClassInfo,0,0,&state,&n),@"Snapshot");
+ require(state!=nullptr,@"Empty state");return CFBridgingRelease(state);
+}
+void restore(NSDictionary *state){
+ require([state isKindOfClass:NSDictionary.class]&&(direct||([state[@"subtype"] unsignedIntValue]==desc.componentSubType&&[state[@"manufacturer"] unsignedIntValue]==desc.componentManufacturer)),@"Snapshot belongs to another plugin");
+ CFPropertyListRef value=(__bridge CFPropertyListRef)state;
+ check(invoke(kAudioUnitSetPropertySelect,AudioUnitSetProperty,unit,kAudioUnitProperty_ClassInfo,0,0,&value,sizeof(value)),@"Restore");
+}
+void initUnit(){
+ AudioStreamBasicDescription fmt={rate,kAudioFormatLinearPCM,kAudioFormatFlagsNativeFloatPacked|kAudioFormatFlagIsNonInterleaved,4,1,4,2,32,0};
+ if(desc.componentType!=kAudioUnitType_MusicDevice)check(invoke(kAudioUnitSetPropertySelect,AudioUnitSetProperty,unit,kAudioUnitProperty_StreamFormat,1,0,&fmt,sizeof(fmt)),@"Stereo input");
+ check(invoke(kAudioUnitSetPropertySelect,AudioUnitSetProperty,unit,kAudioUnitProperty_StreamFormat,2,0,&fmt,sizeof(fmt)),@"Stereo output");
+ check(invoke(kAudioUnitInitializeSelect,AudioUnitInitialize,unit),@"Initialize");
+ params=catalog();
+}
+NSDictionary *probe(){
+ NSMutableDictionary *r=[@{@"plugin":plugin,@"parameters":@(params.count),@"mode":direct?@"offline":@"system"} mutableCopy];
+ @try{
+ auto state=snapshot();
+ NSData *data=[NSPropertyListSerialization dataWithPropertyList:state format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
+ require(data.length>0,@"State not serializable");
+ r[@"stateBytes"]=@(data.length);
+ for(NSDictionary *p in params){
+  if(![p[@"write"] boolValue])continue;
+  UInt32 i=[p[@"id"] unsignedIntValue];float lo=[p[@"min"] floatValue],hi=[p[@"max"] floatValue];
+  if(hi-lo<0.5)continue;
+  float before=get(i);if(!std::isfinite(before))continue;
+  setParam(i,before>(hi+lo)/2?lo:hi);
+  float changed=get(i);
+  restore([NSPropertyListSerialization propertyListWithData:data options:0 format:nil error:nil]);
+  float after=get(i);
+  r[@"test"]=@{@"name":p[@"name"],@"before":@(before),@"changed":@(changed),@"after":@(after)};
+  r[@"verified"]=@(fabs(after-before)<0.0001&&fabs(changed-before)>0.0001);
+  break;
+ }
+ }@catch(NSException *e){r[@"error"]=e.reason;}
+ return r;
+}
+NSWindow *editor(){
+ UInt32 n=0;check(AudioUnitGetPropertyInfo(unit,kAudioUnitProperty_CocoaUI,0,0,&n,nullptr),@"Cocoa UI");
+ require(n>=sizeof(AudioUnitCocoaViewInfo),@"No AU editor");
+ std::vector<char> bytes(n);auto info=(AudioUnitCocoaViewInfo*)bytes.data();
+ check(AudioUnitGetProperty(unit,kAudioUnitProperty_CocoaUI,0,0,info,&n),@"Editor info");
+ NSBundle *bundle=[NSBundle bundleWithURL:(__bridge NSURL*)info->mCocoaAUViewBundleLocation];
+ [bundle load];
+
+ factory=[[[bundle classNamed:(__bridge NSString*)info->mCocoaAUViewClass[0]] alloc] init];
+ NSView *view=[factory uiViewForAudioUnit:unit withSize:NSMakeSize(980,720)];
+ require(view!=nil,@"Cannot open editor");
+ NSWindow *window;
+ window=[[NSWindow alloc] initWithContentRect:view.bounds styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable backing:NSBackingStoreBuffered defer:NO];
+ window.releasedWhenClosed=NO;
+ window.title=[@"Relay  /  " stringByAppendingString:plugin];
+ window.contentView=view;[window center];[window makeKeyAndOrderFront:nil];[NSApp activateIgnoringOtherApps:YES];
+ if(!desktop)[[NSNotificationCenter defaultCenter]addObserverForName:NSWindowWillCloseNotification object:window queue:nil usingBlock:^(NSNotification*){quitting=true;}];
+ return window;
+}
+NSString *slot(NSString *name){
+ require([name isKindOfClass:NSString.class]&&name.length&&name.length<=48&&[name rangeOfCharacterFromSet:NSCharacterSet.alphanumericCharacterSet.invertedSet].location==NSNotFound,@"Use an alphanumeric slot");
+ return local([NSString stringWithFormat:@"%@-%@-%@.plist",plugin,probing?@"offline":@"live",name]);
+}
+
+void save(NSString *name){
+ auto state=snapshot();
+ NSMutableDictionary *values=[NSMutableDictionary dictionary];
+ for(NSString *key in edits)values[key]=@(get((UInt32)key.longLongValue));
+ NSDictionary *doc=@{@"state":state,@"overrides":values,@"component":plugin};
+ require([doc writeToFile:slot(name) atomically:YES],@"Snapshot save failed");
+}
+void recall(NSString *name){
+ auto state=[NSDictionary dictionaryWithContentsOfFile:slot(name)];
+ require([state[@"component"] isEqual:plugin],@"Missing or incompatible snapshot");
+ restore(state[@"state"]);
+ edits=[state[@"overrides"] mutableCopy];
+ for(NSString *key in edits)setParam((UInt32)key.longLongValue,[edits[key] floatValue]);
+}
+id command(NSDictionary *q){
+ NSString *op=q[@"op"];UInt32 i=[q[@"id"] unsignedIntValue];
+ if([op isEqual:@"status"])return @{@"plugin":plugin,@"parameters":@(params.count),@"audio":@(output!=nullptr),@"rate":@(rate),@"frames":@(frames.load()),@"midiSources":@(sources),@"pid":@(getpid())};
+ if([op isEqual:@"list"])return params;
+ if([op isEqual:@"get"]||[op isEqual:@"set"]){
+  require([q[@"id"] isKindOfClass:NSNumber.class],@"Missing ID");
+  if([op isEqual:@"set"]){require([q[@"value"] isKindOfClass:NSNumber.class],@"Missing value");setParam(i,[q[@"value"] floatValue]);edits[[q[@"id"] stringValue]]=@YES;}
+  return readParam(i);
+ }
+ if([op isEqual:@"save"])save(q[@"slot"]);
+ else if([op isEqual:@"restore"])recall(q[@"slot"]);
+ else if([op isEqual:@"capture"])return capture([q[@"seconds"] doubleValue]);
+ else if([op isEqual:@"quit"])quitting=true;
+ else require(false,@"Unsupported request");
+ return @{@"ok":@YES};
+}
+};
