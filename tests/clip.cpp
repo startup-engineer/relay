@@ -1,9 +1,17 @@
+#include "../Sources/Relay/Timeline.h"
 #include "../Sources/Relay/Clip.h"
 #include "../Sources/Relay/Sampler.h"
 #include <cassert>
 #include <thread>
 #include <cstdio>
 int main(){
+    auto page=Timeline::at(10*BeatClock::bar);
+    assert(page.first==8*BeatClock::bar&&page.fraction(12*BeatClock::bar)==.5);
+    int repeats=0;
+    page.cycles(3*BeatClock::bar,true,[&](double t){assert(t==(6+3*repeats++)*BeatClock::bar);});
+    assert(repeats==4);
+    page.cycles(8*BeatClock::bar,false,[](double){assert(false);});
+    page.cycles(16*BeatClock::bar,false,[](double t){assert(t==0);});
     Clip c;
     assert(!c.add(0,0,0,1)&&!c.add(0,1,128,1));
     assert(c.add(0,c.length,0,1)&&c.compile());

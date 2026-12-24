@@ -5,19 +5,34 @@
 #include <algorithm>
 #include <cmath>
 
+// One render producer, one UI consumer. The consumer only ever writes zero.
+// A failed comparison means it just drained the previous peak.
+struct MeterPeak {
+ static_assert(std::atomic<float>::is_always_lock_free);
+ std::atomic<float> value{0};
+ void publish(float next){
+  float old=value.load(std::memory_order_relaxed);
+  if(next>old&&!value.compare_exchange_strong(old,next,std::memory_order_relaxed))
+   value.store(next,std::memory_order_relaxed);
+ }
+ float drain(){return value.exchange(0,std::memory_order_relaxed);}
+};
+
 // Only the main thread owns project documents. The renderer sees MixChannel instead.
 struct MixChannel {
  std::atomic<float> gain{0.6f}, pan{0}, peak{0};
+ MeterPeak meters[2];
  std::atomic<bool> mute{false}, solo{false};
  void sum(const float *l,const float *r,float *left,float *right,size_t n,bool anySolo){
   float g=(mute.load()||(anySolo&&!solo.load()))?0:gain.load(),p=pan.load();
-  float gl=g*(1-std::max(0.f,p)),gr=g*(1+std::min(0.f,p)),high=0;
+  float gl=g*(1-std::max(0.f,p)),gr=g*(1+std::min(0.f,p)),highL=0,highR=0;
   for(size_t i=0;i<n;i++){
    float a=l[i]*gl,b=r[i]*gr;
    left[i]+=a;right[i]+=b;
-   high=std::max(high,std::max(std::abs(a),std::abs(b)));
+   highL=std::max(highL,std::abs(a));highR=std::max(highR,std::abs(b));
   }
-  peak.store(high);
+  peak.store(std::max(highL,highR));
+  meters[0].publish(highL);meters[1].publish(highR);
  }
 };
 

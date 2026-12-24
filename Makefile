@@ -63,7 +63,7 @@ build/sampler-test: tests/sampler.cpp Sources/Relay/Sampler.h
 build/sample-file-test: tests/sample-file.mm build/relay
 	$(CXX) $(FLAGS) $< -o $@
 
-build/clip-test: tests/clip.cpp Sources/Relay/Clip.h Sources/Relay/Transport.h Sources/Relay/BeatClock.h Sources/Relay/Sampler.h
+build/clip-test: tests/clip.cpp Sources/Relay/Timeline.h Sources/Relay/Clip.h Sources/Relay/Transport.h Sources/Relay/BeatClock.h Sources/Relay/Sampler.h
 	@mkdir -p build
 	$(CXX) -std=c++17 -O2 -Wall $< -o $@
 
