@@ -148,6 +148,23 @@ int main(int argc,char **argv){@autoreleasepool{
  visual.stop();visual.advance(512,4072);assert(visual.displayFrame(4100,.5)==0);
  visual.play();visual.advance(64);assert(visual.displayFrame(9000,.5)==64);
  puts("PASS: display interpolation, output stall, pause, rewind and missing host timestamps");
+ // Force each boundary between a command and the callback that observes it.
+ using Mode=Transport::Mode;
+ Transport transition;
+ transition.pause();assert(transition.mode()==Mode::Stopped);
+ transition.play();transition.pause();assert(transition.mode()==Mode::Paused&&transition.position()==0);
+ transition.play();transition.advance(512,1000);
+ transition.stop();
+ assert(transition.mode()==Mode::Stopped&&transition.position()==0&&transition.displayFrame(1500,1)==0);
+ transition.pause();assert(transition.mode()==Mode::Stopped);
+ transition.play();assert(transition.mode()==Mode::Playing&&transition.position()==0);
+ assert(transition.advance(256,2000).rewind&&transition.position()==256);
+ transition.pause();transition.pause();assert(transition.mode()==Mode::Paused&&transition.position()==256);
+ assert(transition.setTempo(120)&&transition.mode()==Mode::Paused);
+ assert(transition.setTempo(135)&&transition.mode()==Mode::Stopped&&transition.position()==0);
+ assert(transition.advance(128).rewind);
+ transition.stop();assert(transition.advance(128).rewind);
+ puts("PASS: explicit modes before and after callback acknowledgment");
  Transport clock;
  assert(!clock.advance(64).running);
  clock.play();assert(clock.advance(17).start==0&&clock.position()==17);

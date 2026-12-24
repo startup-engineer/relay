@@ -7,8 +7,21 @@
 // One control thread, one audio thread. A generation preserves a stop/rewind
 // even if Play is requested again before the next callback.
 class Transport {
-    // Bit 0 is play, bits 1..9 are BPM, bits 10..63 are the rewind generation.
-    std::atomic<uint64_t> request{120u<<1};
+public:
+    enum class Mode : uint64_t { Stopped, Playing, Paused };
+private:
+    // One writer publishes the entire command. A render callback may still
+    // finish a prior command, but cannot change the requested mode.
+    static constexpr uint64_t modeMask=3, tempoShift=2, epochShift=11;
+    static constexpr uint64_t epochStep=1ull<<epochShift;
+    static constexpr unsigned tempo(uint64_t word){return unsigned(word>>tempoShift)&511;}
+    static constexpr Mode decode(uint64_t word){return Mode(word&modeMask);}
+    std::atomic<uint64_t> request{120u<<tempoShift};
+    std::atomic<uint64_t> presentedEpoch{0};
+    void rewindTo(unsigned bpm){
+        auto next=(request.load()&~(epochStep-1))+epochStep;
+        request.store(next|(uint64_t(bpm)<<tempoShift));
+    }
     uint64_t generation=0, cursor=0;
     bool wasRunning=false;
     std::atomic<uint64_t> visible{0},runStart{0};
@@ -16,27 +29,37 @@ class Transport {
     // Only the UI may retry a read. The audio thread never waits on drawing.
     std::atomic<uint64_t> sequence{0},hostTime{0},firstFrame{0};
 public:
-    unsigned bpm() const {return unsigned(request.load()>>1)&511;}
-    // Tempo edits start a new epoch. Publish the new speed with the rewind.
+    unsigned bpm() const {return tempo(request.load());}
     bool setTempo(unsigned value) {
         if(value<30||value>300)return false;
-        if(value!=bpm()){request.store(((request.load()>>10)+1)*1024+(value<<1));}
+        if(value!=bpm())rewindTo(value);
         return true;
     }
     struct Block { uint64_t start; bool running, rewind; unsigned bpm; };
 
-    void play()  { request.fetch_or(1); }
-    void pause() { request.fetch_and(~uint64_t(1)); }
-    void stop()  { request.store((request.load() & ~uint64_t(1))+1024); }
-    bool running() const { return request.load() & 1; }
-    uint64_t position() const { return visible.load(); }
+    Mode mode() const {return decode(request.load());}
+    void play() {request.store((request.load()&~modeMask)|uint64_t(Mode::Playing));}
+    void pause() {
+        auto word=request.load();
+        if(decode(word)==Mode::Playing)
+            request.store((word&~modeMask)|uint64_t(Mode::Paused));
+    }
+    void stop() {rewindTo(bpm());}
+    bool running() const {return mode()==Mode::Playing;}
+    uint64_t position() const {
+        // The new origin is effective even before the next audio callback.
+        if(presentedEpoch.load()!=(request.load()>>epochShift))return 0;
+        return visible.load();
+    }
 
     double displayFrame(uint64_t target,double framesPerHostTick) const {
         for(int attempt=0;attempt<3;++attempt){
             auto stamp=sequence.load();
             if(stamp&1)continue;
             auto host=hostTime.load(),first=firstFrame.load(),end=visible.load(),floor=runStart.load();
+            auto epoch=presentedEpoch.load();
             if(sequence.load()!=stamp)continue;
+            if(epoch!=(request.load()>>epochShift))return 0;
             if(!host||!target||first==end)return double(end);
             double delta=target>=host?double(target-host):-double(host-target);
             // Never advance beyond rendered audio if output stalls.
@@ -47,10 +70,10 @@ public:
 
     Block advance(unsigned frames,uint64_t presentation=0) {
         const auto command=request.load();
-        const auto speed=unsigned(command>>1)&511;
-        bool rewind=(command>>10)!=generation;
-        if(rewind) {generation=command>>10; cursor=0;}
-        Block block{cursor,bool(command&1),rewind,speed};
+        const auto speed=tempo(command);
+        bool rewind=(command>>epochShift)!=generation;
+        if(rewind) {generation=command>>epochShift; cursor=0;}
+        Block block{cursor,decode(command)==Mode::Playing,rewind,speed};
         // Keep presenting the final queued block until the DAC reaches its end.
         // On resume a future timestamp must never move the display backwards.
         bool resume=block.running&&!wasRunning;
@@ -62,6 +85,7 @@ public:
         firstFrame=block.start;
         hostTime=presentation;
         visible.store(cursor);
+        if(rewind)presentedEpoch.store(generation);
         ++sequence;
         return block;
     }
