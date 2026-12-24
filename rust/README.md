@@ -46,3 +46,15 @@ The sampler test reuses the arithmetic fixture from the native sampler tests. Ac
 Run `cargo run --offline --release --example publication_cost` to time the start of 10,000 callbacks with and without full-capacity updates. This measures the reader and initial scheduling only. It excludes publication on the control thread, thread contention, device I/O, plug-in work and event dispatch.
 
 Next, measure multiple tracks under concurrent edit load before host integration. Preserve a separate plug-in isolation plan because native plug-ins can terminate their process.
+
+## Read-only project comparison on macOS
+
+For a trusted local project containing only sampler tracks, run this from the crate directory with the Command Line Tools installed.
+
+```sh
+RELAY_TEST_PROJECT="/absolute/path/to/session.relayproject" cargo test --offline --locked --release --test project -- --ignored --nocapture
+```
+
+The opt-in test uses Relay's existing project reader and sample decoder at 44.1 kHz. It rejects instrument tracks before loading any plug-ins. Prepared PCM, normalized cuts, clip and mixer settings and a native reference mix pass through a private pipe. Rust builds a separate session and checks both channels of every frame plus each block's pre-clamp peak within 0.00001. The test runs 512-frame blocks through the first wrap of the longest source. It keeps decoded samples and both engines' test data in memory, so larger projects require extra RAM. Nothing is played, exported or saved to the project.
+
+This validates offline rendering of already decoded material. A primary live engine still needs device and MIDI integration, plug-in hosting, project changes during playback, and hardware tests for callback deadlines and latency. The test does not measure those or independently validate the shared decoder.
