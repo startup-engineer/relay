@@ -7,9 +7,9 @@
 @property unsigned paints;
 @end
 @implementation CountingLane
--(void)paintPage:(CGFloat)scale{
+-(void)paintPage:(CGFloat)scale at:(double)tick{
  self.paints++;
- [super paintPage:scale];
+ [super paintPage:scale at:tick];
 }
 @end
 
@@ -46,6 +46,25 @@ static bool laneContained(){
  lane.first+=Timeline::span;
  [lane drawRect:lane.bounds];
  assert(lane.paints==2&&pixels!=expected);
+ auto right=pixels;
+ std::fill(pixels.begin(),pixels.end(),0);
+ lane.first=1.5*Timeline::span;
+ [lane drawRect:lane.bounds];
+ assert(lane.paints==2);
+ for(int y=0;y<height;y++){
+  int start=y*width+pad,half=Layout::lane/2;
+  for(int x=0;x<half;x++){
+   assert(pixels[start+x]==expected[start+half+x]);
+   assert(pixels[start+half+x]==right[start+x]);
+  }
+  assert(!pixels[start-1]&&!pixels[start+Layout::lane]);
+ }
+ // An exact half-pixel tie must not leave a transparent seam.
+ std::fill(pixels.begin(),pixels.end(),0);
+ lane.first=Timeline::span+Timeline::span*0.5/Layout::lane;
+ [lane drawRect:lane.bounds];
+ for(int x=0;x<Layout::lane;x++)assert(pixels[width*10+pad+x]);
+ lane.first=2*Timeline::span;
  lane.quiet=YES;
  [lane drawRect:lane.bounds];
  assert(lane.paints==3);
@@ -229,7 +248,7 @@ int main(int argc,char **argv){@autoreleasepool{
  assert(engine.voices.size()==2&&engine.voices[0]->sample.pcm.size()>0);
  if(!laneContained()){fprintf(stderr,"Clip painted over track controls\n");return 1;}
  NSDictionary *diagnostics=desktopCommand(@{@"op":@"status"});
- assert([diagnostics[@"uiStages"][@"lanePaint"][@"count"] unsignedIntValue]==7);
+ assert([diagnostics[@"uiStages"][@"lanePaint"][@"count"] unsignedIntValue]==9);
  puts("PASS: continuous clip fills, repeat seams and bounded partial cycles");
  auto stereo=stereoPath(engine.current()->sample,{0,engine.current()->length()},NSMakeRect(0,0,200,80),2);
  assert(stereo->samples.front().y==20&&stereo->samples.back().y==60);
