@@ -7,6 +7,15 @@
 int main(){
     auto page=Timeline::at(10*BeatClock::bar);
     assert(page.first==8*BeatClock::bar&&page.fraction(12*BeatClock::bar)==.5);
+    Timeline full{0,20*BeatClock::bar};
+    double maximum=256*BeatClock::bar;
+    assert(full.division()==2*BeatClock::bar);
+    auto detail=full.zoom(4,.75,maximum);
+    assert(detail.duration==5*BeatClock::bar&&detail.fraction(15*BeatClock::bar)==.75);
+    assert(detail.zoom(.25,.75,maximum).first==0);
+    auto beat=detail.zoom(100,.5,maximum);
+    assert(beat.duration==BeatClock::ppq&&beat.division()==BeatClock::ppq/4);
+    assert(beat.zoom(.0001,.5,maximum).duration==maximum);
     int repeats=0;
     page.cycles(3*BeatClock::bar,true,[&](double t){assert(t==(6+3*repeats++)*BeatClock::bar);});
     assert(repeats==4);

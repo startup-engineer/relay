@@ -99,6 +99,32 @@ static void scrollPlayback(){
  [ruler panPoints:-2000];
  assert(!ruler.first&&rev==documentRevision&&selected==engine.selected());
  puts("PASS: independent wheel axes, pinned strips, free pan, no playback paging or repeated rasterization");
+ auto zoom=[](int tag){
+  for(NSButton *key in mainWindow.contentView.subviews)
+   if([key isKindOfClass:NSButton.class]&&key.action==@selector(zoomControl:)&&key.tag==tag){
+    assert([NSApp sendAction:key.action to:key.target from:key]);
+    return;
+   }
+  assert(false);
+ };
+ auto tick=engine.transport.position();
+ zoom(0);
+ double full=ceil(BeatClock{rate,double(engine.transport.bpm())}.tick(720000));
+ assert(ruler.first==0&&ruler.duration==full);
+ auto sampleLane=lanes[0];
+ assert(![sampleLane pageIsCurrent]);
+ [sampleLane drawRect:sampleLane.bounds];
+ assert([sampleLane pageIsCurrent]&&sampleLane.paints==3);
+ zoom(1);
+ assert(ruler.duration==round(full/2)&&ruler.first==(full-ruler.duration)/2);
+ assert(![sampleLane pageIsCurrent]);
+ zoom(-1);
+ assert(std::abs(ruler.duration-full)<=1);
+ for(RetinaTestLane *lane in lanes)assert(lane.duration==ruler.duration);
+ assert(rev==documentRevision&&selected==engine.selected()&&engine.transport.position()==tick);
+ assert(NSEqualRects(before,scroll.documentVisibleRect));
+ [ruler setViewport:Timeline{}];
+ puts("PASS: fit, zoom, tile invalidation, selection, scroll and transport isolation");
  // Eight one-bar loops have identical content and seam shading every page.
  changeTempo(120);
  for(RetinaTestLane *lane in lanes){
