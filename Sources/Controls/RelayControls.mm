@@ -50,15 +50,31 @@ void meter(NSRect rect,double left,double right){
 }
 static void keyFace(NSRect r,bool large,bool pressed,bool solo){
  CGFloat radius=large?5:4;
+ auto path=shape(r,radius);
+ [NSGraphicsContext saveGraphicsState];
  if(pressed){
-  fill(r,solo?0xac400e:0x33342f,radius);
-  return;
+  fill(NSOffsetRect(r,0,large?1:0),0xf6f5ee,radius);
+  fill(r,solo?0xac400e:large?0x343530:0x33342f,radius);
+  [path addClip];
+  auto shade=[[NSGradient alloc]initWithStartingColor:[NSColor colorWithWhite:0 alpha:.34]
+                                         endingColor:NSColor.clearColor];
+  [shade drawInRect:NSMakeRect(r.origin.x,r.origin.y,r.size.width,large?5:3) angle:90];
+ }else{
+  auto shadow=[NSShadow new];
+  shadow.shadowColor=[NSColor colorWithWhite:0 alpha:large?.20:.13];
+  shadow.shadowBlurRadius=large?4:3;
+  shadow.shadowOffset=NSMakeSize(0,-1);
+  [shadow set];
+  fill(NSOffsetRect(r,0,large?2:1),large?0xa6a599:0xa09e96,radius);
+  [NSGraphicsContext restoreGraphicsState];
+  [NSGraphicsContext saveGraphicsState];
+  auto gradient=[[NSGradient alloc]initWithStartingColor:ink(large?0xfaf9f5:0xf9f8f3)
+                                           endingColor:ink(large?0xe4e1d8:0xe8e5dc)];
+  [gradient drawInBezierPath:path angle:90];
+  [path addClip];
+  if(large)fill(NSMakeRect(r.origin.x,r.origin.y,r.size.width,1),0xffffff);
  }
- fill(r,0xbcbab0,radius);
- auto face=shape(NSInsetRect(r,.5,.5),radius-.5);
- auto gradient=[[NSGradient alloc]initWithStartingColor:ink(0xf7f6f0)
-                                          endingColor:ink(large?0xe9e7de:0xefede6)];
- [gradient drawInBezierPath:face angle:90];
+ [NSGraphicsContext restoreGraphicsState];
 }
 }
 using namespace RelayStyle;
