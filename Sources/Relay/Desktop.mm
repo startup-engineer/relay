@@ -356,6 +356,7 @@ static void markSaved(NSString *path){
 -(NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)app{
  if(![self canLeave])return NSTerminateCancel;
  if(fileChooser.running)[fileChooser terminate];
+ fileChooser=nil;
  // Dispose plug-ins while their runtimes and AppKit are still alive.
  // A static Engine destructor runs after plug-in exit handlers may have run.
  if(midi){MIDIClientDispose(midi);midi=0;}
