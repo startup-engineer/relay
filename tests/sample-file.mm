@@ -11,7 +11,7 @@ int main(int argc,char **argv){@autoreleasepool{
  engine.addTrack(@(argv[1]),@"sample");
  auto *track=engine.current();
  SliceMap map;
- assert(map.divide(16)&&track->edit(map));
+ assert(map.divide(16)&&engine.setSampler(0,&map,nil));
  auto dest=[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
  engine.saveProject(dest);
  engine.replaceProject([RelayProject read:[NSDictionary dictionaryWithContentsOfFile:dest]]);

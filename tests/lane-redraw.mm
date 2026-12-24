@@ -10,11 +10,11 @@ int main(int argc,char **argv){@autoreleasepool{
  engine.project=[RelayProject new];
  engine.setBpm(project.bpm);
  auto lanes=[NSMutableArray<ClipLane*> array];
- for(NSMutableDictionary *track in project.tracks){
+ for(NSDictionary *track in project.tracks){
   if(![track[@"kind"] isEqual:@"sample"])continue;
   unsigned index=lanes.count;
   engine.voices[index]=engine.prepareTrack(track);
-  [engine.project.tracks addObject:track];
+  assert([engine.project append:track]);
   auto lane=[[ClipLane alloc]initWithFrame:NSMakeRect(0,0,Layout::lane,Layout::row)];
   lane.index=index;
   [lanes addObject:lane];

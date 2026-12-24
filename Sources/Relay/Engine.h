@@ -149,16 +149,7 @@ OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n
 #endif
  return noErr;
 }
-NSInteger selected(){
- // Called on display ticks. Avoid building a temporary array of all IDs.
- NSString *selectedID=project.selected;
- NSInteger index=0;
- for(NSDictionary *row in project.tracks){
-  if([row[@"id"] isEqual:selectedID])return index;
-  ++index;
- }
- return NSNotFound;
-}
+NSInteger selected(){return project.selectedIndex;}
 Track *current(){
  NSInteger i=selected();
  return i==NSNotFound?nullptr:voices[i].get();
@@ -171,11 +162,36 @@ void syncMix(Track &v,NSDictionary *t){
  v.mix.gain=[t[@"gain"] floatValue];v.mix.pan=[t[@"pan"] floatValue];
  v.mix.mute=[t[@"mute"] boolValue];v.mix.solo=[t[@"solo"] boolValue];
 }
+void updateTrack(unsigned i,NSDictionary *values){
+ require([project update:i values:values],@"Invalid track edit");
+}
+void setMix(unsigned i,NSDictionary *values){
+ updateTrack(i,values);
+ auto &v=*voices[i];
+ auto row=project.tracks[i];
+ syncMix(v,row);
+ if(values[@"loopEnabled"])v.playing=[row[@"loopEnabled"] boolValue];
+}
+bool setSampler(unsigned i,const SliceMap *map,NSNumber *choke){
+ auto &v=*voices[i];
+ if(!v.sampler||(map&&!map->valid(v.length())))return false;
+ NSMutableDictionary *values=[NSMutableDictionary dictionary];
+ if(map){
+  NSMutableArray *cuts=[NSMutableArray array];
+  for(unsigned j=0;j<=map->count;j++)[cuts addObject:@(map->edge[j])];
+  values[@"cuts"]=cuts;values[@"rootKey"]=@(map->root);
+ }
+ if(choke)values[@"choke"]=choke;
+ if(![project update:i values:values])return false;
+ if(map)v.edit(*map);
+ if(choke)v.sampler->choke=choke.boolValue;
+ return true;
+}
 void setClip(unsigned i,NSDictionary *doc){
  require(i<published.load(),@"Unknown track");
  Clip clip;
  require(decodeClip(doc,clip),@"Invalid clip. Check bounds, same-key overlaps and the 256 note limit.");
- project.tracks[i][@"clip"]=doc;
+ updateTrack(i,@{@"clip":doc});
  ++voices[i]->laneRevision;
  voices[i]->revision=NSUUID.UUID.UUIDString;
  voices[i]->player.publish(clip);
@@ -225,31 +241,26 @@ std::unique_ptr<Track> prepareTrack(NSDictionary *t,SampleData *prepared=nullptr
 }
 void addTrack(NSString *source,NSString *kind,SampleData *prepared=nullptr){
  require(project.tracks.count<32,@"Maximum 32 tracks");
- RelayProject *temp=[RelayProject new];
- auto t=[temp add:source kind:kind];
+ auto t=[RelayProject newTrack:source kind:kind];
  auto v=prepareTrack(t,prepared);
- unsigned i=published;voices[i]=std::move(v);
- [project.tracks addObject:t];project.selected=t[@"id"];published=i+1;focusTrack();
+ require([project append:t],@"Invalid track");
+ unsigned i=published;voices[i]=std::move(v);published=i+1;focusTrack();
 }
 NSData *projectData(){
+  // AU state belongs to the plug-in. Capture into a detached save snapshot.
+  NSMutableDictionary *doc=[project.document mutableCopy];
+  NSMutableArray *rows=[project.tracks mutableCopy];
   for(unsigned i=0;i<published;i++){
-   Track &v=*voices[i];
-   if(v.sampler){
-    NSMutableDictionary *t=project.tracks[i];
-    NSMutableArray *cuts=[NSMutableArray array];
-    for(unsigned j=0;j<=v.slices.count;j++)[cuts addObject:@(v.slices.edge[j])];
-    t[@"choke"]=@(v.sampler->choke.load());
-    t[@"cuts"]=[cuts copy];t[@"rootKey"]=@(v.slices.root);t[@"loopEnabled"]=@(v.playing.load());
-    continue;
-   }
-   auto &au=v.instrument;
-   auto t=project.tracks[i];t[@"state"]=au.snapshot();
+   if(voices[i]->sampler)continue;
+   auto &au=voices[i]->instrument;
+   NSMutableDictionary *t=[rows[i] mutableCopy];t[@"state"]=au.snapshot();
    NSMutableDictionary *values=[NSMutableDictionary dictionary];
    for(NSString *k in au.edits)values[k]=@(au.get(k.intValue));
-   t[@"overrides"]=values;
+   t[@"overrides"]=values;rows[i]=t;
   }
+  doc[@"tracks"]=rows;
   NSError *err=nil;
-  NSData *data=[NSPropertyListSerialization dataWithPropertyList:project.document format:NSPropertyListBinaryFormat_v1_0 options:0 error:&err];
+  NSData *data=[NSPropertyListSerialization dataWithPropertyList:doc format:NSPropertyListBinaryFormat_v1_0 options:0 error:&err];
   require(data!=nil,err.localizedDescription?:@"Cannot encode project");
   return data;
 }
@@ -294,9 +305,9 @@ void moveTrack(unsigned from,unsigned to){
  require(from<published&&to<published,@"Unknown track position");
  if(from==to)return;
  publishGraph([&]{
+  [project move:from to:to];
   while(from!=to){
    unsigned next=from<to?from+1:from-1;
-   [project.tracks exchangeObjectAtIndex:from withObjectAtIndex:next];
    std::swap(voices[from],voices[next]);
    from=next;
   }
@@ -308,11 +319,10 @@ void removeTrack(NSInteger i){
   publishGraph([&]{
    if(i==selected())input.selected=0;
    retired=std::move(voices[i]);
-   [project.tracks removeObjectAtIndex:i];
+   [project remove:unsigned(i)];
    const unsigned count=project.tracks.count;
    for(unsigned j=i;j<count;j++)voices[j]=std::move(voices[j+1]);
    published=count;
-   if(selected()==NSNotFound)project.selected=project.tracks.firstObject[@"id"]?:@"";
    focusTrack();
   });
 }

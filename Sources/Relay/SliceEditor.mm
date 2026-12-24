@@ -5,9 +5,10 @@ static NSString *noteName(unsigned key){
 }
 
 // UI gestures and external edits share one undo history per sampler.
-static bool commitSlices(Track &track,const SliceMap &map){
+static bool commitSlices(unsigned i,const SliceMap &map,NSNumber *choke=nil){
+ auto &track=*engine.voices[i];
  auto before=track.slices;
- if(!track.edit(map))return false;
+ if(!engine.setSampler(i,&map,choke))return false;
  if(track.history.size()>=64)track.history.erase(track.history.begin());
  track.history.push_back(before);
  return true;
@@ -162,7 +163,7 @@ static SliceEditor *editorPanel;
 }
 -(void)commit:(const SliceMap&)map{
  auto t=[self track];if(!t)return;
- if(!commitSlices(*t,map)){
+ if(!commitSlices(engine.selected(),map)){
   activity.stringValue=@"Choose a lower first key or leave more space between cuts.";NSBeep();[self bindSelection];return;
  }
  changed([NSString stringWithFormat:@"Sampler   /   %u %@ mapped from %@",map.count,map.count==1?@"chop":@"chops",noteName(map.root)]);
@@ -170,13 +171,13 @@ static SliceEditor *editorPanel;
 }
 -(void)undoCut:(id)sender{
  auto t=[self track];if(!t||t->history.empty())return;
- t->edit(t->history.back());t->history.pop_back();
+ if(engine.setSampler(engine.selected(),&t->history.back(),nil))t->history.pop_back();
  changed(@"Undid sampler edit");[self bindSelection];
 }
 -(void)toggleChoke:(NSButton*)sender{
  auto t=[self track];if(!t)return;
  const bool enabled=sender.state==NSControlStateValueOn;
- t->sampler->choke=enabled;
+ engine.setSampler(engine.selected(),nullptr,@(enabled));
  changed(enabled?@"Choke on   /   One chop at a time on this sampler":@"Choke off   /   Chops can overlap on this sampler");
 }
 -(void)rootChanged:(id)sender{

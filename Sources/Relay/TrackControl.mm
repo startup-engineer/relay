@@ -1,6 +1,6 @@
 // Desktop actions and agent edits share the same loop and transport behavior.
-static void setSampleLoop(Track &track,bool enabled){
- track.playing=enabled;
+static void setSampleLoop(unsigned i,bool enabled){
+ engine.setMix(i,@{@"loopEnabled":@(enabled)});
  if(enabled)requestTransport(RelayKey::Play);
 }
 
@@ -20,15 +20,15 @@ static void editMix(NSDictionary *q,unsigned i){
   if(q[key])require(clipFlag(q[key]),@"Mute, solo and loop require booleans");
  if(q[@"loop"])require(track.sampler!=nullptr,@"Loop requires a sampler track");
 
- auto row=engine.project.tracks[i];
- for(NSString *key in @[@"gain",@"pan",@"mute",@"solo"])
-  if(q[key])row[key]=q[key];
- engine.syncMix(track,row);
- if(q[@"loop"])setSampleLoop(track,[q[@"loop"] boolValue]);
+ NSMutableDictionary *values=[NSMutableDictionary dictionary];
+ for(NSString *key in @[@"gain",@"pan",@"mute",@"solo"])if(q[key])values[key]=q[key];
+ if(q[@"loop"])values[@"loopEnabled"]=q[@"loop"];
+ engine.setMix(i,values);
+ if([q[@"loop"] boolValue])requestTransport(RelayKey::Play);
 }
 
-static void editSampler(NSDictionary *q,Track &track){
- checkFields(q,@[@"cuts",@"rootKey",@"divisions",@"choke"]);
+static void editSampler(NSDictionary *q,unsigned i){
+ auto &track=*engine.voices[i];
  require(track.sampler!=nullptr,@"Select a sampler track");
  if(q[@"choke"])require(clipFlag(q[@"choke"]),@"Choke requires a boolean");
  require(q[@"cuts"]||q[@"rootKey"]||q[@"divisions"]||q[@"choke"],@"Provide a sampler change");
@@ -54,8 +54,8 @@ static void editSampler(NSDictionary *q,Track &track){
   }
  }
  if(q[@"cuts"]||q[@"rootKey"]||q[@"divisions"])
-  require(commitSlices(track,map),@"Invalid slice boundaries or keyboard range");
- if(q[@"choke"])track.sampler->choke=[q[@"choke"] boolValue];
+  require(commitSlices(i,map,q[@"choke"]),@"Invalid slice boundaries or keyboard range");
+ else require(engine.setSampler(i,nullptr,q[@"choke"]),@"Invalid choke edit");
 }
 
 // The caller resolves the stable ID and checks the document revision.
@@ -75,14 +75,14 @@ static void editTrack(NSDictionary *q,unsigned i){
   editMix(q,i);
   [scroll.rows[i] syncMix];
  }else if([op isEqual:@"sampler-set"]||[op isEqual:@"track-rename"]){
-  if([op isEqual:@"sampler-set"])editSampler(q,*engine.voices[i]);
+  if([op isEqual:@"sampler-set"])editSampler(q,i);
   else{
    checkFields(q,@[@"name"]);
    NSString *name=q[@"name"];
    require([name isKindOfClass:NSString.class]&&
            [name stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length,
            @"Provide a nonempty track name");
-   engine.project.tracks[i][@"name"]=[name copy];
+   engine.updateTrack(i,@{@"name":name});
    [scroll.rows[i] showName:name];
   }
   if(selected==engine.voices[i].get()){

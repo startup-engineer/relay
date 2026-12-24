@@ -225,7 +225,7 @@ static void markSaved(NSString *path,NSData *bytes=nil){
   @try{if(!v.window)v.window=v.instrument.editor();else [v.window makeKeyAndOrderFront:nil];}
   @catch(NSException *e){alert(e.reason);}
  }else{
-  setSampleLoop(v,!v.playing);
+  setSampleLoop(unsigned(b.tag),!v.playing);
   [scroll.rows[b.tag] syncMix];
   changed(v.playing?@"Full loop enabled":@"Full loop disabled   /   Keyboard chops remain active");
  }
@@ -245,13 +245,13 @@ static void markSaved(NSString *path,NSData *bytes=nil){
  bool pan=s.tag%2;
  double value=mixerValue(pan,s.doubleValue);
  readout.stringValue=mixReadout(pan,value);
- auto t=engine.project.tracks[s.tag/2];t[pan?@"pan":@"gain"]=@(value);
- engine.syncMix(*engine.voices[s.tag/2],t);
+ engine.setMix(s.tag/2,@{(pan?@"pan":@"gain"):@(value)});
+ auto t=engine.project.tracks[s.tag/2];
  changed([NSString stringWithFormat:@"%@    /    %@  %@",t[@"name"],pan?@"Pan":@"Level (dB)",readout.stringValue]);
 }
 -(void)toggle:(NSButton*)b{
- auto t=engine.project.tracks[b.tag/2];t[b.tag%2?@"solo":@"mute"]=@(b.state==NSControlStateValueOn);
- engine.syncMix(*engine.voices[b.tag/2],t);changed(@"Updated mix");
+ engine.setMix(b.tag/2,@{(b.tag%2?@"solo":@"mute"):@(b.state==NSControlStateValueOn)});
+ changed(@"Updated mix");
 }
 -(void)importSample:(NSString*)path completion:(MediaCompletion)done{
  const double sampleRate=rate;

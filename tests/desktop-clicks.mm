@@ -102,14 +102,14 @@ static void scrollPlayback(){
  assert(![lane pageIsCurrent]);
  track.sample.pcm.resize(track.sample.pcm.size()-2);
  assert([lane pageIsCurrent]);
- auto row=engine.project.tracks[0];
- row[@"clip"]=@{@"notes":@[@{}],@"bars":@2,@"loop":@YES};
- assert([lane pageIsCurrent]);
- row[@"clip"]=@{@"notes":@[@{}],@"bars":@3,@"loop":@YES};
- assert(![lane pageIsCurrent]);
- row[@"clip"]=@{@"notes":@[@{}],@"bars":@2,@"loop":@NO};
- assert(![lane pageIsCurrent]);
- [row removeObjectForKey:@"clip"];
+ auto setPattern=[](int bars,BOOL loop){
+  engine.updateTrack(0,@{@"clip":@{@"notes":@[@{@"key":@48,@"tick":@0,@"duration":@1,@"velocity":@1}],
+                                   @"bars":@(bars),@"loop":@(loop),@"enabled":@YES}});
+ };
+ setPattern(2,YES);assert([lane pageIsCurrent]);
+ setPattern(3,YES);assert(![lane pageIsCurrent]);
+ setPattern(2,NO);assert(![lane pageIsCurrent]);
+ engine.updateTrack(0,@{@"clip":NSNull.null});
  [NSGraphicsContext restoreGraphicsState];CGContextRelease(ctx);
  printf("PASS: 65 playback scroll steps, one rasterization per exposed lane. Worst step %.2f ms\n",worst);
 }

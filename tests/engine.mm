@@ -26,8 +26,8 @@ static bool laneContained(){
  fixture.waveform.build(fixture.pcm);
  std::swap(voice.sample,fixture);
  bool playing=voice.playing.exchange(true);
- track[@"clip"]=@{@"bars":@3,@"loop":@YES,@"enabled":@YES,
-                  @"notes":@[@{@"key":@48,@"tick":@0,@"duration":@480,@"velocity":@96}]};
+ engine.updateTrack(0,@{@"clip":@{@"bars":@3,@"loop":@YES,@"enabled":@YES,
+                  @"notes":@[@{@"key":@48,@"tick":@0,@"duration":@480,@"velocity":@96}]}});
  auto lane=[[CountingLane alloc]initWithFrame:NSMakeRect(0,0,Layout::lane,height)];
  lane.first=Timeline::span;
  std::vector<uint32_t> pixels(width*height);
@@ -64,7 +64,7 @@ static bool laneContained(){
  CGContextRelease(ctx);
  voice.playing=playing;
  std::swap(voice.sample,fixture);
- track[@"clip"]=old;
+ engine.updateTrack(0,@{@"clip":old?:NSNull.null});
  // No empty rows around either strip, even where two partial clips meet.
  for(int y=0;y<height;y++){
   assert(pixels[width*y+pad+20]);
@@ -213,7 +213,7 @@ int main(int argc,char **argv){@autoreleasepool{
  auto partial=stereoPath(engine.current()->sample,{1,7},NSMakeRect(20,10,40,48),2);
  assert(partial->samples.front().x==20&&partial->samples.back().x==60);
  assert(partial->samples.front().y==22&&partial->samples.back().y==46);
- engine.transport.play();engine.voices[0]->playing=true;engine.voices[1]->playing=true;
+ engine.transport.play();engine.setMix(0,@{@"loopEnabled":@YES});engine.setMix(1,@{@"loopEnabled":@YES});
  engine.voices[0]->sample.pcm[0]=.25;engine.voices[1]->sample.pcm[0]=.5;
  float left[256],right[256];
  struct {UInt32 count;AudioBuffer ch[2];} buf={2,{{1,sizeof(left),left},{1,sizeof(right),right}}};
@@ -242,14 +242,14 @@ int main(int argc,char **argv){@autoreleasepool{
  engine.transport.stop();assert(!mixTracks(nullptr,nullptr,21,(AudioBufferList*)&buf));
  assert(engine.transport.position()==0);
  SliceMap cuts;cuts.root=60;assert(cuts.divide(4));
- assert(engine.current()->edit(cuts));engine.current()->playing=false;
+ assert(engine.setSampler(1,&cuts,nil));engine.setMix(1,@{@"loopEnabled":@NO});
  engine.current()->sample.pcm[2*8]=.75f;
  input.receive(0x20903d7f,0,0);
  input.receive(0x20803d00,0,0);
  assert(!mixTracks(nullptr,nullptr,32,(AudioBufferList*)&buf));
  assert(engine.current()->sampler->lastSlice==1&&left[0]>0&&left[8]==0);
  assert(engine.transport.position()==0&&input.held==0);
- engine.current()->sampler->choke=true;
+ assert(engine.setSampler(1,nullptr,@YES));
  assert(!engine.voices[0]->sampler->choke);
  engine.transport.play();
  input.receive(0x20903c7f,0,0);
@@ -314,14 +314,14 @@ int main(int argc,char **argv){@autoreleasepool{
  puts("PASS: sample decode, simultaneous mix, save, reopen, missing source");
  // Only pre-render regular full loops at the requested display scale.
  auto preview=[RelayProject new];
- auto row=[preview add:path kind:@"sample"];row[@"loopEnabled"]=@YES;
+ [preview add:path kind:@"sample"];assert([preview update:0 values:@{@"loopEnabled":@YES}]);
  SampleBatch audio=loadSamples(preview.tracks,rate);
  auto pages=initialPages(preview,audio,rate,2,1);
  auto image=(__bridge CGImageRef)pages[@0];
  assert(image&&CGImageGetWidth(image)==2*Layout::lane);
- row[@"mute"]=@YES;assert(initialPages(preview,audio,rate,2,1).count==0);
- row[@"mute"]=@NO;row[@"solo"]=@YES;assert(initialPages(preview,audio,rate,2,1).count==0);
- row[@"solo"]=@NO;row[@"loopEnabled"]=@NO;assert(initialPages(preview,audio,rate,2,1).count==0);
+ assert([preview update:0 values:@{@"mute":@YES}]);assert(initialPages(preview,audio,rate,2,1).count==0);
+ assert(([preview update:0 values:@{@"mute":@NO,@"solo":@YES}]));assert(initialPages(preview,audio,rate,2,1).count==0);
+ assert(([preview update:0 values:@{@"solo":@NO,@"loopEnabled":@NO}]));assert(initialPages(preview,audio,rate,2,1).count==0);
  assert(initialPages(preview,audio,rate,2,0).count==0);
  puts("PASS: worker page scale and eligibility for visible unmuted loops");
  auto next=[RelayProject read:[NSDictionary dictionaryWithContentsOfFile:dest]];
