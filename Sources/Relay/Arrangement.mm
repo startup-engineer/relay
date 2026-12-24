@@ -67,7 +67,7 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
  NSRect band=bounds;
  // An unsequenced sampler still has a source. Show it once, outside
  // transport time, so it cannot be mistaken for a repeating clip.
- if(sampler&&!audio&&!notes.count){
+ if(sampler&&!audio&&!notes.count&&first==0){
   type(@"SOURCE   /   LOOP OFF",15,9,muted);
   auto preview=stereoPath(sample,{0,frames},NSMakeRect(15,26,204,h-36),scale,1);
   [preview drawWithColor:ink(0x85857c)];
@@ -114,7 +114,7 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
    });
   });
  }
- for(int i=1;i<32;i++){
+ for(int i=0;i<32;i++){
   [[ink(graphite)colorWithAlphaComponent:i%4?.045:.15]setFill];
   NSRectFillUsingOperation(NSMakeRect(w*i/32,0,1/scale,h),NSCompositingOperationSourceOver);
  }
@@ -149,15 +149,18 @@ static NSDictionary *initialPages(RelayProject *next,const TrackGraph &graph,dou
 // The horizontal origin is always an absolute transport tick. Never stretch an
 // audio loop to a bar boundary; its period is the decoded frame count.
 @interface ClipLane:Canvas {
- CGImageRef pageImage;
+ // Adjacent tiles share the same content key. Their origins stay aligned
+ // to absolute time while the viewport slides over them.
+ CGImageRef images[2];
+ double origins[2];
  CGFloat imageScale;
  NSSize imageSize;
- double imageFirst;
+
  uint64_t imageRevision;
  BOOL imageQuiet,imageLoop;
  unsigned imageTempo;
 }
--(void)paintPage:(CGFloat)scale;
+-(void)paintPage:(CGFloat)scale at:(double)tick;
 -(void)seedImage:(CGImageRef)image scale:(CGFloat)scale;
 @property unsigned index;
 @property double first;
@@ -171,56 +174,87 @@ static NSDictionary *initialPages(RelayProject *next,const TrackGraph &graph,dou
  [NSApp sendAction:@selector(selectRow:) to:target from:self];
  if(e.clickCount==2)[NSApp sendAction:@selector(sequence:) to:target from:self];
 }
--(void)dealloc{CGImageRelease(pageImage);}
--(BOOL)pageIsCurrent{
- if(_index>=engine.voices.size()||!pageImage)return NO;
+-(void)clearImages{
+ for(auto &image:images){CGImageRelease(image);image=nullptr;}
+}
+-(void)dealloc{[self clearImages];}
+-(BOOL)contentIsCurrent{
+ if(_index>=engine.voices.size())return NO;
  auto &track=*engine.voices[_index];
- if(imageQuiet!=_quiet||imageRevision!=track.laneRevision||
-    imageTempo!=engine.transport.bpm()||imageLoop!=track.playing.load())return NO;
- if(imageFirst==_first)return YES;
-
- // The grid repeats every page. Both content and alternating clip shades
- // must repeat exactly. A one-frame drift must invalidate the cached page.
- double ticks=_first-imageFirst;
- if(imageLoop){
-  double frames=ticks*BeatClock{rate,double(imageTempo)}.framesPerTick();
-  if(!track.length()||std::fmod(frames,2.*track.length())!=0)return NO;
- }
+ return imageQuiet==_quiet&&imageRevision==track.laneRevision&&
+        imageTempo==engine.transport.bpm()&&imageLoop==track.playing.load();
+}
+-(CGImageRef)cachedTile:(double)tick{
+ auto &track=*engine.voices[_index];
  NSDictionary *clip=engine.project.tracks[_index][@"clip"];
- if(![clip[@"notes"] count])return YES;
- double length=[clip[@"bars"] doubleValue]*BeatClock::bar;
- return [clip[@"loop"] boolValue]&&std::fmod(ticks,2*length)==0;
+ for(unsigned i=0;i<2;i++){
+  if(!images[i])continue;
+  double delta=tick-origins[i];
+  if(!delta)return images[i];
+  // Both timing and alternating clip shades must repeat exactly.
+  if(std::fmod(delta,Timeline::span)!=0)continue;
+  if(imageLoop){
+   double frames=delta*BeatClock{rate,double(imageTempo)}.framesPerTick();
+   if(!track.length()||std::fmod(frames,2.*track.length())!=0)continue;
+  }
+  if([clip[@"notes"] count]){
+   double length=[clip[@"bars"] doubleValue]*BeatClock::bar;
+   if(![clip[@"loop"] boolValue]||std::fmod(delta,2*length)!=0)continue;
+  }else if(track.sampler&&!imageLoop&&(tick==0||origins[i]==0))continue;
+  return images[i];
+ }
+ return nullptr;
+}
+-(BOOL)pageIsCurrent{
+ if(![self contentIsCurrent])return NO;
+ double start=Timeline::at(_first).first;
+ return [self cachedTile:start]&&(_first==start||[self cachedTile:start+Timeline::span]);
 }
 -(void)drawRect:(NSRect)rect{
  if(_index>=engine.voices.size()||NSIsEmptyRect(self.bounds))return;
  auto timing=uiStats.measure(DesktopStats::LanePaint);
  NSRectClip(self.bounds);
  CGFloat scale=std::max(1.,self.window.backingScaleFactor);
- // Keep one backing-resolution page per lane. Scroll exposure only copies
- // pixels. The cursor and meters are independent siblings.
- if(![self pageIsCurrent]||imageScale!=scale||!NSEqualSizes(imageSize,self.bounds.size)){
-  CGImageRelease(pageImage);pageImage=nullptr;
-  imageSize=self.bounds.size;imageFirst=_first;imageQuiet=_quiet;
+ if(![self contentIsCurrent]||imageScale!=scale||!NSEqualSizes(imageSize,self.bounds.size)){
+  [self clearImages];
+  imageSize=self.bounds.size;imageQuiet=_quiet;
   auto &track=*engine.voices[_index];
   imageRevision=track.laneRevision;imageScale=scale;
   imageLoop=track.playing.load();imageTempo=engine.transport.bpm();
-  pageImage=laneBitmap(imageSize,scale,[&]{[self paintPage:scale];});
  }
- if(pageImage)CGContextDrawImage(NSGraphicsContext.currentContext.CGContext,self.bounds,pageImage);
- else [self paintPage:scale];
+ auto ctx=NSGraphicsContext.currentContext.CGContext;
+ // Round the shared edge once so opposite half-pixel ties cannot open a seam.
+ double start=Timeline::at(_first).first;
+ double x=-round((_first-start)*imageSize.width*scale/Timeline::span)/scale;
+ for(double tick=start;tick<_first+Timeline::span;tick+=Timeline::span,x+=imageSize.width){
+  NSRect box=NSOffsetRect(self.bounds,x,0);
+  if(!NSIntersectsRect(rect,box))continue;
+  auto image=[self cachedTile:tick];
+  if(!image){
+   unsigned slot=uint64_t(tick/Timeline::span)%2;
+   CGImageRelease(images[slot]);
+   origins[slot]=tick;
+   images[slot]=image=laneBitmap(imageSize,scale,[&]{[self paintPage:scale at:tick];});
+  }
+  if(image)CGContextDrawImage(ctx,box,image);
+  else{
+   CGContextSaveGState(ctx);CGContextTranslateCTM(ctx,x,0);NSRectClip(self.bounds);
+   [self paintPage:scale at:tick];CGContextRestoreGState(ctx);
+  }
+ }
 }
--(void)paintPage:(CGFloat)scale{
+-(void)paintPage:(CGFloat)scale at:(double)tick{
  auto &v=*engine.voices[_index];
  paintLane(v.sample,v.slices,v.sampler!=nullptr,v.playing.load(),_quiet,
-           engine.project.tracks[_index][@"clip"],_first,self.bounds,scale,rate,engine.transport.bpm());
+           engine.project.tracks[_index][@"clip"],tick,self.bounds,scale,rate,engine.transport.bpm());
 }
 -(void)seedImage:(CGImageRef)image scale:(CGFloat)scale{
  if(!image)return;
- CGImageRelease(pageImage);
- pageImage=CGImageRetain(image);
+ [self clearImages];
+ images[0]=CGImageRetain(image);origins[0]=0;
  imageSize=self.bounds.size;imageScale=scale;
  imageRevision=engine.voices[_index]->laneRevision;
- imageTempo=engine.transport.bpm();imageFirst=0;imageQuiet=_quiet;
+ imageTempo=engine.transport.bpm();imageQuiet=_quiet;
  imageLoop=engine.voices[_index]->playing.load();
 }
 @end
@@ -317,7 +351,21 @@ static NSDictionary *initialPages(RelayProject *next,const TrackGraph &graph,dou
  return result;
 }
 @end
-@interface TrackList:NSScrollView
+@interface Ruler:Canvas {
+ Playhead *cursor;
+ double dragX;
+ BOOL dragging;
+ uint64_t revision;
+}
+@property(nonatomic) double first;
+-(void)panPoints:(CGFloat)dx;
+-(void)showTick:(double)now force:(BOOL)force;
+@end
+static Ruler *ruler;
+enum class Axis { undecided, horizontal, vertical };
+@interface TrackList:NSScrollView {
+ Axis gestureAxis;
+}
 @property(nonatomic,copy) NSArray<TrackStrip*> *rows;
 -(void)prepareVisibleRows:(NSNotification*)note;
 @end
@@ -337,46 +385,79 @@ static TrackList *scroll;
   if(NSIntersectsRect(visible,strip.frame))[strip prepareControls];
 }
 -(void)scrollWheel:(NSEvent*)event{
- // Do not start a momentum gesture when the timeline is already fully visible.
- if(NSHeight(self.documentView.frame)<=NSHeight(self.contentView.bounds))return;
- [super scrollWheel:event];
+ CGFloat dx=event.scrollingDeltaX,dy=event.scrollingDeltaY;
+ if(!event.hasPreciseScrollingDeltas){dx*=32;dy*=32;}
+ if((event.modifierFlags&NSEventModifierFlagShift)&&dx==0){dx=dy;dy=0;}
+ // Keep a trackpad gesture and its momentum on the same axis.
+ if(event.phase==NSEventPhaseBegan||(!event.phase&&!event.momentumPhase))
+  gestureAxis=Axis::undecided;
+ if(!dx&&!dy)return;
+ if(gestureAxis==Axis::undecided)
+  gestureAxis=std::abs(dx)>std::abs(dy)?Axis::horizontal:Axis::vertical;
+ if(gestureAxis==Axis::horizontal){
+  [ruler panPoints:-dx];
+ }else if(dy){
+  NSClipView *clip=self.contentView;
+  NSRect next=NSOffsetRect(clip.bounds,0,-dy);
+  [clip scrollToPoint:[clip constrainBoundsRect:next].origin];
+  [self reflectScrolledClipView:clip];
+ }
 }
 @end
 
-@interface Ruler:Canvas {
- Playhead *cursor;
- double first;
- uint64_t revision;
-}
--(void)showTick:(double)now force:(BOOL)force;
-@end
-static Ruler *ruler;
 @implementation Ruler
+-(void)setFirst:(double)tick{
+ double next=std::max(0.,tick);
+ if(next==_first)return;
+ _first=next;
+ self.needsDisplay=YES;
+ [self showTick:displayedFrame()/BeatClock{rate,double(engine.transport.bpm())}.framesPerTick() force:YES];
+}
+-(void)panPoints:(CGFloat)dx{
+ self.first=_first+dx*Timeline::span/Layout::lane;
+}
+-(void)scrollWheel:(NSEvent*)event{[scroll scrollWheel:event];}
+-(void)mouseDown:(NSEvent*)event{
+ dragX=[self convertPoint:event.locationInWindow fromView:nil].x;
+ dragging=dragX>=Layout::sidebar&&dragX<Layout::sidebar+Layout::lane;
+ if(dragging&&event.clickCount==2){
+  dragging=NO;
+  self.first=displayedFrame()/BeatClock{rate,double(engine.transport.bpm())}.framesPerTick()-Timeline::span/2;
+ }
+}
+-(void)mouseDragged:(NSEvent*)event{
+ if(!dragging)return;
+ CGFloat x=[self convertPoint:event.locationInWindow fromView:nil].x;
+ [self panPoints:dragX-x];dragX=x;
+}
+-(void)mouseUp:(NSEvent*)event{dragging=NO;}
 -(void)drawRect:(NSRect)rect{
  using namespace Layout;
  type(@"PEAK   /   dBFS",14,4,muted);
  type(@"LEVEL    /    PAN",sidebar+lane+12,4,muted);
- for(int i=0;i<Timeline::bars;i++){
-  CGFloat x=sidebar+i*lane/double(Timeline::bars);
+ NSRectClip(NSMakeRect(sidebar,0,lane,NSHeight(self.bounds)));
+ auto bar=std::floor(_first/BeatClock::bar);
+ for(unsigned i=0;i<=Timeline::bars;i++){
+  CGFloat x=sidebar+lane*Timeline{_first}.fraction((bar+i)*BeatClock::bar);
   fill(NSMakeRect(x,9,1,12),0x96968e);
-  type([NSString stringWithFormat:@"%.0f",first/BeatClock::bar+i+1],x+5,3,muted);
+  type([NSString stringWithFormat:@"%.0f",bar+i+1],x+5,3,muted);
  }
 }
 -(void)showTick:(double)now force:(BOOL)force{
  using namespace Layout;
  if(!cursor)cursor=playhead(self.superview,top-2,NSHeight(scroll.frame)+2,0xbc4815);
- auto page=Timeline::at(now);
- if(first!=page.first||revision!=documentRevision||force){
-  if(first!=page.first)self.needsDisplay=YES;
-  first=page.first;revision=documentRevision;
+ if(revision!=documentRevision||force){
+  revision=documentRevision;
   bool solo=anySolo(engine.voices);
   for(TrackStrip *strip in scroll.rows){
    ClipLane *wave=strip.wave;
    wave.quiet=quietLane(*engine.voices[wave.index],solo);
-   wave.first=first;
-   if(![wave pageIsCurrent])wave.needsDisplay=YES;
+   bool moved=wave.first!=_first;
+   wave.first=_first;
+   if(moved||![wave pageIsCurrent])wave.needsDisplay=YES;
   }
  }
- moveLine(cursor,engine.voices.size()?sidebar+lane*page.fraction(now):-1);
+ double x=lane*Timeline{_first}.fraction(now);
+ moveLine(cursor,engine.voices.size()&&x>=0&&x<=lane-2?sidebar+x:-1);
 }
 @end

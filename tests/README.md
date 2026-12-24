@@ -41,7 +41,7 @@ For live acceptance, compare the same saved project, selected track, visible edi
 
 Run `make test` for stereo range queries against brute-force PCM, viewport geometry, timeline repeats, pitch fitting and meter behavior. Waveform summaries are built during sample preparation. They are never calculated on the audio callback.
 
-For a desktop check, open a stereo sample with different left and right transients. Check Full, Slice and Attack, pan between cuts and return to Full. Verify that markers line up after zoom, a split and undo. Moving display gain should leave audio levels unchanged. Check the clip shading and vertical seams through trailing silence, repeats and the eight-bar page change. Enable the full loop alongside sequenced chops and check that both remain visible. Check mute, solo and meter decay. Repeat on standard and Retina displays when available. Offline tests cannot verify AppKit drawing, physical MIDI or audible plug-in playback.
+For a desktop check, open a stereo sample with different left and right transients. Check Full, Slice and Attack, pan between cuts and return to Full. Verify that markers line up after zoom, a split and undo. Moving display gain should leave audio levels unchanged. Check the clip shading and vertical seams through trailing silence, repeats and free panning across eight-bar tile boundaries. Enable the full loop alongside sequenced chops and check that both remain visible. Check mute, solo and meter decay. Repeat on standard and Retina displays when available. Offline tests cannot verify AppKit drawing, physical MIDI or audible plug-in playback.
 
 Desktop regression checks for shutdown and the track viewport
 

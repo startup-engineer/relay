@@ -26,9 +26,9 @@ static void press(RelayButton *key){
 @property unsigned paints;
 @end
 @implementation RetinaTestLane
--(void)paintPage:(CGFloat)scale{
+-(void)paintPage:(CGFloat)scale at:(double)tick{
  self.paints++;
- [super paintPage:scale];
+ [super paintPage:scale at:tick];
 }
 @end
 
@@ -73,6 +73,32 @@ static void scrollPlayback(){
   worst=std::max(worst,1000*(CACurrentMediaTime()-start));
  }}
  for(RetinaTestLane *lane in lanes)assert(lane.paints==1);
+ assert(!scroll.hasVerticalScroller&&!scroll.hasHorizontalScroller);
+ auto wheel=[](int x,int y){
+  auto cg=CGEventCreateScrollWheelEvent(nullptr,kCGScrollEventUnitPixel,2,y,x);
+  [scroll scrollWheel:[NSEvent eventWithCGEvent:cg]];
+  CFRelease(cg);
+ };
+ auto rev=documentRevision;
+ auto selected=engine.selected();
+ [scroll.contentView scrollToPoint:NSZeroPoint];
+ wheel(0,-42);
+ auto before=scroll.documentVisibleRect;
+ assert(before.origin.y>0&&before.origin.x==0);
+ wheel(-71,0);
+ double origin=ruler.first;
+ assert(origin>0&&origin<Timeline::span);
+ [ruler showTick:3*Timeline::span force:NO];
+ assert(ruler.first==origin&&NSEqualRects(before,scroll.documentVisibleRect));
+ for(RetinaTestLane *lane in lanes)assert(lane.first==origin);
+ for(int i=0;i<40;i++){
+  [ruler panPoints:2];
+  for(RetinaTestLane *lane in lanes)[lane drawRect:lane.bounds];
+ }
+ for(RetinaTestLane *lane in lanes)assert(lane.paints==2);
+ [ruler panPoints:-2000];
+ assert(!ruler.first&&rev==documentRevision&&selected==engine.selected());
+ puts("PASS: independent wheel axes, pinned strips, free pan, no playback paging or repeated rasterization");
  // Eight one-bar loops have identical content and seam shading every page.
  changeTempo(120);
  for(RetinaTestLane *lane in lanes){
@@ -95,7 +121,7 @@ static void scrollPlayback(){
  for(RetinaTestLane *lane in lanes)assert(lane.paints==0);
  auto lane=lanes[0];
  lane.first=BeatClock::bar;
- assert(![lane pageIsCurrent]); // odd cycle reverses the background shade
+ assert([lane pageIsCurrent]); // Offset the repeating tile, preserving its alternating shades.
  lane.first=Timeline::span;
  auto &track=*engine.voices[0];
  track.sample.pcm.resize(track.sample.pcm.size()+2);

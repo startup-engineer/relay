@@ -181,6 +181,7 @@ static void markSaved(NSString *path,NSData *bytes=nil){
 -(void)refreshWithPages:(NSDictionary*)pages scale:(CGFloat)scale{
  auto timing=uiStats.measure(DesktopStats::Refresh);
  scroll.rows=nil; // Ignore bounds notifications until the new document is positioned.
+ if(pages)ruler.first=0;
  [header syncMode];
  titleLabel.stringValue=currentPath?currentPath.lastPathComponent.stringByDeletingPathExtension:@"Untitled session";
  [editorPanel bindSelection];presentEditor(false);
@@ -202,7 +203,6 @@ static void markSaved(NSString *path,NSData *bytes=nil){
   [list addSubview:strip];
   [rows addObject:strip];
  }
- scroll.hasVerticalScroller=NSHeight(list.frame)>available;
  scroll.documentView=list;
  if(selected!=NSNotFound)[list scrollRectToVisible:rows[selected].frame];
  scroll.rows=rows;
@@ -443,7 +443,7 @@ static void discoverInstruments(NSPopUpButton *menu){
  scroll.hasHorizontalScroller=NO;
  scroll.horizontalScrollElasticity=NSScrollElasticityNone;
  scroll.verticalScrollElasticity=NSScrollElasticityNone;
- scroll.drawsBackground=NO;scroll.hasVerticalScroller=NO;scroll.scrollerStyle=NSScrollerStyleOverlay;[v addSubview:scroll];
+ scroll.drawsBackground=NO;scroll.hasVerticalScroller=NO;[v addSubview:scroll];
  editorPanel=[[SliceEditor alloc]initWithFrame:NSMakeRect(0,height-323,width,287)];
  editorPanel.wantsLayer=YES;editorPanel.layer.backgroundColor=ink(paper).CGColor;
  roll=[[PianoRoll alloc]initWithFrame:editorPanel.frame];
