@@ -320,9 +320,16 @@ static void checkRegionGestures(){
  NSString *track=engine.project.tracks[0][@"id"];
  assert(![route isEqual:track]);
  auto lane=scroll.rows[0].wave;
+ auto strip=scroll.rows[0];
+ [strip prepareControls];
+ auto source=findKey(strip,RelayKey::Action,0);
+ auto name=findKey(strip,RelayKey::Track,0);
+ assert(source&&name&&!source.hidden);
+ assert(NSHeight(lane.frame)==NSHeight(strip.bounds));
  auto initial=engine.project.document;
  auto action=@{@"action":@"add",@"track":track,@"id":@"a",@"startFrame":@12000,@"lengthFrames":@24000};
  assert(submitRegionEdit(action,documentRevision,@96000));
+ assert(source.hidden&&NSMidY(name.frame)==NSMidY(strip.bounds));
  assert(arrangementLength()==3840);
  [ruler zoomControl:nil];
  assert(lane.duration==3840);
@@ -373,6 +380,7 @@ static void checkRegionGestures(){
  assert([result[@"regionSelection"][@"track"] isEqual:track]&&[engine.project.selected isEqual:route]);
  while(regionHistory.count)[studio undoRegions:nil];
  assert([engine.project.document isEqual:initial]&&!engine.voices[0]->regions.loop);
+ assert(!source.hidden&&NSMidY(name.frame)<NSMidY(source.frame));
  [ruler setViewport:Timeline{}];dirty=NO;mainWindow.documentEdited=NO;
  puts("PASS: region gaps, snapped drag, both trims, double-click split, menu duplicate/delete, undo and MIDI isolation");
 }
