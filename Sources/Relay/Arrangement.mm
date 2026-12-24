@@ -27,6 +27,9 @@ static double tick(){return displayedFrame()/BeatClock{rate,double(engine.transp
 -(void)drawRect:(NSRect)rect{
  using namespace Layout;
  if(_index>=engine.published)return;
+ // Partial cycles deliberately start outside the page. AppKit can share
+ // a backing store with the surrounding channel strip.
+ NSRectClip(self.bounds);
  auto &v=*engine.voices[_index];
  NSDictionary *clip=engine.project.tracks[_index][@"clip"];
  NSArray *notes=clip[@"notes"];

@@ -3,6 +3,43 @@
 #include "../Sources/Relay/main.mm"
 #undef main
 #include <cassert>
+// Render into a wider backing store just as a row does. The leading and
+// trailing three-bar cycles both cross the second eight-bar page.
+static bool laneContained(){
+ constexpr int pad=96,width=Layout::lane+2*pad,height=Layout::row;
+ auto track=engine.project.tracks[0];
+ NSDictionary *old=track[@"clip"];
+ auto &voice=*engine.voices[0];
+ SampleData fixture;
+ BeatClock clock{rate,double(engine.transport.bpm())};
+ fixture.pcm.resize(2*clock.frame(3*BeatClock::bar));
+ fixture.waveform.build(fixture.pcm);
+ std::swap(voice.sample,fixture);
+ bool playing=voice.playing.exchange(true);
+ track[@"clip"]=@{@"bars":@3,@"loop":@YES,@"enabled":@YES,
+                  @"notes":@[@{@"key":@48,@"tick":@0,@"duration":@480,@"velocity":@96}]};
+ auto lane=[[ClipLane alloc]initWithFrame:NSMakeRect(0,0,Layout::lane,height)];
+ lane.first=Timeline::span;
+ std::vector<uint32_t> pixels(width*height);
+ auto space=CGColorSpaceCreateDeviceRGB();
+ auto ctx=CGBitmapContextCreate(pixels.data(),width,height,8,width*4,space,kCGImageAlphaPremultipliedLast);
+ CGColorSpaceRelease(space);
+ assert(ctx);
+ CGContextTranslateCTM(ctx,pad,0);
+ [NSGraphicsContext saveGraphicsState];
+ NSGraphicsContext.currentContext=[NSGraphicsContext graphicsContextWithCGContext:ctx flipped:YES];
+ [lane drawRect:lane.bounds];
+ [NSGraphicsContext restoreGraphicsState];
+ CGContextRelease(ctx);
+ voice.playing=playing;
+ std::swap(voice.sample,fixture);
+ track[@"clip"]=old;
+ for(int y:{height/4,3*height/4})assert(pixels[width*y+pad+20]);
+ for(int i=0;i<width*height;i++)
+  if((i%width<pad||i%width>=width-pad)&&pixels[i])return false;
+ return true;
+}
+
 int main(int argc,char **argv){@autoreleasepool{
  for(int i=0;i<3;i++){
   int step=Roll::grid(i);
@@ -63,6 +100,8 @@ int main(int argc,char **argv){@autoreleasepool{
  desktop=true;engine.project=[RelayProject new];NSString *path=@(argv[1]);
  engine.addTrack(path,@"sample");engine.addTrack(path,@"sample");
  assert(engine.published==2&&engine.voices[0]->sample.pcm.size()>0);
+ if(!laneContained()){fprintf(stderr,"Clip painted over track controls\n");return 1;}
+ puts("PASS: partial clip cycles stay inside timeline bounds");
  auto stereo=stereoPath(engine.current()->sample,{0,engine.current()->length()},NSMakeRect(0,0,200,80),2);
  assert(NSMinY(stereo.bounds)==20&&NSMaxY(stereo.bounds)==60);
  auto coarse=stereoPath(engine.current()->sample,{0,engine.current()->length()},NSMakeRect(0,0,4,80),2);
