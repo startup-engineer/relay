@@ -189,6 +189,12 @@ static void markSaved(NSString *path,NSData *bytes=nil){
  dirty=NO;
  mainWindow.documentEdited=NO;
 }
+static void finishSave(NSString *path,NSData *data){
+ ++documentRevision;
+ markSaved(path,data);
+ titleLabel.stringValue=path.lastPathComponent.stringByDeletingPathExtension;
+ activity.stringValue=@"Project saved";
+}
 #include "AgentControl.mm"
 #include "ColorUI.mm"
 #include "RegionUI.mm"
@@ -345,9 +351,8 @@ static void redrawTheme(NSView *view){
 -(BOOL)write:(NSString*)path{
  @try{
   if(agentSaving){alert(@"A project save is in progress.");return NO;}
-  NSData *data=engine.saveProject(path);++documentRevision;markSaved(path,data);
-  titleLabel.stringValue=path.lastPathComponent.stringByDeletingPathExtension;
-  activity.stringValue=[@"Saved   /   " stringByAppendingString:path];return YES;
+  finishSave(path,engine.saveProject(path));
+  return YES;
  }@catch(NSException *e){alert(e.reason);return NO;}
 }
 -(BOOL)saveAs:(id)sender{
@@ -386,8 +391,10 @@ static void redrawTheme(NSView *view){
   double installed=CACurrentMediaTime();
   if([path.pathExtension.lowercaseString isEqual:@"json"]){
    markSaved(nil);changed(@"Imported regions");
-  }else markSaved(path,job.media.bytes);
-  activity.stringValue=path?:@"New session";
+  }else{
+   markSaved(path,job.media.bytes);
+   activity.stringValue=path?@"":@"New session";
+  }
   [self refreshWithPages:(job.dark==RelayStyle::dark()?job.pages:@{}) scale:scale];
   double refreshed=CACurrentMediaTime();
   uiStats.refreshed({job.media.readMs,job.media.decodeMs,job.pageMs,

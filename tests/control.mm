@@ -262,6 +262,7 @@ static void checkProject(NSString *dir,NSString *sample){
  assert(rows.count==2&&[rows[0][@"id"] isEqual:second]&&[rows[1][@"id"] isEqual:first]);
  rejected(@{@"op":@"track-move",@"track":first,@"revision":revision(),@"index":@2});
  finishOperation(beginOperation(@{@"op":@"project-save-as",@"revision":revision(),@"path":path}));
+ assert([activity.stringValue isEqual:@"Project saved"]&&[projectState()[@"path"] isEqual:path]);
  assert([projectState()[@"path"] isEqual:path]&&![projectState()[@"dirty"] boolValue]);
  NSData *saved=[NSData dataWithContentsOfFile:path];
  assert(saved.length);
@@ -277,6 +278,7 @@ static void checkProject(NSString *dir,NSString *sample){
  finishOperation(beginOperation(@{@"op":@"project-new",@"revision":old}));
  assert([projectState()[@"tracks"] count]==0);
  finishOperation(beginOperation(@{@"op":@"project-open",@"revision":revision(),@"path":path}));
+ assert([activity.stringValue isEqual:@""]&&[projectState()[@"path"] isEqual:path]);
  NSDictionary *state=projectState();
  assert([state[@"tracks"] count]==1&&[state[@"selected"] isEqual:first]&&![state[@"dirty"] boolValue]);
  rejected(@{@"op":@"track-remove",@"track":first,@"revision":old});

@@ -150,9 +150,7 @@ static void saveFromAgent(NSString *path,bool create,MediaCompletion finish){
     }
     int result=renamex_np(temp.fileSystemRepresentation,path.fileSystemRepresentation,create?RENAME_EXCL:0);
     if(result)expect(false,errno==EEXIST?@"exists":@"io",@(strerror(errno)));
-    ++documentRevision;markSaved(path,data);
-    titleLabel.stringValue=path.lastPathComponent.stringByDeletingPathExtension;
-    activity.stringValue=[@"Saved   /   " stringByAppendingString:path];
+    finishSave(path,data);
     finish(nil);
    }@catch(NSException *e){
     if(staged)[NSFileManager.defaultManager removeItemAtPath:temp error:nil];
