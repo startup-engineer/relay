@@ -38,6 +38,25 @@ int main(){@autoreleasepool{
   assert(play.state+pause.state+stop.state==1&&selected.state);
  };
  expect(stop);
+ auto space=[](BOOL repeat=NO,NSEventModifierFlags flags=0){
+  [mainWindow sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+    modifierFlags:flags timestamp:0 windowNumber:mainWindow.windowNumber context:nil
+    characters:@" " charactersIgnoringModifiers:@" " isARepeat:repeat keyCode:49]];
+ };
+ space();expect(play);
+ space(YES);expect(play);
+ engine.transport.advance(512);
+ space();expect(pause);
+ engine.transport.advance(512);assert(engine.transport.position()==512);
+ space();expect(play);
+ [stop performClick:nil];expect(stop);
+ auto text=[[NSTextView alloc]initWithFrame:NSMakeRect(0,0,100,20)];
+ [mainWindow.contentView addSubview:text];
+ assert([mainWindow makeFirstResponder:text]);
+ space();expect(stop);assert([text.string isEqual:@" "]);
+ [mainWindow makeFirstResponder:nil];[text removeFromSuperview];
+ space(NO,NSEventModifierFlagShift);expect(stop);
+ puts("PASS: Space toggles playback once per press and respects text input and modifiers");
  [pause performClick:nil];expect(stop);
  [play performClick:nil];expect(play);
  [play performClick:nil];expect(play);

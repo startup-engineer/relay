@@ -315,10 +315,26 @@ static id desktopCommand(NSDictionary *q){
  return NSTerminateNow;
 }
 @end
+// Scope shortcuts to the project window, leaving AU editors and sheets alone.
+@interface RelayProjectWindow:NSWindow
+@end
+@implementation RelayProjectWindow
+-(void)sendEvent:(NSEvent*)event{
+ if(event.type==NSEventTypeKeyDown &&
+    [event.charactersIgnoringModifiers isEqualToString:@" "] &&
+    !(event.modifierFlags & (NSEventModifierFlagCommand|NSEventModifierFlagOption|
+                             NSEventModifierFlagControl|NSEventModifierFlagShift|NSEventModifierFlagFunction)) &&
+    !self.attachedSheet && ![self.firstResponder isKindOfClass:NSText.class]){
+  if(!event.isARepeat)requestTransport(engine.transport.running()?RelayKey::Pause:RelayKey::Play);
+  return;
+ }
+ [super sendEvent:event];
+}
+@end
 static void buildWindow(){
  using namespace Layout;
  CGFloat height=std::clamp(NSScreen.mainScreen.visibleFrame.size.height-38,640.,764.);
- mainWindow=[[NSWindow alloc]initWithContentRect:NSMakeRect(0,0,width,height) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable backing:NSBackingStoreBuffered defer:NO];
+ mainWindow=[[RelayProjectWindow alloc]initWithContentRect:NSMakeRect(0,0,width,height) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable backing:NSBackingStoreBuffered defer:NO];
  mainWindow.title=@"Relay";mainWindow.delegate=studio;mainWindow.releasedWhenClosed=NO;
  mainWindow.appearance=[NSAppearance appearanceNamed:NSAppearanceNameAqua];
  Canvas *v=panel(nil,NSMakeRect(0,0,width,height),casework);mainWindow.contentView=v;
