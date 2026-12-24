@@ -38,6 +38,7 @@ static void alert(NSString *message){
  NSAlert *a=[NSAlert new];a.messageText=@"Relay";a.informativeText=message;[a runModal];
 }
 #include "SliceEditor.mm"
+#include "PianoRoll.mm"
 @interface Monitor:Canvas
 @property NSInteger index;
 @property NSArray<NSNumber *> *peaks;
@@ -109,10 +110,11 @@ static id desktopCommand(NSDictionary *q){
  return r;
 }
 @implementation Studio
+-(void)sequence:(id)sender{showRoll();}
 -(void)panic:(id)sender{stopNotes();}
 -(void)refresh{
  titleLabel.stringValue=currentPath?currentPath.lastPathComponent.stringByDeletingPathExtension:@"Untitled session";
- [editorPanel bindSelection];
+ [editorPanel bindSelection];[roll bind];
  CGFloat available=editorPanel.hidden?458:190;
  scroll.frame=NSMakeRect(28,184,904,available);
  Canvas *list=[[Canvas alloc]initWithFrame:NSMakeRect(0,0,904,std::max(available,engine.project.tracks.count*88.))];
@@ -239,7 +241,8 @@ static void buildWindow(){
  mainWindow.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
  Canvas *v=panel(nil,NSMakeRect(0,0,960,712),bg);mainWindow.contentView=v;
  label(v,@"R E L A Y",NSMakeRect(28,24,115,24),16,mint);
- titleLabel=label(v,@"",NSMakeRect(150,18,388,38),24,white);
+ titleLabel=label(v,@"",NSMakeRect(150,18,274,38),24,white);
+ button(v,@"Sequencer",NSMakeRect(432,19,134,32),@selector(sequence:));
  button(v,@"New",NSMakeRect(569,19,80,32),@selector(openProject:),1);
  button(v,@"Open…",NSMakeRect(649,19,85,32),@selector(openProject:));
  button(v,@"Save",NSMakeRect(739,19,82,32),@selector(save:)).keyEquivalent=@"s";
@@ -274,7 +277,7 @@ static void buildWindow(){
  activity=label(v,@"Session ready",NSMakeRect(122,668,804,26),14,white);
  [studio refresh];[mainWindow center];[mainWindow makeKeyAndOrderFront:nil];[NSApp activateIgnoringOtherApps:YES];
  [NSTimer scheduledTimerWithTimeInterval:0.06 repeats:YES block:^(NSTimer *timer){
-  [editorPanel tick];
+  [editorPanel tick];if(rollWindow.visible)[roll tick];
   auto box=input.selected.load()?&engine.current()->port:nullptr;
   double seconds=engine.transport.position()/rate;
   clockLabel.stringValue=[NSString stringWithFormat:@"%@  %02d:%05.2f",engine.transport.running()?@"▶":@"Ⅱ",int(seconds/60),fmod(seconds,60)];

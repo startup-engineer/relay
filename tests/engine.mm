@@ -4,6 +4,13 @@
 #undef main
 #include <cassert>
 int main(int argc,char **argv){@autoreleasepool{
+ for(int i=0;i<3;i++){
+  int step=Roll::grid(i);
+  for(int t=0;t<Roll::bar;t+=step)
+   assert(Roll::column(Roll::pixel(t))==t);
+ }
+ assert(Roll::row(Roll::y)==15&&Roll::row(Roll::y+16*Roll::h-1)==0);
+ puts("PASS: piano roll grid hit testing and pitch rows");
  Transport clock;
  assert(!clock.advance(64).running);
  clock.play();assert(clock.advance(17).start==0&&clock.position()==17);
@@ -55,7 +62,7 @@ int main(int argc,char **argv){@autoreleasepool{
  assert(!mixTracks(nullptr,nullptr,2,(AudioBufferList*)&buf));
  assert(engine.current()->sampler->activeVoices==1&&engine.current()->sampler->activeMask==2);
  assert(engine.voices[0]->position==4&&engine.voices[0]->mix.peak>0);
- auto doc=[emptyClip() mutableCopy];
+ NSMutableDictionary *doc=[emptyClip() mutableCopy];
  doc[@"notes"]=@[@{@"key":@60,@"tick":@0,@"duration":@1,@"velocity":@1}];
  auto old=[engine.project.document mutableCopy];old[@"version"]=@1;
  [old removeObjectForKey:@"bpm"];assert([RelayProject read:old].bpm==120);
