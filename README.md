@@ -35,7 +35,7 @@ The timeline is a read-only overview. Select a track to edit below it. AU instru
 - Set 30–300 integer BPM in 4/4. A tempo change stops and rewinds the shared transport. The editor snaps to eighths, sixteenths or thirty-seconds. Clip storage uses 960 ticks per quarter. Bars and beats display from 1, ticks from 0.
 - A clip has 1–16 bars and up to 256 notes. Enabled controls clip playback separately from full audio loops. With Loop off the clip plays once from transport zero. Pause, replacement and stop release sequenced notes. Resume waits for the next onset. A sequenced sampler note ends at its gate or the slice end, whichever comes first. Choke still applies across the track. Live keyboard hits retain one-shot behavior.
 - Sequenced AU input uses MIDI channel 16. Use an omni or channel 16 patch and avoid live input on that channel. Plugin handling of channels, pedals and release tails varies. The host schedules sample offsets but does not provide plugin tempo sync.
-- Save As writes version 2. Relay reads version 1 as 120 BPM with empty clips, since legacy projects have no stored tempo. Set the correct tempo before adding notes. Keep a version 1 copy for older builds.
+- Save As writes version 3 for arrangements with a shared audio loop and version 2 otherwise. Relay reads version 1 as 120 BPM with empty clips, since legacy projects have no stored tempo. Set the correct tempo before adding notes. Keep a version 1 copy for older builds.
 
 ### Local sequencer commands
 

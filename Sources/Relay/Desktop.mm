@@ -26,6 +26,8 @@ static NSWindow *mainWindow;
 static NSPopUpButton *picker;
 static NSString *currentPath,*savedSelection;
 static BOOL dirty;
+static NSMutableArray *regionHistory;
+static NSDictionary *regionSelection;
 static NSData *savedBytes;
 static uint64_t documentRevision;
 static void changed(NSString *message){
@@ -164,6 +166,7 @@ struct ProjectOpen {
 static void installProject(PreparedProject &media,uint64_t expectedRevision){
  require(expectedRevision==documentRevision,@"The session changed during loading. Open the project again to continue.");
  engine.installGraph(media.project,media.staged);
+ regionHistory=nil;regionSelection=nil;
  ++documentRevision;
 }
 static void markSaved(NSString *path,NSData *bytes=nil){
@@ -245,7 +248,7 @@ static void markSaved(NSString *path,NSData *bytes=nil){
  [a addButtonWithTitle:@"Cancel"];[a addButtonWithTitle:@"Remove"];
  if([a runModal]!=NSAlertSecondButtonReturn)return;
  @try{
-  engine.removeTrack(i);[self refresh];changed(@"Track removed");
+  engine.removeTrack(i);regionHistory=nil;regionSelection=nil;[self refresh];changed(@"Track removed");
  }@catch(NSException *e){alert(e.reason);}
 }
 -(void)loops:(RelayButton*)key{requestTransport(key.role);}
@@ -336,7 +339,9 @@ static void markSaved(NSString *path,NSData *bytes=nil){
   checkRevision(revision);
   installProject(job.media,revision);
   double installed=CACurrentMediaTime();
-  markSaved(path,job.media.bytes);
+  if([path.pathExtension.lowercaseString isEqual:@"json"]){
+   markSaved(nil);changed(@"Imported regions");
+  }else markSaved(path,job.media.bytes);
   activity.stringValue=path?:@"New session";
   [self refreshWithPages:job.pages scale:scale];
   double refreshed=CACurrentMediaTime();

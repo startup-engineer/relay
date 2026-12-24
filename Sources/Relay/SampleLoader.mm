@@ -11,8 +11,11 @@ struct PreparedProject {
  void read(NSString *path,double sampleRate){
   double start=CACurrentMediaTime();
   bytes=path?[NSData dataWithContentsOfFile:path]:nil;
-  NSDictionary *doc=bytes?[NSPropertyListSerialization propertyListWithData:bytes options:0 format:nil error:nil]:nil;
-  project=path?[RelayProject read:doc]:[RelayProject new];
+  if([path.pathExtension.lowercaseString isEqual:@"json"])project=importRegions(bytes);
+  else{
+   NSDictionary *doc=bytes?[NSPropertyListSerialization propertyListWithData:bytes options:0 format:nil error:nil]:nil;
+   project=path?[RelayProject read:doc]:[RelayProject new];
+  }
   require(project!=nil,@"Invalid project");
   double decoded=CACurrentMediaTime();
   samples=loadSamples(project.tracks,sampleRate);

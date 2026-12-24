@@ -295,6 +295,49 @@ static void checkProject(NSString *dir,NSString *sample){
 }
 
 // Use the exact mailbox handler in a private directory, without a host or timer.
+static void checkRegionControl(NSString *dir,NSString *sample){
+ NSString *file=[dir stringByAppendingPathComponent:@"arrangement.json"];
+ auto r=@{@"id":@"a",@"startFrame":@0,@"lengthFrames":@24000,@"sourceOffsetFrames":@0,
+          @"startTick":@0,@"durationTicks":@960};
+ auto t=@{@"id":@"t",@"source":sample,@"name":@"Test",@"gain":@0.5,@"pan":@0,@"mute":@NO,@"solo":@NO,@"regions":@[r]};
+ auto doc=@{@"loopFrames":@96000,@"loopTicks":@3840,@"sampleRate":@48000,@"bpm":@120,@"ppq":@960,@"tracks":@[t]};
+ assert([json(doc) writeToFile:file atomically:YES]);
+ auto load=[&]{return @{@"op":@"regions-import",@"path":file,@"revision":revision(),@"discard":@YES};};
+ finishOperation(beginOperation(load()));
+ assert(!currentPath&&dirty&&[projectState()[@"version"] intValue]==3);
+ auto original=engine.project.document;
+ auto batch=[&](NSArray *edits){return @{@"op":@"regions-edit",@"revision":revision(),@"edits":edits};};
+ auto split=batch(@[@{@"action":@"split",@"track":@"t",@"region":@"a",@"atFrame":@11000,@"id":@"b"}]);
+ engine.transport.play();
+ auto result=success(split);
+ assert([result[@"tracks"][0][@"regions"][1][@"sourceOffsetFrames"] intValue]==11000);
+ rejected(split,@"conflict");
+ NSString *before=revision();
+ rejected(batch(@[@{@"action":@"delete",@"track":@"t",@"region":@"a"},
+                  @{@"action":@"move",@"track":@"t",@"region":@"b",@"startFrame":@95000}]));
+ assert([revision() isEqual:before]&&[trackState(@"t")[@"regions"] count]==2);
+ success(@{@"op":@"regions-undo",@"revision":revision()});
+ assert([engine.project.document isEqual:original]&&engine.transport.running());
+ auto duplicate=@{@"action":@"duplicate",@"track":@"t",@"region":@"a",@"id":@"copy",@"startFrame":@24000};
+ success(batch(@[duplicate]));
+ rejected(batch(@[@{@"action":@"move",@"track":@"t",@"region":@"copy",@"startFrame":@12000}]));
+ NSMutableDictionary *edit=[batch(@[@{@"action":@"trim",@"track":@"t",@"region":@"copy",@"startFrame":@30000,@"endFrame":@42000},
+                    @{@"action":@"move",@"track":@"t",@"region":@"copy",@"startFrame":@49000},
+                    @{@"action":@"delete",@"track":@"t",@"region":@"a"}]) mutableCopy];
+ edit[@"gridTicks"]=@240;
+ NSDictionary *copy=success(edit)[@"tracks"][0][@"regions"][0];
+ assert([copy[@"startFrame"] intValue]==48000&&[copy[@"sourceOffsetFrames"] intValue]==6000&&[copy[@"lengthFrames"] intValue]==12000);
+ rejected(@{@"op":@"track-mix",@"revision":revision(),@"track":@"t",@"loop":@YES});
+ success(batch(@[@{@"action":@"detach",@"track":@"t"}]));
+ assert(!engine.voices[0]->regions.loop);
+ success(batch(@[@{@"action":@"add",@"track":@"t",@"startFrame":@24000,@"lengthFrames":@12000}]));
+ assert(engine.voices[0]->regions.loop);
+ NSMutableDictionary *bad=[doc mutableCopy];bad[@"tracks"]=@[t,t];
+ assert([json(bad) writeToFile:file atomically:YES]);
+ before=revision();rejected(load());assert([before isEqual:revision()]&&engine.transport.running());
+ puts("PASS: atomic region import, rollback, conflict, split, undo, duplicate, move, snap, trim, delete and detach during playback");
+}
+
 static void checkWire(NSString *dir){
  root=dir;
  auto exchange=[](NSData *payload){
@@ -337,6 +380,7 @@ int main(){@autoreleasepool{
   assert([projectState()[@"bpm"] intValue]==120);
   checkConflicts(dir,sample);
   checkProject(dir,sample);
+  checkRegionControl(dir,sample);
  }@finally{
   engine.shutdown();
   assert([files removeItemAtPath:dir error:nil]);

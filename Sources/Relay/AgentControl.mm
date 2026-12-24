@@ -32,6 +32,7 @@ static unsigned trackIndex(NSDictionary *q){
  expect(i!=NSNotFound,@"not_found",@"Unknown track");
  return unsigned(i);
 }
+#include "RegionControl.mm"
 static NSDictionary *readTrack(unsigned i,bool includeParameters){
  auto &v=*engine.voices[i];
  NSDictionary *row=engine.project.tracks[i];
@@ -46,6 +47,8 @@ static NSDictionary *readTrack(unsigned i,bool includeParameters){
    [cuts addObject:@(v.slices.edge[j])];
    if(j<v.slices.count)[mapping addObject:@{@"slice":@(j),@"key":@(v.slices.root+j)}];
   }
+  r[@"regions"]=row[@"regions"]?:NSNull.null;
+  r[@"arrangement"]=engine.project.arrangement?:NSNull.null;
   auto &s=*v.sampler;
   [r addEntriesFromDictionary:@{@"loop":@(v.playing.load()),@"cuts":cuts,@"rootKey":@(v.slices.root),
    @"mapping":mapping,@"frames":@(v.length()),@"choke":@(s.choke.load()),@"activeMask":@(s.activeMask.load()),
@@ -85,7 +88,9 @@ static NSDictionary *readProject(){
           @"transport":[status dictionaryWithValuesForKeys:@[@"transportMode",@"transportFrame",@"bar",@"beat",@"tick",@"running"]],
           @"revision":projectRevision(),@"path":currentPath?:@"",@"selected":engine.project.selected,
           @"tracks":rows,@"dirty":@(dirty),@"needsSave":@(needsSavePrompt()),@"bpm":@(engine.project.bpm),
-          @"ppq":@(BeatClock::ppq),@"rate":@(rate),@"version":@2};
+          @"ppq":@(BeatClock::ppq),@"rate":@(rate),@"version":engine.project.arrangement?@3:@2,
+          @"arrangement":engine.project.arrangement?:NSNull.null,@"regionSelection":regionSelection?:NSNull.null,
+          @"regionUndoDepth":@(regionHistory.count)};
 }
 
 // Keep compact receipts, never snapshots of samples, projects or plug-in state.
@@ -168,7 +173,8 @@ static NSDictionary *fileCommand(NSDictionary *q){
    else [studio importInstrument:source completion:done];
   });
  }
- bool opening=[op isEqual:@"project-open"],creating=[op isEqual:@"project-new"];
+ bool importing=[op isEqual:@"regions-import"];
+ bool opening=importing||[op isEqual:@"project-open"],creating=[op isEqual:@"project-new"];
  bool saveAs=[op isEqual:@"project-save-as"];
  if(opening||creating){
   checkFields(q,opening?@[@"path",@"discard"]:@[@"discard"]);
@@ -176,7 +182,8 @@ static NSDictionary *fileCommand(NSDictionary *q){
   expect(!needsSavePrompt()||[q[@"discard"] boolValue],@"unsaved",@"Save the current project before replacing it or explicitly discard changes.");
  }else checkFields(q,saveAs?@[@"path"]:@[]);
  NSString *path=creating?nil:(opening||saveAs?textField(q,@"path"):currentPath);
- if(!creating)require(path.isAbsolutePath&&[path.pathExtension.lowercaseString isEqual:@"relayproject"],@"Provide an absolute .relayproject path. Untitled projects need Save As.");
+ if(importing)require(path.isAbsolutePath&&[path.pathExtension.lowercaseString isEqual:@"json"],@"Provide an absolute .json path");
+ else if(!creating)require(path.isAbsolutePath&&[path.pathExtension.lowercaseString isEqual:@"relayproject"],@"Provide an absolute .relayproject path. Untitled projects need Save As.");
  return scheduleOperation(op,^(MediaCompletion done){
   if(opening||creating)[studio importProject:path completion:done];
   else saveFromAgent(path,saveAs,done);
@@ -187,8 +194,8 @@ static NSDictionary *fileCommand(NSDictionary *q){
 
 static id dispatchDesktop(NSDictionary *q){
  NSString *op=textField(q,@"op");
- NSArray *files=@[@"project-new",@"project-open",@"project-save",@"project-save-as",@"track-add"];
- NSArray *edits=@[@"track-rename",@"track-remove",@"track-move",@"track-mix",@"sampler-set",@"sampler-preview"];
+ NSArray *files=@[@"regions-import",@"project-new",@"project-open",@"project-save",@"project-save-as",@"track-add"];
+ NSArray *edits=@[@"regions-edit",@"regions-undo",@"track-rename",@"track-remove",@"track-move",@"track-mix",@"sampler-set",@"sampler-preview"];
  NSArray *legacy=@[@"status",@"tracks",@"play",@"pause",@"stop",@"tempo",@"panic",@"select",@"clip",@"clip-set",@"clip-double",
                    @"list",@"get",@"set",@"save",@"restore",@"capture",@"quit"];
  if([op isEqual:@"commands"]){
@@ -196,7 +203,8 @@ static id dispatchDesktop(NSDictionary *q){
   [names addObjectsFromArray:files];[names addObjectsFromArray:edits];[names addObjectsFromArray:legacy];
   return @{@"commands":names,@"async":files,@"requiresRevision":[files arrayByAddingObjectsFromArray:edits],
            @"clipRevision":@[@"clip-set",@"clip-double"],@"version":@1,
-           @"uiActions":uiFields(),@"fields":@{@"ui":@[@"action",@"revision?"],@"project-open":@[@"path",@"discard?"],@"project-new":@[@"discard?"],@"project-save-as":@[@"path"],
+           @"uiActions":uiFields(),@"fields":@{@"regions-import":@[@"path",@"discard?"],@"regions-edit":@[@"edits?",@"loopFrames?",@"gridTicks?"],
+             @"regions-undo":@[],@"ui":@[@"action",@"revision?"],@"project-open":@[@"path",@"discard?"],@"project-new":@[@"discard?"],@"project-save-as":@[@"path"],
              @"track-add":@[@"kind",@"source"],@"track-rename":@[@"track",@"name"],@"track-move":@[@"track",@"index"],
              @"track":@[@"track"],@"track-remove":@[@"track"],@"sampler-preview":@[@"track",@"slice"],
              @"track-mix":@[@"track",@"gain?",@"pan?",@"mute?",@"solo?",@"loop?",@"duration?",@"beats?",@"ease?"],
@@ -227,7 +235,8 @@ static id dispatchDesktop(NSDictionary *q){
  expect([projectRevision() isEqual:q[@"revision"]],@"conflict",@"Missing or stale revision. Read project again before editing.");
  expect(![operations.lastObject[@"status"] isEqual:@"pending"],@"busy",@"Wait for the active file operation");
  if([files containsObject:op])return fileCommand(q);
- editTrack(q,trackIndex(q));
+ if([op hasPrefix:@"regions-"])editRegions(q);
+ else editTrack(q,trackIndex(q));
  return readProject();
 }
 static id desktopCommand(NSDictionary *q){
