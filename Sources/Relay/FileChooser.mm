@@ -3,7 +3,7 @@
 static NSTask *fileChooser;
 
 static void chooseFile(NSString *kind,void (^accept)(NSString *)){
- if(fileChooser||mainWindow.attachedSheet)return;
+ if(!canStartImport()||mainWindow.attachedSheet)return;
  NSURL *helper=[NSBundle.mainBundle.bundleURL URLByAppendingPathComponent:@"Contents/Helpers/RelayChooser.app"];
  NSURL *url=[NSBundle bundleWithURL:helper].executableURL;
  if(!url){alert(@"RelayChooser is missing. Rebuild the application bundle.");return;}
@@ -22,6 +22,7 @@ static void chooseFile(NSString *kind,void (^accept)(NSString *)){
   dispatch_async(dispatch_get_main_queue(),^{
    if(finished!=fileChooser)return;
    fileChooser=nil;
+   updateDeviceControls();
    uiStats.mark(@"picker returned",CACurrentMediaTime());
    [NSApp activateIgnoringOtherApps:YES];
    if(finished.terminationStatus||!path){alert(@"Could not open file chooser");return;}
@@ -33,5 +34,6 @@ static void chooseFile(NSString *kind,void (^accept)(NSString *)){
  NSError *error=nil;
  if(![task launchAndReturnError:&error]){alert(error.localizedDescription);return;}
  fileChooser=task;
+ updateDeviceControls();
  uiStats.mark(@"picker opened",CACurrentMediaTime());
 }

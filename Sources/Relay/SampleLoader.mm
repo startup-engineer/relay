@@ -21,8 +21,9 @@ static bool loadingSamples=false;
 // The worker owns the result exclusively until the main-queue handoff.
 template<class Result>
 static void loadMedia(NSString *message,void (^prepare)(Result &),void (^install)(Result &)){
- if(loadingSamples){alert(@"A sample import is already in progress.");return;}
+ if(!canStartImport())return;
  loadingSamples=true;
+ updateDeviceControls();
  activity.stringValue=message;
  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
   @autoreleasepool{
@@ -32,6 +33,7 @@ static void loadMedia(NSString *message,void (^prepare)(Result &),void (^install
    @catch(NSException *e){error=e.reason?:@"Could not load media";}
    dispatch_async(dispatch_get_main_queue(),^{
     loadingSamples=false;
+    updateDeviceControls();
     @try{
      if(error)require(false,error);
      install(*result);

@@ -63,12 +63,18 @@ static void updateLabel(NSTextField *field,NSString *text){
 static DesktopStats uiStats;
 static bool startingDevices=false;
 static NSButton *instrumentButton,*sampleButton,*openButton,*newButton;
-static void updateDeviceControls(){
- newButton.enabled=openButton.enabled=sampleButton.enabled=!startingDevices;
- instrumentButton.enabled=picker.enabled=!startingDevices&&picker.numberOfItems>0;
-}
+static bool canStartImport();
+static void updateDeviceControls();
 #include "SampleLoader.mm"
 #include "FileChooser.mm"
+
+static bool canStartImport(){
+ return !startingDevices&&!fileChooser&&!loadingSamples;
+}
+static void updateDeviceControls(){
+ newButton.enabled=openButton.enabled=sampleButton.enabled=canStartImport();
+ instrumentButton.enabled=picker.enabled=!startingDevices&&picker.numberOfItems>0;
+}
 #include "StereoPath.mm"
 #include "Hardware.mm"
 #include "Monitor.mm"
@@ -127,7 +133,7 @@ static id desktopCommand(NSDictionary *q){
    @"overruns":@(renderStats.overruns.load()),@"errors":@(renderStats.failures.load())};
   return @{@"recentTimelineGaps":uiStats.recent?:@[],@"startingDevices":@(startingDevices),
    @"loadMs":uiStats.timings(),@"timelineGapsOver50ms":@(uiStats.gaps),@"lastTimelineGapMs":@(uiStats.lastGap),
-   @"loadingSamples":@(loadingSamples),@"render":render,@"rollRefreshHz":@(roll.refreshHz),@"bpm":@(engine.transport.bpm()),@"bar":@(p.bar),@"beat":@(p.beat),@"tick":@(p.tick),@"sampler":sampler,@"transportMode":state,@"running":@(mode==Transport::Mode::Playing),@"transportFrame":@(frame),@"midiOn":@(box?box->on.load():0),@"midiOff":@(box?box->off.load():0),
+   @"choosingFile":@(fileChooser!=nil),@"loadingSamples":@(loadingSamples),@"render":render,@"rollRefreshHz":@(roll.refreshHz),@"bpm":@(engine.transport.bpm()),@"bar":@(p.bar),@"beat":@(p.beat),@"tick":@(p.tick),@"sampler":sampler,@"transportMode":state,@"running":@(mode==Transport::Mode::Playing),@"transportFrame":@(frame),@"midiOn":@(box?box->on.load():0),@"midiOff":@(box?box->off.load():0),
    @"midiDrops":@(input.drops.load()),@"held":@(input.held.load()),@"unmatched":@(input.unmatched.load()),@"resets":@(input.resets.load()),@"midiErrors":@(box?box->failures.load():0),@"peak":@(engine.masterPeak.load()),@"tracks":rows,@"selected":engine.project.selected,@"plugin":au&&au->plugin?au->plugin:@"",@"parameters":@(au?au->params.count:0),@"audio":@(output!=nullptr),@"rate":@(rate),@"frames":@(frames.load()),@"midiSources":@(sources),@"pid":@(getpid()),@"dirty":@(dirty)};
  }
  if([op isEqual:@"select"]){
@@ -255,20 +261,19 @@ static void markSaved(NSString *path){
  auto t=engine.project.tracks[b.tag/2];t[b.tag%2?@"solo":@"mute"]=@(b.state==NSControlStateValueOn);
  engine.syncMix(*engine.voices[b.tag/2],t);changed(@"Updated mix");
 }
--(void)add:(NSButton*)b{
- NSString *source=picker.titleOfSelectedItem;
- if(b.tag==1){
-  chooseFile(@"sample",^(NSString *path){
-   const double sampleRate=rate;
-   loadMedia<SampleData>(@"Loading sample…",^(SampleData &sample){
-    sample=decodeSample(path,sampleRate);
-   },^(SampleData &sample){
-    engine.addTrack(path,@"sample",&sample);
-    changed([@"Added   /   " stringByAppendingString:path.lastPathComponent]);[self refresh];
-   });
+-(void)addSample:(id)sender{
+ chooseFile(@"sample",^(NSString *path){
+  const double sampleRate=rate;
+  loadMedia<SampleData>(@"Loading sample…",^(SampleData &sample){
+   sample=decodeSample(path,sampleRate);
+  },^(SampleData &sample){
+   engine.addTrack(path,@"sample",&sample);
+   changed([@"Added   /   " stringByAppendingString:path.lastPathComponent]);[self refresh];
   });
-  return;
- }
+ });
+}
+-(void)addInstrument:(id)sender{
+ NSString *source=picker.titleOfSelectedItem;
  if(!source)return;
  @try{engine.addTrack(source,@"instrument");changed([@"Added   /   " stringByAppendingString:source.lastPathComponent]);[self refresh];}
  @catch(NSException *e){alert(e.reason);}
@@ -294,8 +299,7 @@ static void markSaved(NSString *path){
  NSInteger choice=[a runModal];return choice==NSAlertThirdButtonReturn||(choice==NSAlertFirstButtonReturn&&[self save:nil]);
 }
 -(void)loadProject:(NSString*)path{
- if(loadingSamples){alert(@"Finish loading samples before changing projects.");return;}
- if(![self canLeave])return;
+ if(!canStartImport()||![self canLeave])return;
  const auto revision=documentRevision;
  const double sampleRate=rate;
  const CGFloat scale=std::max(1.,mainWindow.backingScaleFactor);
@@ -318,8 +322,8 @@ static void markSaved(NSString *path){
                      (installed-start)*1000,(done-installed)*1000},done);
  });
 }
--(void)openProject:(NSButton*)sender{
- if(sender.tag==1){[self loadProject:nil];return;}
+-(void)newProject:(id)sender{[self loadProject:nil];}
+-(void)openProject:(id)sender{
  chooseFile(@"project",^(NSString *path){
   [self loadProject:path];
  });
@@ -406,13 +410,13 @@ static void discoverInstruments(NSPopUpButton *menu){
  master=label(header,@"",NSMakeRect(780,23,257,24),13,graphite);master.alignment=NSTextAlignmentRight;
  picker=[[SelectorKey alloc]initWithFrame:NSMakeRect(12,71,160,29) pullsDown:NO];
  [v addSubview:picker];
- instrumentButton=cap(v,@"+ Instrument",NSMakeRect(175,69,104,31),@selector(add:),0);
+ instrumentButton=cap(v,@"+ Instrument",NSMakeRect(175,69,104,31),@selector(addInstrument:));
  if(desktop)discoverInstruments(picker);
- sampleButton=cap(v,@"+ Sample…",NSMakeRect(281,69,96,31),@selector(add:),1);
+ sampleButton=cap(v,@"+ Sample…",NSMakeRect(281,69,96,31),@selector(addSample:));
  cap(v,@"Remove",NSMakeRect(379,69,73,31),@selector(removeTrack:));
  editorSwitch=cap(v,@"Sequencer",NSMakeRect(469,69,106,31),@selector(sequence:));
  cap(v,@"Panic",NSMakeRect(580,69,60,31),@selector(panic:)).keyEquivalent=@"\033";
- newButton=cap(v,@"New",NSMakeRect(744,69,57,31),@selector(openProject:),1);
+ newButton=cap(v,@"New",NSMakeRect(744,69,57,31),@selector(newProject:));
  openButton=cap(v,@"Open…",NSMakeRect(804,69,78,31),@selector(openProject:));
  cap(v,@"Save",NSMakeRect(884,69,64,31),@selector(save:)).keyEquivalent=@"s";
  cap(v,@"Save As…",NSMakeRect(950,69,96,31),@selector(saveAs:));

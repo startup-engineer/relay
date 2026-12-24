@@ -87,6 +87,21 @@ int main(){@autoreleasepool{
   engine.addTrack(@"offline.wav",@"sample",&silence);
  }
  [studio buildWindow];
+ auto checkImportKeys=[](bool enabled){
+  updateDeviceControls();
+  assert(newButton.enabled==enabled&&openButton.enabled==enabled&&sampleButton.enabled==enabled);
+ };
+ startingDevices=true;checkImportKeys(false);
+ startingDevices=false;checkImportKeys(true);
+ fileChooser=[NSTask new];checkImportKeys(false);
+ [studio newProject:nil];
+ assert(!loadingSamples);
+ fileChooser=nil;checkImportKeys(true);
+ loadingSamples=true;checkImportKeys(false);
+ [studio openProject:nil];[studio addSample:nil];
+ assert(!fileChooser);
+ loadingSamples=false;checkImportKeys(true);
+ puts("PASS: startup, picker and import exclude overlapping file actions");
  assert(needsSavePrompt());
  currentPath=@"test.relayproject";savedSelection=engine.project.selected;
  assert(!needsSavePrompt());
