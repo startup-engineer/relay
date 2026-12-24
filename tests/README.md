@@ -24,7 +24,7 @@ cp -n build/benchmark .local/benchmarks/before
 
 After editing, run the tests and compare. Use a fresh name for each baseline. Compare only matching benchmark implementations on the same machine with similar power, display and background loads. Run the comparison in isolation from other test jobs. Each pair alternates execution order. The table summarizes four trials by taking the median of each metric and summing overrun counts. Raw trials go in timestamped CSV files under `.local/benchmarks`. Record the two revisions with results in the change description.
 
-Each workload uses 48 kHz, 100 warm-up callbacks and 3,000 timed callbacks per buffer size. Timing includes the renderer and capture ring. The 32 sampler tracks use silent stereo data. Idle tracks do no playback, loops stream full samples, and mono, four and full use 1, 4 and 16 active voices per track. AU timings reflect idle patches. Offline timings exclude hardware scheduling. Investigate repeatable regressions and deadline overruns. Do not treat a single noisy timing as a correctness failure.
+Each workload uses 48 kHz, 100 warm-up callbacks and 3,000 timed callbacks per buffer size. Timing includes the renderer and capture ring. The 32 sampler tracks use silent stereo data. Idle tracks do no playback, loops stream full samples, and mono, four and full use 1, 4 and 16 active voices per track. The sequencer case schedules 256 single-tick test notes per track outside the sampler key range. It checks that triggers advance and isolates event delivery from voice rendering. AU timings reflect idle patches. Offline timings exclude hardware scheduling. Investigate repeatable regressions and deadline overruns. Do not treat a single noisy timing as a correctness failure.
 
 ## Adding a regression
 

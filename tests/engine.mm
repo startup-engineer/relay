@@ -173,7 +173,7 @@ int main(int argc,char **argv){@autoreleasepool{
  clock.stop();clock.play();auto restarted=clock.advance(2);
  assert(restarted.start==0&&restarted.rewind&&clock.position()==2);
  puts("PASS: transport play, pause, resume and stop/play between callbacks");
- assert(!clock.setTempo(0)&&!clock.setTempo(301)&&clock.running());
+ assert(!clock.setTempo(0)&&!clock.setTempo(301)&&!clock.setTempo(65536+137)&&clock.running());
  assert(clock.setTempo(137)&&!clock.running());
  clock.play();auto change=clock.advance(17);
  assert(change.rewind&&change.start==0&&change.bpm==137);

@@ -30,8 +30,20 @@ impl Pipe<'_> {
 #[ignore = "requires RELAY_TEST_PROJECT pointing to a local sampler project"]
 fn compare_project_through_first_wrap() {
     assert!(std::env::var_os("RELAY_TEST_PROJECT").is_some());
-    let data = common::reference_bytes("project");
-    let mut pipe = Pipe(&data);
+    compare("native desktop", &common::reference_bytes("project"));
+    if let Some(exe) = std::env::var_os("RELAY_TEST_DESKTOP") {
+        let output = std::process::Command::new(exe).output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        compare("Rust desktop", &output.stdout);
+    }
+}
+
+fn compare(backend: &str, data: &[u8]) {
+    let mut pipe = Pipe(data);
     let rate = pipe.word();
     let bpm = pipe.word();
     let count = pipe.word() as usize;
@@ -102,7 +114,7 @@ fn compare_project_through_first_wrap() {
     }
     assert!(pipe.0.is_empty());
     println!(
-        "{count} tracks, {bpm} BPM, {rate} Hz, {} stereo frames, peak {peak}, max error {worst}",
+        "{backend}, {count} tracks, {bpm} BPM, {rate} Hz, {} stereo frames, peak {peak}, max error {worst}",
         blocks * frames
     );
     assert!(worst <= 1e-5);

@@ -38,6 +38,24 @@ int main(){
         player.begin({start,true,false,137},rate,false,release);
         player.until(257,release);assert(events==18);
     }
+    // Live input splits a callback. Publishing between drains cannot change
+    // this block or release a held note until the next boundary.
+    {
+        ClipPlayer lane;
+        lane.publish(c);
+        unsigned hits=0;
+        auto hit=[&](unsigned key,unsigned velocity,unsigned offset){
+            assert(!key&&!offset&&velocity==(hits==0?1:0));++hits;
+        };
+        lane.begin({0,true,false,120},48000,false,hit);
+        lane.until(0,hit);assert(!hits);
+        lane.publish(Clip{});
+        lane.until(1,hit);lane.until(128,hit);
+        assert(hits==1&&lane.triggers.load()==1);
+        lane.begin({128,true,false,120},48000,false,hit);
+        lane.until(128,hit);
+        assert(hits==2&&lane.triggers.load()==1);
+    }
     ClipPlayer player;
     unsigned count=0;
     auto emit=[&](unsigned,unsigned,unsigned){++count;};

@@ -1,6 +1,6 @@
 # Relay
 
-Local macOS audio host for a producer and a programmatic collaborator. The default desktop combines a Rust project core and audio backend with an Objective-C++ macOS host, Audio Units v2, Core Audio, Core MIDI and a local JSON control client. Requires Xcode command-line tools, stable Rust with Cargo, Python 3 and the plug-ins used by your projects. No hosted service, bundled plug-ins, microphone recording or network listener.
+Local macOS audio host for a producer and a programmatic collaborator. The default desktop combines a Rust project core, transport, sequencer and audio backend with an Objective-C++ macOS host, Audio Units v2, Core Audio, Core MIDI and a local JSON control client. Requires Xcode command-line tools, stable Rust with Cargo, Python 3 and the plug-ins used by your projects. No hosted service, bundled plug-ins, microphone recording or network listener.
 
 See the [complete desktop CLI and JSON interface](CONTROL.md) for project, track, mixer, sampler and async commands. Run `./relay commands` against a compatible desktop build.
 
@@ -95,7 +95,7 @@ Each press remembers its source, channel, key and original track. Matching relea
 
 Run `make test` for project, scheduling, routing, concurrency, offline mixing and plug-in checks. The mixer benchmark uses silent sample fixtures at 48 kHz and reports elapsed times for 3000 blocks each at 64, 128 and 256 frames. It measures the mixer and capture path, excluding hardware and third-party DSP. Timing is informational because scheduler load varies.
 
-Run `make test-all` for both desktop suites and Rust release tests. Use `make test-desktop` or `make test-rust` for just one suite. With a trusted sampler-only project, `RELAY_TEST_PROJECT="/absolute/path/to/session.relayproject" make test-all` also compares Rust and native output offline using the shared decoder. See [Rust validation](rust/README.md) for coverage and limits.
+Run `make test-all` for both desktop suites and Rust release tests. Use `make test-desktop` or `make test-rust` for just one suite. With a trusted sampler-only project, `RELAY_TEST_PROJECT="/absolute/path/to/session.relayproject" make test-all` also compares both desktop renderers against the offline Rust session using the shared decoder. See [Rust validation](rust/README.md) for coverage and limits.
 
 Run `make undefined-check`, `make thread-check` and `make address-check` separately for instrumentation. On this Mac the MIDI undefined-behavior check passed. ThreadSanitizer failed interceptor initialization and AddressSanitizer stalled in shadow memory setup before the tests started. Both checks remain unverified. Hardware acceptance includes playing repeated keys, switching between instruments with a key held, releasing sustain after switching, checking audible tails, and monitoring counters. Offline Pro-Q state capture still fails with -1.
 

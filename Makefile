@@ -74,7 +74,7 @@ test-native-desktop: build/desktop-clicks
 test-rust:
 	$(CARGO) test --manifest-path rust/Cargo.toml --offline --locked --release
 ifdef RELAY_TEST_PROJECT
-	$(CARGO) test --manifest-path rust/Cargo.toml --offline --locked --release --test project -- --ignored --nocapture
+	RELAY_TEST_DESKTOP="$(abspath build/live-project-render)" $(CARGO) test --manifest-path rust/Cargo.toml --offline --locked --release --test project -- --ignored --nocapture
 endif
 
 run: build/relay
@@ -174,6 +174,14 @@ $(LIVE_LIB): FORCE
 	$(CARGO) build --manifest-path rust/live/Cargo.toml --offline --locked --release
 
 build/live-%: tests/%.mm $(HOST_SOURCES) $(LIVE_LIB)
+	@mkdir -p build
+	$(CXX) $(LIVE_FLAGS) $< $(CONTROLS) $(LIVE_LIB) -o $@
+
+ifdef RELAY_TEST_PROJECT
+test-rust: build/live-project-render
+endif
+
+build/live-project-render: rust/tests/project.mm $(HOST_SOURCES) $(LIVE_LIB)
 	@mkdir -p build
 	$(CXX) $(LIVE_FLAGS) $< $(CONTROLS) $(LIVE_LIB) -o $@
 
