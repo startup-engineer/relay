@@ -646,7 +646,7 @@ static int desktopMain(){
  [menu addItemWithTitle:@"File" action:NULL keyEquivalent:@""].submenu=projectMenu(studio);
  NSMenuItem *edit=[menu addItemWithTitle:@"Edit" action:NULL keyEquivalent:@""];
  edit.submenu=[[NSMenu alloc]initWithTitle:@"Edit"];
- [edit.submenu addItemWithTitle:@"Undo Region Edit" action:@selector(undoRegions:) keyEquivalent:@"z"].target=studio;
+ [edit.submenu addItemWithTitle:@"Undo Arrangement Edit" action:@selector(undoRegions:) keyEquivalent:@"z"].target=studio;
  [edit.submenu addItem:NSMenuItem.separatorItem];
  [edit.submenu addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
  [edit.submenu addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];

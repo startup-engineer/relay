@@ -251,3 +251,24 @@ region without changing MIDI focus or transport. Omit both target flags to
 clear the selection. The JSON action is `{"op":"ui","action":"region","track":"TRACK","region":"ID","revision":"REV"}`.
 Selection is presentation state. It does not advance the project revision.
 Use `ui reveal` or `ui zoom` separately to move the viewport.
+
+### Arrangement colors
+
+`./relay colors` returns the native 10-column swatch grid in row order. Any
+six-digit sRGB hex value is valid. For example, replace the IDs and revision
+with values from `./relay project`.
+
+```sh
+./relay colors-set "$revision" '{"edits":[{"track":"t0","color":"#A2C2D8"},{"track":"t0","region":"r1","color":"#81C8C1"},{"track":"t1","clip":true,"color":null}]}'
+./relay colors-undo "$new_revision"
+```
+
+The wire operation takes `revision` and `edits` at the top level. Send 1–4096
+edits per atomic batch. Target a track by default, a single audio region by ID,
+or the repeating source / sequencer clip with `clip:true`. Null restores
+automatic track color or inheritance. The track readback includes `color`,
+`effectiveColor` (resolved track), and `clipColor`. A region's optional `color`
+overrides the track. The project stores overrides independently of appearance.
+Region and color edits share the 32-entry arrangement history. Check `undoKind`
+before issuing `regions-undo` or `colors-undo` with the latest revision.
+`regionUndoDepth` counts the shared history. A mismatched undo is rejected.

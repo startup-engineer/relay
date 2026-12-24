@@ -7,7 +7,8 @@ static bool submitRegionEdit(NSDictionary *edit,uint64_t revision,NSNumber *loop
    NSMutableDictionary *q=[@{@"op":@"regions-edit",@"edits":@[edit]} mutableCopy];
    if(loop)q[@"loopFrames"]=loop;
    editRegions(q);
-  }else editRegions(@{@"op":@"regions-undo"});
+  }else if(regionHistory.lastObject[@"colors"])editColors(@{@"op":@"colors-undo"});
+  else editRegions(@{@"op":@"regions-undo"});
   return true;
  }@catch(NSException *e){activity.stringValue=e.reason;NSBeep();return false;}
 }
