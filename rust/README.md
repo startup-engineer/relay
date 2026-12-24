@@ -18,7 +18,9 @@ Use `render_track` to fill a track buffer with a full-file loop or silence befor
 
 Construct `mixer::Mixer` once before rendering. Each call to `render` takes one transport block, up to 32 sampler tracks, a matching list of ordered event slices, and up to 8,192 caller-owned stereo output frames. Preflight rejects invalid batches before touching track state or output. Tracks share one reusable scratch buffer. Muted tracks still advance their voices.
 
-The mixer applies linear stereo balance, gain, mute and solo in track order. It exposes each channel's latest peak and the maximum left and right levels since the last drain. The returned master peak is measured before clamping output to ±1. Meter draining needs exclusive access in this offline implementation. The host will need a separate cross-thread handoff.
+The mixer applies linear stereo balance, gain, mute and solo in track order. It exposes each channel's latest peak and the maximum left and right levels since the last drain. The returned master peak is measured before clamping output to ±1. The local peak history and optional display meters drain independently.
+
+Use `Track::metered` or `Mixer::metered` at setup to get a separate `Meter` for the UI thread. Each render writer publishes the stereo maxima as one atomic word. A display drain consumes both channels together. The writer uses one comparison and at most one fallback store if the reader drains concurrently. Master peaks are measured before clipping. Retire the mixer and tracks off the render thread after playback stops.
 
 ## Verification
 
@@ -31,7 +33,7 @@ export PATH="$CARGO_HOME/bin:$PATH"
 
 The integration test compiles the shipping C++ headers in isolation. It compares 1,024 successive callbacks and 288 tick boundary observations across four sample rates and four tempos. It also compares 72 scheduled events using the fixture in `tests/clip.cpp`. Additional cases cover pause, panic, rewind, disabled and replaced clips, invalid input, capacity, exact callback boundaries and same-tempo edits. The publication tests exercise 20,000 concurrent reads and writes, writer preemption, skipped edits and release ordering. They cannot prove all possible thread interleavings.
 
-The sampler test reuses the arithmetic fixture from the native sampler tests. Across 1,024 stereo frames it compares both output channels within 0.00001 and checks voice counts, masks, cursor and idle state against C++. On macOS, an Objective-C++ test also compares the native loop reader over 12 blocks including repeated wraps, pause, resume, disabled playback and rewinds. A second native test compares 32 channels across eight blocks of mixer changes including stereo peak drains and clipped output. The harness never opens a device or writes audio.
+The sampler test reuses the arithmetic fixture from the native sampler tests. Across 1,024 stereo frames it compares both output channels within 0.00001 and checks voice counts, masks, cursor and idle state against C++. On macOS, an Objective-C++ test also compares the native loop reader over 12 blocks including repeated wraps, pause, resume, disabled playback and rewinds. A second native test compares 32 channels across eight blocks of mixer changes including stereo peak drains and clipped output. The meter stress test exercises 100,000 writes and drains and checks stereo coherence. The harness never opens a device or writes audio.
 
 Run `cargo run --offline --release --example publication_cost` to time the start of 10,000 callbacks with and without full-capacity updates. This measures the reader and initial scheduling only. It excludes publication on the control thread, thread contention, device I/O, plug-in work and event dispatch.
 

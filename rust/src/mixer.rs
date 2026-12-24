@@ -1,8 +1,10 @@
 //! Offline stereo mixer. Track order defines the summation order.
+mod meter;
 use crate::{
     sampler::{Hit, Sampler, State},
     Block,
 };
+pub use meter::Meter;
 
 pub const TRACKS: usize = 32;
 pub const MAX_FRAMES: usize = 8192;
@@ -54,6 +56,7 @@ pub struct Track<'a> {
     state: State,
     interval_peak: [f32; 2],
     block_peak: f32,
+    meter: Option<meter::Writer>,
 }
 
 impl<'a> Track<'a> {
@@ -66,7 +69,16 @@ impl<'a> Track<'a> {
             state: State::default(),
             interval_peak: [0.; 2],
             block_peak: 0.,
+            meter: None,
         }
+    }
+
+    /// Create a track with an independent display meter outside the audio callback.
+    pub fn metered(sampler: Sampler<'a>) -> (Self, Meter) {
+        let (writer, reader) = meter::channel();
+        let mut track = Self::new(sampler);
+        track.meter = Some(writer);
+        (track, reader)
     }
 
     pub fn state(&self) -> &State {
@@ -92,6 +104,9 @@ impl<'a> Track<'a> {
             }
         }
         self.block_peak = peak[0].max(peak[1]);
+        if let Some(writer) = &mut self.meter {
+            writer.publish(peak);
+        }
         for (interval, value) in self.interval_peak.iter_mut().zip(peak) {
             *interval = interval.max(value);
         }
@@ -100,18 +115,32 @@ impl<'a> Track<'a> {
 
 pub struct Mixer {
     scratch: Box<[[f32; 2]]>,
+    master: Option<meter::Writer>,
 }
 
 impl Default for Mixer {
     /// Allocate once before entering the render loop.
     fn default() -> Self {
         Self {
+            master: None,
             scratch: vec![[0.; 2]; MAX_FRAMES].into_boxed_slice(),
         }
     }
 }
 
 impl Mixer {
+    /// Create a mixer with a pre-clamp stereo master meter.
+    pub fn metered() -> (Self, Meter) {
+        let (writer, reader) = meter::channel();
+        (
+            Self {
+                master: Some(writer),
+                ..Self::default()
+            },
+            reader,
+        )
+    }
+
     /// Render every track against the same transport block, including muted
     /// tracks so that voice positions stay current. Return the pre-clamp peak.
     pub fn render(
@@ -143,11 +172,16 @@ impl Mixer {
                 .map_err(|_| Error::InvalidHits(i))?;
             track.sum(scratch, output, any_solo);
         }
-        let mut peak = 0f32;
-        for value in output.iter_mut().flatten() {
-            peak = peak.max(value.abs());
-            *value = value.clamp(-1., 1.);
+        let mut peak = [0f32; 2];
+        for frame in output {
+            for c in 0..2 {
+                peak[c] = peak[c].max(frame[c].abs());
+                frame[c] = frame[c].clamp(-1., 1.);
+            }
         }
-        Ok(peak)
+        if let Some(writer) = &mut self.master {
+            writer.publish(peak);
+        }
+        Ok(peak[0].max(peak[1]))
     }
 }
