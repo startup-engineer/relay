@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <array>
 
-// Main-thread display diagnostics. Workers return durations, never a reference
+// Per-thread diagnostics. Workers return durations, never a reference
 // to this object. All timestamps are monotonic seconds, all durations are ms.
 struct DesktopStats {
  // Stage records contain only counters. Build dictionaries on a status read

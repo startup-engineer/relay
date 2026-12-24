@@ -37,7 +37,7 @@ static id capture(double);
 #include "RenderStats.h"
 #include "RenderAccess.h"
 #include "DesktopStats.h"
-static DesktopStats uiStats;
+static thread_local DesktopStats uiStats;
 static RenderAccess renderAccess;
 static RenderStats renderStats;
 static CaptureRing ring;

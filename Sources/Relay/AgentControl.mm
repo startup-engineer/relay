@@ -165,7 +165,7 @@ static NSDictionary *fileCommand(NSDictionary *q){
   require(engine.voices.size()<32,@"Maximum 32 tracks");
   return scheduleOperation(op,^(MediaCompletion done){
    if(sample)[studio importSample:source completion:done];
-   else{[studio importInstrument:source];done(nil);}
+   else [studio importInstrument:source completion:done];
   });
  }
  bool opening=[op isEqual:@"project-open"],creating=[op isEqual:@"project-new"];

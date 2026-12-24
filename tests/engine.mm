@@ -358,12 +358,17 @@ int main(int argc,char **argv){@autoreleasepool{
  loadMedia<PreparedProject>(@"Loading",^(PreparedProject &media){
   assert(!NSThread.isMainThread);
   media.read(dest,sampleRate);
+  auto pcm=media.samples[0].pcm.data();
+  engine.stageProject(media.staged,media.project,&media.samples,sampleRate);
+  assert(media.staged[0]->sample.pcm.data()==pcm);
+  uiStats.record(DesktopStats::Instantiate,1,1.1);
  },^(PreparedProject &media){
   auto prepared=media.project;
   auto &batch=media.samples;
   assert(prepared!=next&&[prepared.document isEqual:next.document]);
   assert([NSThread isMainThread]&&batch.size()==2);
-  auto pcm=batch[0].pcm.data();
+  assert([workerStages[@"auInstantiate"][@"count"] intValue]==1);
+  auto pcm=media.staged[0]->sample.pcm.data();
   @try{installProject(media,revision);assert(false);}
   @catch(NSException *e){assert(engine.voices.size()==1&&engine.project!=next);}
   installProject(media,documentRevision);
