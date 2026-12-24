@@ -104,3 +104,5 @@ rebuilding. Run `python3 tests/compare_ui.py BASELINE_DIRECTORY --project PATH`
 to alternate five pairs of trials. Omit the project for synthetic fixtures only.
 The summary reports medians of each trial's statistic, including its worst
 scroll step. Use the same machine and project for both builds.
+
+Run `make test-coremidi` on a Mac with CoreMIDI access and fewer than 64 connected sources. Keep other devices connected during the test. It adds and removes a temporary silent MIDI source twice, without opening an audio host.

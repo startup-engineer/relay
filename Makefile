@@ -214,3 +214,7 @@ test-live-au: build/test-live-au
 build/live-clip build/live-midi build/live-sampler build/live-concurrency: build/live-%: tests/%.cpp $(HOST_SOURCES) $(LIVE_LIB)
 	@mkdir -p build
 	$(CXX) $(LIVE_FLAGS) $< $(LIVE_LIB) -o $@
+
+.PHONY: test-coremidi
+test-coremidi: build/live-coremidi
+	./build/live-coremidi
