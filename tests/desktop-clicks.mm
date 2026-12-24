@@ -215,10 +215,24 @@ int main(){@autoreleasepool{
   engine.addTrack(@"offline.wav",@"sample",&silence);
  }
  [studio buildWindow];
- auto checkImportKeys=[](bool enabled){
+ auto file=projectMenu(studio);
+ auto save=[file itemWithTitle:@"Save"],saveAs=[file itemWithTitle:@"Save As…"];
+ assert(save.action==@selector(save:)&&saveAs.action==@selector(saveAs:));
+ assert([save.keyEquivalent isEqual:@"s"]&&[saveAs.keyEquivalent isEqual:@"s"]);
+ assert(save.keyEquivalentModifierMask==NSEventModifierFlagCommand);
+ assert(saveAs.keyEquivalentModifierMask==(NSEventModifierFlagCommand|NSEventModifierFlagShift));
+ for(NSMenuItem *item in file.itemArray)if(!item.isSeparatorItem){
+  assert(item.target==studio&&[studio respondsToSelector:item.action]);
+  for(NSView *v in mainWindow.contentView.subviews)
+   if([v isKindOfClass:NSButton.class])assert(((NSButton*)v).action!=item.action);
+ }
+ auto checkImportKeys=[&](bool enabled){
   updateDeviceControls();
-  assert(newButton.enabled==enabled&&openButton.enabled==enabled&&sampleButton.enabled==enabled);
+  [file update];
+  assert([file itemWithTitle:@"New"].enabled==enabled&&[file itemWithTitle:@"Open…"].enabled==enabled);
+  assert(sampleButton.enabled==enabled&&save.enabled==!agentSaving&&saveAs.enabled==!agentSaving);
  };
+ agentSaving=true;checkImportKeys(false);agentSaving=false;
  startingDevices=true;checkImportKeys(false);
  startingDevices=false;checkImportKeys(true);
  fileChooser=[NSTask new];checkImportKeys(false);
