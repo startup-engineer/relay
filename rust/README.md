@@ -34,7 +34,9 @@ Device routing, hot-swapping tracks and plug-in execution are outside this offli
 
 ## MIDI routing for sampler sessions
 
-Use `Session::render_midi` for channel messages instead of the direct `render` path. Capture `session.destination(index)` at receipt. Destinations are scoped to a session, so tokens from an old graph cannot trigger the same slot in a new graph. The caller supplies sorted, block-relative frame offsets. Device timestamp conversion and producer queues are still outside this API.
+Use `Session::render_midi` for channel messages instead of the direct `render` path. Capture `session.destination(index)` at receipt. Destinations are scoped to a session, so tokens from an old graph cannot trigger the same slot in a new graph. The caller supplies sorted, block-relative frame offsets. For host timestamps, create a scheduler with `session.midi_scheduler(numerator, denominator)` using the host nanoseconds-per-tick ratio. Supply timestamped MIDI 1.0 UMP words through `push`, then use `render_scheduled` with the presentation timestamp and current host tick. Zero packet timestamps use the receipt tick. The scheduler maps the previous input interval to the block, retains its lead through ordinary callback jitter and reanchors after a discontinuity. Late messages land at frame zero, ties preserve receipt order and boundary messages wait for the next block. Future messages count against the same 2,048-message limit.
+
+The scheduler has one owner. Recreate it with each session or device-rate change. A cross-thread producer queue and Core MIDI callback adapter remain separate integration work.
 
 A note-off or zero-velocity note-on pairs with the oldest press matching source, channel and key, including unarmed presses. Releasing a live sampler key preserves one-shot tails. CC 120 and 123 stop affected sampler voices. Sustain and sostenuto have no effect on these one-shots. This layer does not implement instrument pedal routing.
 

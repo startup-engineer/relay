@@ -137,6 +137,32 @@ impl<'a> Session<'a> {
         Ok(self.render_block(presentation, None, reset, output))
     }
 
+    /// Build outside the callback using the host timebase's nanoseconds-per-tick ratio.
+    pub fn midi_scheduler(&self, numerator: u32, denominator: u32) -> Option<midi::Scheduler> {
+        midi::Scheduler::new(self.rate, numerator, denominator)
+    }
+
+    /// Drain the previous input interval and retain future events in the scheduler.
+    pub fn render_scheduled(
+        &mut self,
+        presentation: u64,
+        now: u64,
+        scheduler: &mut midi::Scheduler,
+        panic: bool,
+        output: &mut [[f32; 2]],
+    ) -> Result<f32, Error> {
+        self.preflight(output.len())?;
+        let (batch, overflow) = scheduler.place(presentation, now, output.len() as u32, panic);
+        if overflow {
+            self.router.stats.drops += 1;
+        }
+        let reset = self.router.prepare(batch, output.len(), panic || overflow);
+        if reset {
+            scheduler.discard();
+        }
+        Ok(self.render_block(presentation, None, reset, output))
+    }
+
     fn preflight(&self, frames: usize) -> Result<(), Error> {
         if frames == 0 || frames > MAX_FRAMES {
             return Err(Error::Capacity);

@@ -1,6 +1,8 @@
 //! Bounded routing for already timestamped MIDI 1.0 channel messages.
+mod scheduling;
 use super::MAX_LIVE;
 use crate::{clip::Event, mixer::TRACKS, sampler::Hit};
+pub use scheduling::Scheduler;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 pub const MAX_HELD: usize = 512;
