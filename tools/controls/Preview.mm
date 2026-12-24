@@ -133,6 +133,16 @@ int main(int argc,char **argv){@autoreleasepool{
  window.contentView=board;
  window.appearance=[NSAppearance appearanceNamed:NSAppearanceNameAqua];
  testControls(board);
+ // Exercise pressed and released action key redraws through AppKit.
+ auto save=[[RelayButton alloc]initWithFace:NSMakeRect(4,4,60,25) role:RelayKey::Action title:@"Save"];
+ [board addSubview:save];
+ auto buffer=[save bitmapImageRepForCachingDisplayInRect:save.bounds];
+ for(int i=0;i<256;i++){@autoreleasepool{
+  [save highlight:i%2];
+  [save cacheDisplayInRect:save.bounds toBitmapImageRep:buffer];
+ }}
+ [save removeFromSuperview];
+ puts("PASS: 256 alternating Save key redraws");
  auto bitmap=[board bitmapImageRepForCachingDisplayInRect:board.bounds];
  [board cacheDisplayInRect:board.bounds toBitmapImageRep:bitmap];
  auto native=[[NSImage alloc]initWithSize:board.bounds.size];[native addRepresentation:bitmap];

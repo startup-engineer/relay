@@ -7,13 +7,19 @@ NSColor *ink(unsigned rgb){
 }
 void text(NSString *string,NSRect rect,CGFloat size,unsigned color,bool mono,
           NSFontWeight weight,NSTextAlignment align,CGFloat tracking){
- auto font=mono?[NSFont monospacedSystemFontOfSize:size weight:weight]:
+ if(!string.length||NSIsEmptyRect(rect))return;
+ NSFont *font=mono?[NSFont monospacedSystemFontOfSize:size weight:weight]:
                 [NSFont systemFontOfSize:size weight:weight];
  auto paragraph=[NSMutableParagraphStyle new];
  paragraph.alignment=align;
  paragraph.lineBreakMode=NSLineBreakByTruncatingTail;
- NSDictionary *attrs=@{NSFontAttributeName:font,NSForegroundColorAttributeName:ink(color),
-                       NSParagraphStyleAttributeName:paragraph,NSKernAttributeName:@(tracking)};
+ // A missing drawing attribute must fall back to AppKit's default. A
+ // dictionary literal would raise an exception for a nil value during display.
+ NSMutableDictionary<NSAttributedStringKey,id> *attrs=[NSMutableDictionary dictionaryWithCapacity:4];
+ attrs[NSFontAttributeName]=font?:[NSFont systemFontOfSize:size];
+ attrs[NSForegroundColorAttributeName]=ink(color)?:NSColor.labelColor;
+ attrs[NSParagraphStyleAttributeName]=paragraph;
+ attrs[NSKernAttributeName]=@(tracking);
  CGFloat h=[string sizeWithAttributes:attrs].height;
  rect.origin.y=round(NSMidY(rect)-h/2);
  rect.size.height=h;
