@@ -2,7 +2,7 @@
 // on the main thread. Revealing a strip never selects a MIDI destination.
 static NSDictionary *uiFields(){
  static NSDictionary *fields=@{
-  @"state":@[],@"cancel":@[],@"fit":@[@"duration",@"beats",@"ease"],@"follow":@[@"mode"],
+  @"state":@[],@"region":@[@"track",@"region"],@"cancel":@[],@"fit":@[@"duration",@"beats",@"ease"],@"follow":@[@"mode"],
   @"reveal":@[@"track",@"align",@"duration",@"beats",@"ease"],@"zoom":@[@"tick",@"span",@"track",@"align",@"duration",@"beats",@"ease"],
   @"pan":@[@"tick",@"track",@"align",@"duration",@"beats",@"ease"],@"editor":@[@"mode"],
   @"waveform":@[@"mode",@"start",@"count",@"duration",@"beats",@"ease"],@"plugin":@[@"track",@"mode"]};
@@ -38,7 +38,7 @@ static NSDictionary *uiState(){
  }
  WaveView wave=[editorPanel visibleFrames];
  return @{@"motions":activeMotions(),@"revision":projectRevision(),@"selected":engine.project.selected?:@"",
-   @"window":uiRect(mainWindow.frame),@"arrangement":uiRect(scroll.frame),
+   @"regionSelection":regionSelection?:NSNull.null,@"window":uiRect(mainWindow.frame),@"arrangement":uiRect(scroll.frame),
    @"scrollY":@(visible.origin.y),@"tracks":rows,
    @"tick":@(ruler.first),@"span":@(ruler.duration),@"follow":@(ruler.following),
    @"editor":!roll.hidden?@"sequencer":!editorPanel.hidden?@"sampler":@"closed",
@@ -91,6 +91,16 @@ static NSDictionary *uiCommand(NSDictionary *q){
                                 [@"Unexpected UI field: " stringByAppendingString:key]);
  if(q[@"revision"])expect([q[@"revision"] isEqual:projectRevision()],@"conflict",@"Read ui state again");
  if([action isEqual:@"state"])return uiState();
+ if([action isEqual:@"region"]){
+  if(!q[@"track"]&&!q[@"region"])selectRegion(nil);
+  else{
+   auto t=engine.project.tracks[uiTrack(textField(q,@"track"))];
+   NSString *key=textField(q,@"region");
+   expect([[t[@"regions"] valueForKey:@"id"] containsObject:key],@"not_found",@"Unknown region");
+   selectRegion(@{@"track":t[@"id"],@"region":key});
+  }
+  return uiState();
+ }
  Timing timing=transitionTiming(q);
  NSString *operation=nil;
  NSString *mode=q[@"mode"];

@@ -244,3 +244,9 @@ placement boundaries and offsets once per schedule. A one-frame rounding
 difference at EOF may shift the read one device frame earlier. Intervals
 that collapse to zero frames are rejected. No warp, fade or crossfade is
 applied. The audio loop repeats independently of note clip length.
+
+Use `./relay ui region --track TRACK --region ID --revision REV` to select a
+region without changing MIDI focus or transport. Omit both target flags to
+clear the selection. The JSON action is `{"op":"ui","action":"region","track":"TRACK","region":"ID","revision":"REV"}`.
+Selection is presentation state. It does not advance the project revision.
+Use `ui reveal` or `ui zoom` separately to move the viewport.
