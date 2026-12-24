@@ -8,7 +8,7 @@ static NSString *noteName(unsigned key){
  uint64_t trackID;
  unsigned drag,litMask;
  Playhead *line;
- NSBezierPath *waveform;
+ StereoTrace *waveform;
  int displayedKey;
  SliceMap draft;
  WaveView view;
@@ -206,7 +206,7 @@ static SliceEditor *editorPanel;
   for(int x=22;x<16+width;x+=12)NSRectFill(NSMakeRect(x,y,1,1));
  [ink(0x53564d)setFill];
  for(int y:{85,149})NSRectFill(NSMakeRect(16,y,width,1/scale));
- [ink(0xedece1)setStroke];[waveform stroke];
+ [waveform drawWithColor:ink(0xedece1)];
  for(unsigned i=1;i<m.count;i++){
   CGFloat x=[self xForEdge:m.edge[i]];
   [ink(i==drag?white:0xaaa99f)setFill];NSRectFill(NSMakeRect(x,50,1,155));

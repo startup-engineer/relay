@@ -26,7 +26,7 @@ int main(){@autoreleasepool{
   NSGraphicsContext.currentContext=[NSGraphicsContext graphicsContextWithCGContext:ctx flipped:YES];
   auto start=std::chrono::steady_clock::now();
   auto trace=stereoPath(data,{0,720000},NSMakeRect(0,0,width,height),2);
-  [NSColor.blackColor set];[trace stroke];
+  [trace drawWithColor:NSColor.blackColor];
   CGContextFlush(ctx);
   double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
   printf("Dense stereo %dpt @2x including rasterization: %.3f ms\n",width,ms);fflush(stdout);

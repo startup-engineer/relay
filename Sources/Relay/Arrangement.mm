@@ -92,7 +92,7 @@ static double tick(){return displayedFrame()/BeatClock{rate,double(engine.transp
   if(left>0&&right-left>=4)fill(NSMakeRect(left,NSMinY(band),1,NSHeight(band)),0x85857c);
   [NSGraphicsContext restoreGraphicsState];
  };
- auto trace=[&](double start,WaveView source,NSRect band,double velocity){
+ auto trace=[&](double start,WaveView source,NSRect band,double velocity,unsigned tone){
   double left=x(start),span=source.count/fpt*w/Timeline::span;
   if(left>=w||left+span<=0||span<=0)return;
   // Crop in frame space before generating the pixel envelope.
@@ -102,7 +102,7 @@ static double tick(){return displayedFrame()/BeatClock{rate,double(engine.transp
   NSRect box=NSMakeRect(left+span*skip/source.count,NSMinY(band)+6,
                         span*(end-skip)/source.count,NSHeight(band)-12);
   auto path=stereoPath(v.sample,{source.start+skip,end-skip},box,scale,velocity);
-  [path stroke];
+  [path drawWithColor:ink(tone)];
  };
  const bool audio=v.sampler&&v.playing;
  NSRect band=self.bounds;
@@ -111,7 +111,7 @@ static double tick(){return displayedFrame()/BeatClock{rate,double(engine.transp
  if(v.sampler&&!audio&&!notes.count){
   type(@"SOURCE   /   LOOP OFF",15,9,muted);
   auto preview=stereoPath(v.sample,{0,v.length()},NSMakeRect(15,26,204,h-36),scale,1);
-  [ink(0x85857c)setStroke];[preview stroke];
+  [preview drawWithColor:ink(0x85857c)];
  }
  if(audio){
   if(notes.count)band.size.height=h/2;
@@ -122,8 +122,7 @@ static double tick(){return displayedFrame()/BeatClock{rate,double(engine.transp
    type(@"Short loop",8,NSMidY(band)-7,muted);
   }else page.cycles(length,true,[&](double start){
    cycle(start,length,band,true,[&]{
-    [ink(_quiet?0xa4a399:graphite)setStroke];
-    trace(start,{0,v.length()},band,1);
+    trace(start,{0,v.length()},band,1,_quiet?0xa4a399:graphite);
    });
   });
   band.origin.y=h/2;
@@ -138,7 +137,7 @@ static double tick(){return displayedFrame()/BeatClock{rate,double(engine.transp
   page.cycles(length,[clip[@"loop"] boolValue],[&](double start){
    cycle(start,length,band,enabled,[&]{
     unsigned tone=_quiet||!enabled?0x9e9d95:graphite;
-    [ink(tone)setStroke];[ink(tone)setFill];
+    [ink(tone)setFill];
     for(NSDictionary *note in notes){
      double tick=start+[note[@"tick"] doubleValue],duration=[note[@"duration"] doubleValue];
      int key=[note[@"key"] intValue];
@@ -150,7 +149,7 @@ static double tick(){return displayedFrame()/BeatClock{rate,double(engine.transp
       unsigned i=unsigned(key)-v.slices.root;
       if(i>=v.slices.count)continue;
       unsigned a=v.slices.boundary(i,v.length()),b=v.slices.boundary(i+1,v.length());
-      trace(tick,{a,std::min(b-a,unsigned(std::round(duration*fpt)))},band,[note[@"velocity"] doubleValue]/127.);
+      trace(tick,{a,std::min(b-a,unsigned(std::round(duration*fpt)))},band,[note[@"velocity"] doubleValue]/127.,tone);
      }
     }
    });

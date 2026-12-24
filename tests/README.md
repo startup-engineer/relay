@@ -65,3 +65,10 @@ For live checks, compare `./relay status` before and after interacting. `timelin
 The control thread owns the requested mode and rewind generation. The callback publishes frames for that generation. A pending rewind reports frame zero until the callback publishes the new generation. The UI and local commands use the same transport actions. Read `transportMode` in status for stopped, paused or playing, including paused at frame zero. Pause while stopped leaves the transport stopped. A changed tempo stops and rewinds.
 
 The engine test covers requests issued between callbacks. The desktop click test forces a button refresh in the interval after Stop but before the callback, then tests immediate replay, repeated clicks, tempo changes, sampler loop activation and commands sent through the local control handler. Exactly one transport key must be selected.
+
+`make test` includes `build/paint-test`. It draws dense alternating stereo extrema
+into Retina bitmap contexts at lane and sampler sizes, checks independent channel
+coverage, and times geometry plus rasterization. Compare on the same machine.
+The desktop handler benchmark excludes drawing. For live checks compare the
+change in timelineGapsOver50ms and audio overruns separately during playback,
+Loop off/on, scrolling, track selection, and a timeline page turn.

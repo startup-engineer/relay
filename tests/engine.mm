@@ -193,12 +193,12 @@ int main(int argc,char **argv){@autoreleasepool{
  if(!laneContained()){fprintf(stderr,"Clip painted over track controls\n");return 1;}
  puts("PASS: continuous clip fills, repeat seams and bounded partial cycles");
  auto stereo=stereoPath(engine.current()->sample,{0,engine.current()->length()},NSMakeRect(0,0,200,80),2);
- assert(NSMinY(stereo.bounds)==20&&NSMaxY(stereo.bounds)==60);
+ assert(stereo->samples.front().y==20&&stereo->samples.back().y==60);
  auto coarse=stereoPath(engine.current()->sample,{0,engine.current()->length()},NSMakeRect(0,0,4,80),2);
- assert(NSHeight(coarse.bounds)==40);
+ assert(coarse->columns.size()==16&&NSMidY(coarse->columns[1])-NSMidY(coarse->columns[0])==40);
  auto partial=stereoPath(engine.current()->sample,{1,7},NSMakeRect(20,10,40,48),2);
- assert(NSMinX(partial.bounds)==20&&NSMaxX(partial.bounds)==60);
- assert(NSMinY(partial.bounds)==22&&NSMaxY(partial.bounds)==46);
+ assert(partial->samples.front().x==20&&partial->samples.back().x==60);
+ assert(partial->samples.front().y==22&&partial->samples.back().y==46);
  engine.transport.play();engine.voices[0]->playing=true;engine.voices[1]->playing=true;
  engine.voices[0]->sample.pcm[0]=.25;engine.voices[1]->sample.pcm[0]=.5;
  float left[256],right[256];

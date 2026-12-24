@@ -114,8 +114,7 @@ static void timeline(NSArray *tracks){
    double start=144+656*j/repeats;
    NSRect box=NSMakeRect(start,y,656/repeats,80);
    [ink(j?0xe4e2d9:0xeeece4)setFill];NSRectFill(box);
-   [ink(0x282b25)setStroke];
-   [stereoPath(sample,{0,unsigned(sample.pcm.size()/2)},NSInsetRect(box,1,6),2) stroke];
+   [stereoPath(sample,{0,unsigned(sample.pcm.size()/2)},NSInsetRect(box,1,6),2) drawWithColor:ink(0x282b25)];
    if(j){[ink(0x85857c)setFill];NSRectFill(NSMakeRect(start,y,1,80));}
   }
  }
