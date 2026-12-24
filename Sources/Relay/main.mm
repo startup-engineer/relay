@@ -128,8 +128,15 @@ static NSDictionary *probe(){
  return r;
 }
 static void run();
+static int desktopMain();
+static bool desktop;
+#include "Midi.h"
+static std::atomic<MidiInbox*> midiTarget{nullptr};
+static std::atomic<int> midiReaders{0};
+static OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp*,UInt32,AudioBufferList*);
 int main(int argc,char **argv){@autoreleasepool{
  @try{
+ if(argc<2||!strncmp(argv[1],"-psn",4)||!strcmp(argv[1],"--desktop"))return desktopMain();
  require(argc>=3,@"Usage: relay probe|open COMPONENT");
  probing=!strcmp(argv[1],"probe")||!strcmp(argv[1],"offline");[NSApplication sharedApplication];load(@(argv[2]));
  if(!strcmp(argv[1],"probe")){initUnit();print(probe());}
@@ -146,7 +153,7 @@ static MIDIClientRef midi;
 static MIDIPortRef inputPort;
 static int sources;
 static OSStatus render(void*,AudioUnitRenderActionFlags *flags,const AudioTimeStamp *ts,UInt32,UInt32 n,AudioBufferList *io){
- OSStatus err=AudioUnitRender(unit,flags,ts,0,n,io);
+ OSStatus err=desktop?mixTracks(flags,ts,n,io):AudioUnitRender(unit,flags,ts,0,n,io);
  if(err||io->mNumberBuffers!=2)return err;
  auto index=frames.load(std::memory_order_relaxed);
  auto l=(float*)io->mBuffers[0].mData,r=(float*)io->mBuffers[1].mData;
@@ -158,7 +165,7 @@ static OSStatus render(void*,AudioUnitRenderActionFlags *flags,const AudioTimeSt
  frames.store(index+n,std::memory_order_release);return noErr;
 }
 static void connectAudio(){
- require(desc.componentType==kAudioUnitType_MusicDevice,@"Live playback currently requires an instrument");
+ if(!desktop)require(desc.componentType==kAudioUnitType_MusicDevice,@"Live playback currently requires an instrument");
  AudioComponentDescription outDesc={kAudioUnitType_Output,kAudioUnitSubType_DefaultOutput,kAudioUnitManufacturer_Apple,0,0};
  auto component=AudioComponentFindNext(NULL,&outDesc);
  require(component,@"Default audio output unavailable");check(AudioComponentInstanceNew(component,&output),@"Output");
@@ -180,7 +187,12 @@ static void connectMIDI(){
   for(UInt32 i=0;i<events->numPackets;i++,p=MIDIEventPacketNext(p)){
    for(UInt32 j=0;j<p->wordCount;){
     UInt32 w=p->words[j],type=w>>28;j+=lengths[type];
-    if(type==2)MusicDeviceMIDIEvent(unit,(w>>16)&255,(w>>8)&127,w&127,0);
+    if(type==2){
+     ++midiReaders;
+     if(desktop){if(auto box=midiTarget.load())box->push(w);}
+     else MusicDeviceMIDIEvent(unit,(w>>16)&255,(w>>8)&127,w&127,0);
+     --midiReaders;
+    }
    }
   }
  }))return;
@@ -190,7 +202,7 @@ static void connectMIDI(){
  }
 }
 static bool quitting=false;
-static void editor(){
+static NSWindow *editor(){
  UInt32 n=0;check(AudioUnitGetPropertyInfo(unit,kAudioUnitProperty_CocoaUI,0,0,&n,nullptr),@"Cocoa UI");
  require(n>=sizeof(AudioUnitCocoaViewInfo),@"No AU editor");
  std::vector<char> bytes(n);auto info=(AudioUnitCocoaViewInfo*)bytes.data();
@@ -201,12 +213,13 @@ static void editor(){
  factory=[[[bundle classNamed:(__bridge NSString*)info->mCocoaAUViewClass[0]] alloc] init];
  NSView *view=[factory uiViewForAudioUnit:unit withSize:NSMakeSize(980,720)];
  require(view!=nil,@"Cannot open editor");
- static NSWindow *window;
+ NSWindow *window;
  window=[[NSWindow alloc] initWithContentRect:view.bounds styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable backing:NSBackingStoreBuffered defer:NO];
  window.releasedWhenClosed=NO;
  window.title=[@"Relay  /  " stringByAppendingString:plugin];
  window.contentView=view;[window center];[window makeKeyAndOrderFront:nil];[NSApp activateIgnoringOtherApps:YES];
- [[NSNotificationCenter defaultCenter]addObserverForName:NSWindowWillCloseNotification object:window queue:nil usingBlock:^(NSNotification*){quitting=true;}];
+ if(!desktop)[[NSNotificationCenter defaultCenter]addObserverForName:NSWindowWillCloseNotification object:window queue:nil usingBlock:^(NSNotification*){quitting=true;}];
+ return window;
 }
 static NSString *local(NSString *name){return [root stringByAppendingPathComponent:name];}
 static NSString *slot(NSString *name){
@@ -262,12 +275,7 @@ static id command(NSDictionary *q){
  else require(false,@"Unsupported request");
  return @{@"ok":@YES};
 }
-static void run(){
- if(!probing){[NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];connectAudio();}
- initUnit();edits=[NSMutableDictionary dictionary];
- if([NSFileManager.defaultManager fileExistsAtPath:slot(@"last")])recall(@"last");
- if(!probing){editor();connectMIDI();check(AudioOutputUnitStart(output),@"Play");}
- print(command(@{@"op":@"status"}));
+static void serve(id (*handle)(NSDictionary*)){
  [NSTimer scheduledTimerWithTimeInterval:0.05 repeats:YES block:^(NSTimer *timer){
   NSString *file=local(@"request.json");NSData *data=[NSData dataWithContentsOfFile:file];
   if(!data)return;
@@ -275,10 +283,18 @@ static void run(){
   NSDictionary *q=[NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
   if(![q isKindOfClass:NSDictionary.class])return;
   id result;
-  @try{result=command(q);}@catch(NSException *e){result=@{@"error":e.reason?:@"Failed"};}
+  @try{result=handle(q);}@catch(NSException *e){result=@{@"error":e.reason?:@"Failed"};}
   [json(@{@"key":q[@"key"]?:@"",@"result":result}) writeToFile:local(@"response.json") atomically:YES];
 
  }];
+}
+static void run(){
+ if(!probing){[NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];connectAudio();}
+ initUnit();edits=[NSMutableDictionary dictionary];
+ if([NSFileManager.defaultManager fileExistsAtPath:slot(@"last")])recall(@"last");
+ if(!probing){editor();connectMIDI();check(AudioOutputUnitStart(output),@"Play");}
+ print(command(@{@"op":@"status"}));
+ serve(command);
  [NSApp finishLaunching];
  while(!quitting){@autoreleasepool{
   NSEvent *event=[NSApp nextEventMatchingMask:NSEventMaskAny untilDate:[NSDate dateWithTimeIntervalSinceNow:0.05] inMode:NSDefaultRunLoopMode dequeue:YES];
@@ -289,3 +305,5 @@ static void run(){
  if(midi)MIDIClientDispose(midi);
  save(@"last");
 }
+
+#include "Desktop.mm"

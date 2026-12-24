@@ -9,7 +9,7 @@ root=Path(os.environ.get('RELAY_HOME',base/'.local'/'session'))
 root.mkdir(parents=True,exist_ok=True)
 args=sys.argv[1:]
 if not args:
- sys.exit('relay open|offline|probe PLUGIN / plugins / status / list [filter] / get ID / set ID VALUE / save|restore SLOT / capture SECONDS / quit')
+ sys.exit('relay open|offline|probe PLUGIN / plugins / status / panic / tracks / select TRACK_ID / list [filter] / get ID / set ID VALUE / save|restore SLOT / capture SECONDS / quit')
 op=args[0]
 if op=='plugins':
  print('\n'.join(sorted(p.stem for p in Path('/Library/Audio/Plug-Ins/Components').glob('*.component'))))
@@ -35,6 +35,7 @@ try:
 except BlockingIOError:pass
 q=dict(op=op,key=uuid.uuid4().hex)
 try:
+ if op=='select':q['track']=args[1]
  if op in ('get','set'):q['id']=int(args[1])
  if op=='set':q['value']=float(args[2])
  if op in ('save','restore'):q['slot']=args[1]

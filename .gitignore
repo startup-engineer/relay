@@ -5,3 +5,10 @@ build/
 *.log
 .DS_Store
 __pycache__/
+
+*.relayproject
+*.aif
+*.aiff
+*.flac
+*.mp3
+/Relay.app/

@@ -2,7 +2,19 @@
 
 Local macOS audio host for a producer and a programmatic collaborator. Phase 1 uses Objective-C++, Audio Units v2, Core Audio, Core MIDI and a local JSON control client. Requires Xcode command-line tools, Python 3 and installed licensed plug-ins. No hosted service, bundled plug-ins, microphone recording or network listener.
 
-## Start
+## Relay desktop
+
+Double-click Relay.app in the checkout. Keep the bundle here so the local control client and app share .local/session. Pin the app to the Dock for quick access. Developers can build it with `make app` after closing Relay. The app and CLI share one host lock.
+
+- Choose an installed AUv2 instrument and click **+ Instrument**. Open its editor from the track. Select routes all startup MIDI sources to one instrument. Selecting a sample disconnects keyboard input. Panic releases notes and resets sustain. The counters show received note-on and note-off totals, including velocity-zero releases. Panic does not reset totals.
+- **+ Sample** loads up to two minutes of WAV, AIFF or CAF audio per track into memory. Play and pause individual loops or all loops. The waveform shows sample position. There is no tempo sync, chopping, warping, sequencing or effects chain yet.
+- Up to 32 tracks share a stereo output. Each has level, pan, mute and solo. The master peak meter is pre-clamp. Keep levels low. Desktop capture writes the mixed output.
+- **Save** writes a local .relayproject with track identities, selected track, mixer settings, AU state and sample paths. Use **Save As** for versions. Reopen from **Open**. Keep the original samples in place. Playback resumes paused. Only open trusted projects and plug-ins. Save often, especially after manual editor changes, which may not update the dirty flag. The app prompts on exit and does not autosave.
+- Agent commands include `./relay tracks`, `./relay select TRACK_ID` and `./relay panic`. Parameter commands act on the selected instrument. Check selection before edits and save a named snapshot first. Desktop snapshot names are scoped to track IDs and accept up to 14 alphanumeric characters. Playback and project controls are currently in the UI.
+
+Desktop validation included launch at 44.1 kHz with three MIDI sources, saving and reopening a Serum2 and XO project, and reading Serum parameters. The test suite checks mixer arithmetic, synthetic MIDI event handling, decoding a silent test fixture and saving and reopening sample references. Audible output, sustain behavior across controllers, and full state restoration for other plug-ins require hardware testing. The legacy CLI notes below apply to single-instrument sessions.
+
+## Single-instrument CLI
 
 Connect a keyboard before starting. Use a normal macOS Terminal with access to audio services. Start with your monitoring level low.
 
