@@ -117,3 +117,30 @@ Use the checkout's .local/session or the client's RELAY_HOME for fixtures. Hold 
 The CLI prints result and exits nonzero on errors. Failures have string error and code. Common codes include invalid_request, unknown_command, not_found, conflict, busy, unsaved, exists, file_changed, io and request_failed. Client errors include invalid_arguments, no_host, timeout, io_error and build_failed. A timeout does not cancel an accepted action. Read back state before retrying.
 
 Run `make test RELAY_NO_HOST=1` for the Rust-backed desktop integration suite and isolated CLI fixtures without starting a second host. Use `make test-all RELAY_NO_HOST=1` for both backends. With Relay closed, omit `RELAY_NO_HOST=1` to include the standalone AU restart checks.
+
+## Presentation
+
+Run `./relay ui --help` or inspect `commands.uiActions` for allowed fields.
+For JSON use `{"op":"ui","action":"zoom","tick":15360,"span":15360,"track":"Two Step","align":"center"}`.
+Every action accepts an optional project revision (`--revision REV`). A stale revision fails before navigation.
+Use stable track IDs or exact, unique names. Reveal scrolls without routing MIDI. Use the existing
+`select TRACK_ID` separately to change the keyboard destination and project selection.
+
+| CLI after `./relay ui` | Effect |
+|---|---|
+| `state` | Read the view, current selection, revision, waveform frame range, track bounds, visibility and AU window visibility |
+| `reveal TRACK --align center` | Scroll vertically. Choose top, center (default) or bottom, clamped at document edges |
+| `zoom --bars 5:9` | Show bars 5 through 8. Start is one-based and end exclusive. JSON takes zero-based tick and span in ticks |
+| `pan --tick 3840` | Put the start of bar 2 at the left edge at the current scale |
+| `fit` | Fit one pass through the longest loop or populated clip |
+| `follow on` or `follow off` | Center the playhead when possible. Manual timeline navigation, zoom, pan and fit release follow |
+| `editor sampler`, `editor sequencer`, `editor closed` | Use the current selection. Closing expands the arrangement |
+| `waveform full`, `waveform slice`, `waveform attack` | Use the sampler’s existing zoom presets on the focused slice |
+| `waveform range --start 1200 --count 4800` | Show an explicit decoded frame range in the visible sampler |
+| `plugin open --track TRACK`, `plugin close --track TRACK` | Show or hide the instrument window without selecting its track. Third-party editor creation can block AppKit |
+
+Zoom and pan also accept `--track TRACK --align top` to combine horizontal and vertical navigation.
+All coordinates use AppKit points. Rectangles are [x,y,width,height]. Window uses screen coordinates
+(bottom left), arrangement and track frames use content coordinates (top left). Visible includes partial
+rows. Tick and span refer to the horizontal viewport, not the transport. Times use 960 PPQ in 4/4.
+Presentation is local to this host session and never serialized in the project.

@@ -205,6 +205,38 @@ static void projectRefresh(unsigned count){
  }
 }
 
+static void presentationControls(){
+ auto rev=documentRevision,port=input.selected.load();
+ auto position=engine.transport.position();
+ auto original=scroll.documentVisibleRect;
+ auto selected=engine.project.selected;
+ NSString *name=engine.project.tracks[0][@"name"];
+ NSString *id0=engine.project.tracks[0][@"id"];
+ NSDictionary *state=desktopCommand(@{@"op":@"ui",@"action":@"state"});
+ assert([state[@"tracks"] count]==8&&[state[@"editor"] isEqual:@"sampler"]);
+ assert([desktopCommand(@{@"op":@"ui",@"action":@"reveal",@"track":name})[@"code"] isEqual:@"ambiguous"]);
+ NSDictionary *target=desktopCommand(@{@"op":@"ui",@"action":@"zoom",@"tick":@3840,@"span":@5760,@"track":id0,@"align":@"top"});
+ assert([target[@"tracks"][0][@"visible"] boolValue]&&ruler.first==3840&&ruler.duration==5760);
+ assert([desktopCommand(@{@"op":@"ui",@"action":@"zoom",@"tick":@0,@"span":@0})[@"error"] length]);
+ assert([desktopCommand(@{@"op":@"ui",@"action":@"fit",@"revision":@"old"})[@"code"] isEqual:@"conflict"]);
+ assert(ruler.first==3840&&ruler.duration==5760);
+ NSDictionary *collapsed=desktopCommand(@{@"op":@"ui",@"action":@"editor",@"mode":@"closed"});
+ assert([collapsed[@"editor"] isEqual:@"closed"]&&NSHeight(scroll.frame)>NSHeight(original));
+ assert([desktopCommand(@{@"op":@"ui",@"action":@"editor",@"mode":@"sequencer"})[@"editor"] isEqual:@"sequencer"]);
+ assert([desktopCommand(@{@"op":@"ui",@"action":@"editor",@"mode":@"sampler"})[@"editor"] isEqual:@"sampler"]);
+ NSDictionary *detail=desktopCommand(@{@"op":@"ui",@"action":@"waveform",@"mode":@"range",@"start":@10,@"count":@100});
+ assert([detail[@"waveform"][@"count"] intValue]==100);
+ desktopCommand(@{@"op":@"ui",@"action":@"waveform",@"mode":@"full"});
+ desktopCommand(@{@"op":@"ui",@"action":@"follow",@"mode":@"on"});
+ [ruler showTick:12000 force:NO];
+ assert(ruler.first==9120);
+ [ruler panPoints:1];assert(!ruler.following);
+ assert(documentRevision==rev&&input.selected.load()==port&&engine.transport.position()==position);
+ assert([engine.project.selected isEqual:selected]);
+ [ruler setViewport:Timeline{}];scrollTracks(original.origin.y);
+ puts("PASS: presentation commands preserve transport, revision and MIDI routing");
+}
+
 int main(){@autoreleasepool{
  [NSApplication sharedApplication];
  engine.project=[RelayProject new];studio=[Studio new];NSApp.delegate=studio;
@@ -215,6 +247,7 @@ int main(){@autoreleasepool{
   engine.addTrack(@"offline.wav",@"sample",&silence);
  }
  [studio buildWindow];
+ presentationControls();
  auto file=projectMenu(studio);
  auto save=[file itemWithTitle:@"Save"],saveAs=[file itemWithTitle:@"Save As…"];
  assert(save.action==@selector(save:)&&saveAs.action==@selector(saveAs:));

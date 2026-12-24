@@ -64,11 +64,14 @@ static SliceEditor *editorPanel;
  if(zoomMode==2)view={a,std::min(b-a,800u)};
  [self scale:nil];
 }
+-(WaveView)visibleFrames{return view;}
+-(void)showFrames:(WaveView)frames{
+ view=frames;[self showZoom:-1];[self scale:nil];
+}
 -(void)zoomAt:(NSEvent*)e factor:(double)factor{
  auto t=[self track];if(!t||drag)return;
  auto p=[self convertPoint:e.locationInWindow fromView:nil];
- view=view.zoom((p.x-16)/[self span],factor,t->length());
- [self showZoom:-1];[self scale:nil];
+ [self showFrames:view.zoom((p.x-16)/[self span],factor,t->length())];
 }
 -(void)magnifyWithEvent:(NSEvent*)e{[self zoomAt:e factor:exp(-e.magnification)];}
 -(void)scrollWheel:(NSEvent*)e{

@@ -183,6 +183,8 @@ static NSDictionary *fileCommand(NSDictionary *q){
  });
 }
 
+#include "Presentation.mm"
+
 static id dispatchDesktop(NSDictionary *q){
  NSString *op=textField(q,@"op");
  NSArray *files=@[@"project-new",@"project-open",@"project-save",@"project-save-as",@"track-add"];
@@ -190,16 +192,17 @@ static id dispatchDesktop(NSDictionary *q){
  NSArray *legacy=@[@"status",@"tracks",@"play",@"pause",@"stop",@"tempo",@"panic",@"select",@"clip",@"clip-set",@"clip-double",
                    @"list",@"get",@"set",@"save",@"restore",@"capture",@"quit"];
  if([op isEqual:@"commands"]){
-  NSMutableArray *names=[@[@"commands",@"project",@"track",@"operation"] mutableCopy];
+  NSMutableArray *names=[@[@"commands",@"project",@"track",@"operation",@"ui"] mutableCopy];
   [names addObjectsFromArray:files];[names addObjectsFromArray:edits];[names addObjectsFromArray:legacy];
   return @{@"commands":names,@"async":files,@"requiresRevision":[files arrayByAddingObjectsFromArray:edits],
            @"clipRevision":@[@"clip-set",@"clip-double"],@"version":@1,
-           @"fields":@{@"project-open":@[@"path",@"discard?"],@"project-new":@[@"discard?"],@"project-save-as":@[@"path"],
+           @"uiActions":uiFields(),@"fields":@{@"ui":@[@"action",@"revision?"],@"project-open":@[@"path",@"discard?"],@"project-new":@[@"discard?"],@"project-save-as":@[@"path"],
              @"track-add":@[@"kind",@"source"],@"track-rename":@[@"track",@"name"],@"track-move":@[@"track",@"index"],
              @"track":@[@"track"],@"track-remove":@[@"track"],@"sampler-preview":@[@"track",@"slice"],
              @"track-mix":@[@"track",@"gain?",@"pan?",@"mute?",@"solo?",@"loop?"],
              @"sampler-set":@[@"track",@"cuts?",@"divisions?",@"rootKey?",@"choke?"],@"operation":@[@"operation"]}};
  }
+ if([op isEqual:@"ui"])return uiCommand(q);
  if([op isEqual:@"operation"]){
   NSString *token=textField(q,@"operation");
   for(NSDictionary *r in operations)if([r[@"operation"] isEqual:token])return r;

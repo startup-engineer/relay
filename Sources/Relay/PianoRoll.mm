@@ -254,12 +254,18 @@ static RelayButton *editorSwitch;
 }
 @end
 // Keep the sequencer and waveform editor bound to the same selected track.
-static void presentEditor(bool notes){
+static void presentEditor(bool notes,bool collapsed=false){
+ CGFloat height=NSHeight(mainWindow.contentView.bounds)-Layout::top-(collapsed?36:324);
+ if(scroll&&height>0&&height!=NSHeight(scroll.frame)){
+  [scroll setFrameSize:NSMakeSize(Layout::width,height)];
+  [scroll.documentView setFrameSize:NSMakeSize(Layout::width,std::max(height,double(scroll.rows.count*Layout::row)))];
+  [scroll prepareVisibleRows:nil];
+ }
  auto v=engine.current();
  bool sampler=v&&v->sampler;
- roll.hidden=!v||(sampler&&!notes);
- editorPanel.hidden=!sampler||notes;
- editorSwitch.enabled=sampler;
+ roll.hidden=collapsed||!v||(sampler&&!notes);
+ editorPanel.hidden=collapsed||!sampler||notes;
+ editorSwitch.enabled=sampler||(collapsed&&v);
  editorSwitch.title=roll.hidden||!sampler?@"Sequencer":@"Sampler";
  [roll bind];
 }
