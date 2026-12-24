@@ -58,15 +58,26 @@ class Sampler {
     struct Hit { unsigned frame,key,velocity; };
     Hit hits[2048];
     unsigned pending=0;
-    struct Voice { unsigned begin=0,pos=0,end=0,slice=0; float gain=0; uint64_t age=0; };
+    struct Voice { unsigned begin=0,pos=0,end=0,slice=0; float gain=0; uint64_t age=0; unsigned release=0; };
     Voice voices[16];
     uint64_t serial=0;
     std::atomic<int> audition{-1};
     std::atomic<bool> silence{false};
 
-    void trigger(unsigned slice,unsigned velocity,unsigned length) {
+    bool tailPending=false;
+    bool exclusive=false; // Audio-thread copy, stable for one block.
+    void releaseOthers(unsigned fade,uint64_t keep=0) {
+        for (auto &v:voices) {
+            if (v.pos>=v.end || v.age==keep || v.release) continue;
+            // Unrendered simultaneous hits have no waveform to fade.
+            if (!fade || v.pos==v.begin) v={};
+            else v.release=fade;
+        }
+    }
+    void trigger(unsigned slice,unsigned velocity,unsigned length,unsigned fade) {
         const auto &map=maps[reader];
         if (slice>=map.count) return;
+        if (exclusive) releaseOthers(fade);
         auto *slot=&voices[0];
         for (auto &v:voices) {
             if (v.pos>=v.end) {slot=&v;break;}
@@ -79,12 +90,16 @@ class Sampler {
     }
     void resetVoices() {
         for(auto &v:voices) v={};
+        tailPending=false;
         activeMask=0;
+        activeVoices=0;
     }
 public:
+    std::atomic<bool> choke{false};
     std::atomic<unsigned> activeMask{0},triggerCount{0};
     std::atomic<int> lastSlice{-1},lastKey{-1};
     std::atomic<unsigned> cursor{0};
+    std::atomic<unsigned> activeVoices{0};
 
     void publish(const SliceMap &map) {
         maps[writer]=map;
@@ -109,34 +124,48 @@ public:
             resetVoices();
         }
         if (silence.exchange(false)) resetVoices();
+        bool enabled=choke.load();
+        if (enabled && !exclusive) {
+            uint64_t newest=0;
+            for (const auto &v:voices)
+                if (v.pos<v.end && !v.release) newest=std::max(newest,v.age);
+            releaseOthers(fade,newest);
+        }
+        exclusive=enabled;
         int previewIndex=audition.exchange(-1);
-        if (previewIndex>=0) trigger(unsigned(previewIndex),100,length);
-        if (!pending && previewIndex<0 && !activeMask.load()) return;
+        if (previewIndex>=0) trigger(unsigned(previewIndex),100,length,fade);
+        if (!pending && previewIndex<0 && !tailPending && !activeMask.load()) return;
         unsigned h=0;
         for (unsigned j=0;j<n;j++) {
             while (h<pending && hits[h].frame<=j) {
                 auto hit=hits[h++];
                 if (!hit.velocity) resetVoices();
-                else trigger(hit.key-maps[reader].root,hit.velocity,length);
+                else trigger(hit.key-maps[reader].root,hit.velocity,length,fade);
             }
             for(auto &v:voices) {
                 if (v.pos>=v.end) continue;
                 unsigned ramp=std::min(fade,(v.end-v.begin)/2);
                 unsigned dist=std::min(v.pos-v.begin,v.end-1-v.pos);
                 float gain=v.gain*(dist<ramp?float(dist+1)/(ramp+1):1.f);
+                if (v.release) gain*=float(v.release)/(fade+1);
                 l[j]+=pcm[2*v.pos]*gain;
                 r[j]+=pcm[2*v.pos+1]*gain;
                 ++v.pos;
+                if (v.release && !--v.release) v={};
             }
         }
         pending=0;
-        unsigned mask=0,head=0;
+        unsigned mask=0,head=0,active=0;
+        tailPending=false;
         uint64_t newest=0;
         for(auto &v:voices) if(v.pos<v.end) {
+            if (v.release) {tailPending=true;continue;}
+            ++active;
             mask|=1u<<v.slice;
             if (v.age>newest) {head=v.pos;newest=v.age;}
         }
         cursor=head;
+        activeVoices=active;
         activeMask=mask;
     }
 };
