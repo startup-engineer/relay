@@ -277,12 +277,14 @@ int main(int argc,char **argv){@autoreleasepool{
  auto next=[RelayProject read:[NSDictionary dictionaryWithContentsOfFile:dest]];
  uint64_t revision=documentRevision;
  __block bool loaded=false;
- prepareSamples(next.tracks,^(SampleBatch &batch){
+ @try{readProject(path);assert(false);}@catch(NSException *e){assert(engine.published==1);}
+ prepareMedia(dest,nil,^(RelayProject *prepared,SampleBatch &batch){
+  assert(prepared!=next&&[prepared.document isEqual:next.document]);
   assert([NSThread isMainThread]&&batch.size()==2);
   auto pcm=batch[0].pcm.data();
-  @try{installProject(next,batch,revision);assert(false);}
+  @try{installProject(prepared,batch,revision);assert(false);}
   @catch(NSException *e){assert(engine.published==1&&engine.project!=next);}
-  installProject(next,batch,documentRevision);
+  installProject(prepared,batch,documentRevision);
   assert(engine.voices[0]->sample.pcm.data()==pcm);
   loaded=true;
  });
@@ -293,7 +295,7 @@ int main(int argc,char **argv){@autoreleasepool{
   [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.01]];
  assert(loaded&&!loadingSamples&&engine.published==2);
  @try{loadSamples(invalid.tracks,rate);assert(false);}
- @catch(NSException *e){assert(engine.project==next);}
+ @catch(NSException *e){assert([engine.project.document isEqual:next.document]);}
  engine.removeTrack(1);
  puts("PASS: async load, stale project rejection, missing file and buffer transfer");
  while(engine.published<32)engine.addTrack(path,@"sample");
