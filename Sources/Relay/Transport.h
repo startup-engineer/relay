@@ -17,13 +17,16 @@ private:
     // finish a prior command, but cannot change the requested mode.
     static constexpr uint64_t modeMask=3, tempoShift=2, epochShift=11;
     static constexpr uint64_t epochStep=1ull<<epochShift;
+    // Match Rust's atomic command layout: 11 control, 36 frame, 17 serial bits.
+    static constexpr uint64_t serialStep=epochStep<<36,maxFrame=(1ull<<36)-1;
+    static constexpr uint64_t origin(uint64_t word){return (word>>epochShift)&maxFrame;}
     static constexpr unsigned tempo(uint64_t word){return unsigned(word>>tempoShift)&511;}
     static constexpr Mode decode(uint64_t word){return Mode(word&modeMask);}
     std::atomic<uint64_t> request{120u<<tempoShift};
     std::atomic<uint64_t> presentedEpoch{0};
-    void rewindTo(unsigned bpm){
-        auto next=(request.load()&~(epochStep-1))+epochStep;
-        request.store(next|(uint64_t(bpm)<<tempoShift));
+    void relocate(unsigned bpm,uint64_t frame=0,Mode mode=Mode::Stopped){
+        auto next=(request.load()&~(serialStep-1))+serialStep;
+        request.store(next|(frame<<epochShift)|(uint64_t(bpm)<<tempoShift)|uint64_t(mode));
     }
     uint64_t generation=0, cursor=0;
     bool wasRunning=false;
@@ -36,7 +39,7 @@ public:
     static bool validTempo(unsigned value){return value>=30&&value<=300;}
     bool setTempo(unsigned value) {
         if(!validTempo(value))return false;
-        if(value!=bpm())rewindTo(value);
+        if(value!=bpm())relocate(value);
         return true;
     }
     struct Block { uint64_t start; bool running, rewind; unsigned bpm; };
@@ -48,11 +51,15 @@ public:
         if(decode(word)==Mode::Playing)
             request.store((word&~modeMask)|uint64_t(Mode::Paused));
     }
-    void stop() {rewindTo(bpm());}
+    bool seek(uint64_t frame){
+        if(frame>maxFrame)return false;
+        relocate(bpm(),frame,mode());return true;
+    }
+    void stop() {relocate(bpm());}
     bool running() const {return mode()==Mode::Playing;}
     uint64_t position() const {
         // The new origin is effective even before the next audio callback.
-        if(presentedEpoch.load()!=(request.load()>>epochShift))return 0;
+        if(presentedEpoch.load()!=(request.load()>>epochShift))return origin(request.load());
         return visible.load();
     }
 
@@ -63,7 +70,7 @@ public:
             auto host=hostTime.load(),first=firstFrame.load(),end=visible.load(),floor=runStart.load();
             auto epoch=presentedEpoch.load();
             if(sequence.load()!=stamp)continue;
-            if(epoch!=(request.load()>>epochShift))return 0;
+            if(epoch!=(request.load()>>epochShift))return origin(request.load());
             if(!host||!target||first==end)return double(end);
             double delta=target>=host?double(target-host):-double(host-target);
             // Never advance beyond rendered audio if output stalls.
@@ -76,7 +83,7 @@ public:
         const auto command=request.load();
         const auto speed=tempo(command);
         bool rewind=(command>>epochShift)!=generation;
-        if(rewind) {generation=command>>epochShift; cursor=0;}
+        if(rewind) {generation=command>>epochShift; cursor=origin(command);}
         Block block{cursor,decode(command)==Mode::Playing,rewind,speed};
         // Keep presenting the final queued block until the DAC reaches its end.
         // On resume a future timestamp must never move the display backwards.

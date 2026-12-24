@@ -76,6 +76,7 @@ Project rows include ID, index, kind, name, source, gain, pan, mute, solo, clip 
 |---|---|---|
 | status, tracks | none | Transport, selected track, audio, MIDI, diagnostics and abbreviated rows |
 | select TRACK | track | Focus a track and route keyboard input to it |
+| seek TICK | tick | Jump to an absolute integer tick (960 PPQ, zero-based) without changing play/pause/stop mode. For example, `./relay seek 15360` cues bar 5. Returns status. Stop resets to zero. |
 | play, pause, stop, panic | none | Start, pause, rewind or release notes and sustain |
 | tempo BPM | bpm | Integer 30–300, stops and rewinds |
 | clip TRACK | track | Clip object, separate revision, PPQ and trigger info |

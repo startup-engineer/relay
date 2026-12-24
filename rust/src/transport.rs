@@ -7,6 +7,14 @@ use std::sync::{
 const MODE_MASK: u64 = 3;
 const EPOCH: u64 = 1 << 11;
 const BPM_MASK: u64 = (EPOCH - 1) >> 2;
+// Low 11 bits hold mode/tempo, then 36 bits of target and a 17-bit
+// serial so even a repeat seek to the same frame resets the cursor.
+const SERIAL: u64 = EPOCH << 36;
+const MAX_FRAME: u64 = SERIAL / EPOCH - 1;
+
+fn origin(word: u64) -> u64 {
+    word / EPOCH & MAX_FRAME
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u64)]
@@ -98,11 +106,23 @@ impl Controller {
         }
     }
 
-    pub fn stop(&mut self) {
+    fn relocate(&mut self, frame: u64, bpm: u16, mode: Mode) {
         let word = self.0.request.load(SeqCst);
-        self.0
-            .request
-            .store((word & !MODE_MASK).wrapping_add(EPOCH), SeqCst);
+        let serial = (word & !(SERIAL - 1)).wrapping_add(SERIAL);
+        let next = serial | (frame * EPOCH) | (u64::from(bpm) << 2) | mode as u64;
+        self.0.request.store(next, SeqCst);
+    }
+
+    pub fn seek(&mut self, frame: u64) -> bool {
+        if frame > MAX_FRAME {
+            return false;
+        }
+        self.relocate(frame, self.bpm(), self.mode());
+        true
+    }
+
+    pub fn stop(&mut self) {
+        self.relocate(0, self.bpm(), Mode::Stopped);
     }
 
     pub fn set_tempo(&mut self, bpm: u16) -> bool {
@@ -111,8 +131,7 @@ impl Controller {
         }
         let word = self.0.request.load(SeqCst);
         if (word >> 2) & BPM_MASK != u64::from(bpm) {
-            let epoch = (word & !(EPOCH - 1)).wrapping_add(EPOCH);
-            self.0.request.store(epoch | (u64::from(bpm) << 2), SeqCst);
+            self.relocate(0, bpm, Mode::Stopped);
         }
         true
     }
@@ -123,7 +142,7 @@ impl Controller {
 
     pub fn position(&self) -> u64 {
         if self.rewind_pending() {
-            return 0;
+            return origin(self.0.request.load(SeqCst));
         }
         self.0.end.load(SeqCst)
     }
@@ -144,7 +163,7 @@ impl Controller {
                 continue;
             }
             if pending {
-                return 0.0;
+                return origin(self.0.request.load(SeqCst)) as f64;
             }
             if host == 0 || target == 0 || first == end {
                 return end as f64;
@@ -166,7 +185,7 @@ impl RenderCursor {
         let rewind = epoch != self.epoch;
         if rewind {
             self.epoch = epoch;
-            self.cursor = 0;
+            self.cursor = origin(request);
         }
         let block = Block {
             start: self.cursor,
