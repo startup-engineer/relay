@@ -5,4 +5,4 @@
 // destinations disjoint. No Rust references survive a call.
 struct RelayPeaks { float left,right; };
 extern "C" RelayPeaks relay_sum(const float*,const float*,float*,float*,size_t,float,float);
-extern "C" float relay_master(float*,float*,size_t);
+extern "C" RelayPeaks relay_master(float*,float*,size_t);

@@ -5,13 +5,16 @@
 }
 @property NSInteger index;
 -(void)tick;
+-(void)consume:(MeterPeak*)peaks;
 @end
 @implementation Monitor
 -(void)tick {
  if(self.index<0||self.index>=engine.voices.size())return;
- auto &mix=engine.voices[self.index]->mix;
+ [self consume:engine.voices[self.index]->mix.meters];
+}
+-(void)consume:(MeterPeak*)peaks{
  for(int i=0;i<2;i++){
-  float next=std::max(mix.meters[i].drain(),levels[i]*.78f);
+  float next=std::max(peaks[i].drain(),levels[i]*.78f);
   if(next<.001f)next=0;
   if(next!=levels[i])self.needsDisplay=YES;
   levels[i]=next;

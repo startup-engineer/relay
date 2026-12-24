@@ -104,9 +104,9 @@ pub unsafe extern "C" fn relay_graph_render(
     prepare: Prepare,
     source: Source,
     meter: Meter,
-) -> f32 {
+) -> crate::Peaks {
     if frames > relay_engine::mixer::MAX_FRAMES || left.is_null() || right.is_null() {
-        return 0.;
+        return crate::Peaks::default();
     }
     unsafe {
         left.write_bytes(0, frames);
