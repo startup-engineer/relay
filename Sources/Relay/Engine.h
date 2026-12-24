@@ -5,6 +5,13 @@
 #include <memory>
 #include <unistd.h>
 
+#ifdef RELAY_RUST_AUDIO
+#include "LiveAU.h"
+static constexpr auto sendInstrumentMIDI=relay_au_midi;
+#else
+static constexpr auto sendInstrumentMIDI=MusicDeviceMIDIEvent;
+#endif
+
 // Fixed capacity, published after setup. No file access, ARC or allocation in mixTracks.
 constexpr unsigned blockLimit=8192;
 struct Track {
@@ -73,7 +80,7 @@ OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n
    if(v.sampler)v.sampler->sequence(key,velocity,offset);
    else if(v.instrument.unit){
     v.port.channels|=1u<<15;
-    if(MusicDeviceMIDIEvent(v.instrument.unit,velocity?0x9f:0x8f,key,velocity,offset)){
+    if(sendInstrumentMIDI(v.instrument.unit,velocity?0x9f:0x8f,key,velocity,offset)){
      ++v.port.failures;input.panic=true;
     }
    }
@@ -90,7 +97,7 @@ OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n
     return OSStatus(noErr);
    }
    auto au=voices[i]->instrument.unit;
-   return au?MusicDeviceMIDIEvent(au,s,d,value,offset):kAudio_ParamError;
+   return au?sendInstrumentMIDI(au,s,d,value,offset):kAudio_ParamError;
   });
  for(unsigned i=0;i<count;i++)solo|=voices[i]->mix.solo.load();
  for(unsigned i=0;i<count;i++){
@@ -98,6 +105,11 @@ OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n
   v.player.until(n,sender(i));
   float *a=scratch[0],*b=scratch[1];
   if(v.instrument.unit){
+#ifdef RELAY_RUST_AUDIO
+   const auto status=relay_au_render(v.instrument.unit,ts,n,a,b);
+   v.error=status==1?noErr:status;
+   if(status){v.mix.peak=0;continue;}
+#else
    struct {UInt32 count;AudioBuffer ch[2];} buf={2,{{1,n*4,a},{1,n*4,b}}};
    AudioUnitRenderActionFlags f=0;
    OSStatus e=AudioUnitRender(v.instrument.unit,&f,ts,0,n,(AudioBufferList*)&buf);
@@ -105,6 +117,7 @@ OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n
    if(e||(f&kAudioUnitRenderAction_OutputIsSilence)){v.mix.peak=0;continue;}
    a=(float*)buf.ch[0].mData;b=(float*)buf.ch[1].mData;
    if(!a||!b)continue;
+#endif
   }else{
    if(timeline.rewind){v.position=0;v.sampler->stop();}
    const bool idle=v.sampler->idle();

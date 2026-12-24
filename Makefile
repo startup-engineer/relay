@@ -134,3 +134,11 @@ build/live-relay: Sources/Relay/main.mm $(HOST_SOURCES) live-lib
 test-live: build/live-engine build/live-relay
 	cargo test --manifest-path rust/live/Cargo.toml --offline --locked --release
 	python3 tests/engine.py build/live-engine
+
+build/test-live-au: tests/live-au.cpp Sources/Relay/LiveAU.h live-lib
+	@mkdir -p build
+	$(CXX) $(LIVE_FLAGS) $< $(LIVE_LIB) -o $@
+
+.PHONY: test-live-au
+test-live-au: build/test-live-au
+	./build/test-live-au

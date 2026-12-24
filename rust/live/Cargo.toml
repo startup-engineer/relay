@@ -9,3 +9,7 @@ crate-type = ["staticlib"]
 
 [dependencies]
 relay-engine = { path = ".." }
+relay-live-au = { path = "../live-au" }
+
+[profile.release]
+panic = "abort"

@@ -11,4 +11,9 @@ name = "relay-live"
 version = "0.1.0"
 dependencies = [
  "relay-engine",
+ "relay-live-au",
 ]
+
+[[package]]
+name = "relay-live-au"
+version = "0.1.0"
