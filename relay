@@ -47,7 +47,41 @@ def read_object(source):
     return value
 
 
+def ui_command(args):
+    import argparse
+
+    class Parser(argparse.ArgumentParser):
+        def error(self, message):
+            raise ValueError(message)
+
+    parser = Parser(prog="relay ui", allow_abbrev=False)
+    parser.add_argument("action", choices="state fit reveal zoom pan follow editor waveform plugin".split())
+    parser.add_argument("target", nargs="?")
+    parser.add_argument("--align", choices=("top", "center", "bottom"))
+    parser.add_argument("--track")
+    parser.add_argument("--revision")
+    parser.add_argument("--tick", type=int)
+    parser.add_argument("--bars", help="One-based START:END, end exclusive")
+    parser.add_argument("--start", type=int)
+    parser.add_argument("--count", type=int)
+    q = {k: v for k, v in vars(parser.parse_args(args)).items() if v is not None}
+    if "target" in q:
+        field = {"reveal": "track", "editor": "mode", "follow": "mode",
+                 "plugin": "mode", "waveform": "mode"}.get(q["action"])
+        if not field or field in q:
+            raise ValueError("Unexpected UI target")
+        q[field] = q.pop("target")
+    if "bars" in q:
+        start, end = map(int, q.pop("bars").split(":"))
+        if "tick" in q or start < 1 or end <= start:
+            raise ValueError("Use --bars START:END, starting at bar 1")
+        q.update(tick=(start-1)*3840, span=(end-start)*3840)
+    return dict(op="ui", **q)
+
+
 def command(op, args):
+    if op == "ui":
+        return ui_command(args)
     if op == "request":
         if len(args) != 1:
             raise ValueError("Usage: relay request JSON")
@@ -131,6 +165,7 @@ def run(op, args):
         for name, fields in arguments.items():
             option = " [--discard]" if name in ("project-new", "project-open") else ""
             print(f"relay {name} {fields.upper()}{option}".rstrip())
+        print("relay ui --help")
         print("PATCH, CLIP and JSON accept an inline object, a file or - for stdin.")
         return
     if op == "plugins":

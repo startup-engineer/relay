@@ -51,6 +51,9 @@ with tempfile.TemporaryDirectory() as tmp:
     clip = {"notes": []}
     (home / "patch.json").write_text('{"gain":0.6}')
     for args, fields in [
+        (["ui", "state"], {"action": "state"}),
+        (["ui", "reveal", "Two Step", "--align", "top"], {"action": "reveal", "track": "Two Step", "align": "top"}),
+        (["ui", "zoom", "--bars", "5:9"], {"action": "zoom", "tick": 15360, "span": 15360}),
         (["commands"], {}), (["project"], {}), (["track", "abc"], {"track": "abc"}),
         (["operation", "id"], {"operation": "id"}),
         (["project-new", "0001"], rev),
@@ -73,6 +76,7 @@ with tempfile.TemporaryDirectory() as tmp:
     ]:
         check(args, [({"op": args[0], **fields}, {"ok": True})], stdin=json.dumps(clip))
     for args in [
+        ["ui", "zoom", "--bars", "5:4"],
         ["project-save-as", "0001", "foo", "--replace"],
         ["sampler-set", "abc", "0001", '{"track":"xyz"}'],
         ["track-mix", "abc", "0001", '{"op":"quit"}'],

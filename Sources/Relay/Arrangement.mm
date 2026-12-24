@@ -378,6 +378,7 @@ static double arrangementLength(){
  BOOL dragging;
  uint64_t revision;
 }
+@property(nonatomic) BOOL following;
 @property(nonatomic) double first;
 @property(nonatomic,readonly) double duration;
 -(void)setViewport:(Timeline)view;
@@ -454,15 +455,18 @@ static TrackList *scroll;
 }
 -(void)setFirst:(double)tick{[self setViewport:Timeline{std::max(0.,tick),_duration}];}
 -(void)panPoints:(CGFloat)dx{
+ self.following=NO;
  self.first=_first+dx*_duration/Layout::lane;
 }
 -(double)maximumDuration{return std::max(256.*BeatClock::bar,arrangementLength());}
 -(void)zoomControl:(NSButton*)button{
+ self.following=NO;
  if(!button.tag){[self setViewport:Timeline{0,arrangementLength()}];return;}
  Timeline view{_first,_duration};
  [self setViewport:view.zoom(button.tag>0?2.:.5,.5,[self maximumDuration])];
 }
 -(void)zoomGesture:(NSEvent*)event amount:(double)amount{
+ self.following=NO;
  if(event.phase==NSEventPhaseBegan)gestureZoom=0;
  gestureZoom+=amount;
  // Step the raster scale so tiny gesture deltas do not rebuild every waveform.
@@ -480,6 +484,7 @@ static TrackList *scroll;
  dragX=point.x;dragY=point.y;
  anchor=(dragX-Layout::sidebar)/Layout::lane;
  dragging=anchor>=0&&anchor<1;
+ if(dragging)self.following=NO;
  dragStart={_first,_duration};
  if(dragging&&event.clickCount==2){
   dragging=NO;
@@ -517,6 +522,12 @@ static TrackList *scroll;
 -(void)showTick:(double)now force:(BOOL)force{
  using namespace Layout;
  if(!cursor)cursor=playhead(self.superview,top-2,NSHeight(scroll.frame)+2,0xbc4815);
+ if(NSHeight(cursor.frame)!=NSHeight(scroll.frame)+2)
+  [cursor setFrameSize:NSMakeSize(2,NSHeight(scroll.frame)+2)];
+ if(_following){
+  double next=std::max(0.,now-_duration/2);
+  if(next!=_first){_first=next;self.needsDisplay=YES;force=YES;}
+ }
  if(revision!=documentRevision||force){
   revision=documentRevision;
   bool solo=anySolo(engine.voices);

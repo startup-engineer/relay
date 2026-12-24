@@ -181,7 +181,7 @@ static void markSaved(NSString *path,NSData *bytes=nil){
 -(void)refreshWithPages:(NSDictionary*)pages scale:(CGFloat)scale{
  auto timing=uiStats.measure(DesktopStats::Refresh);
  scroll.rows=nil; // Ignore bounds notifications until the new document is positioned.
- if(pages)[ruler setViewport:Timeline{}];
+ if(pages){ruler.following=NO;[ruler setViewport:Timeline{}];}
  [header syncMode];
  titleLabel.stringValue=currentPath?currentPath.lastPathComponent.stringByDeletingPathExtension:@"Untitled session";
  [editorPanel bindSelection];presentEditor(false);
@@ -227,7 +227,7 @@ static void markSaved(NSString *path,NSData *bytes=nil){
  auto &v=*engine.voices[b.tag];
  if(v.instrument.unit){
   [self selectRow:b];
-  @try{if(!v.window)v.window=v.instrument.editor();else [v.window makeKeyAndOrderFront:nil];}
+  @try{showPlugin(v,true);}
   @catch(NSException *e){alert(e.reason);}
  }else{
   setSampleLoop(unsigned(b.tag),!v.playing);
