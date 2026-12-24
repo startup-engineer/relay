@@ -92,17 +92,15 @@ build/RelayChooser: Sources/Chooser/main.mm
 	@mkdir -p build
 	$(CXX) -std=c++17 -O2 -Wall -fobjc-arc -framework Cocoa -framework UniformTypeIdentifiers $< -o $@
 
-CHOOSER := Relay.app/Contents/Helpers/RelayChooser.app
 app: $(APP_HOST) build/RelayChooser Sources/Relay/Info.plist Sources/Chooser/Info.plist
-	mkdir -p Relay.app/Contents/MacOS
-	cp Sources/Relay/Info.plist Relay.app/Contents/Info.plist
-	cp $(APP_HOST) Relay.app/Contents/MacOS/Relay
-	mkdir -p $(CHOOSER)/Contents/MacOS
-	cp Sources/Chooser/Info.plist $(CHOOSER)/Contents/Info.plist
-	cp build/RelayChooser $(CHOOSER)/Contents/MacOS/RelayChooser
-	codesign --force --sign - $(CHOOSER)
-	codesign --force --sign - Relay.app
-.PHONY: app
+	python3 tools/package.py $(APP_HOST)
+
+local-signing: build/RelayChooser
+	python3 tools/local-signing.py
+
+test-signing: build/live-relay build/relay build/RelayChooser
+	python3 tests/signing.py
+.PHONY: app local-signing test-signing
 
 build/midi-test: tests/midi.cpp Sources/Relay/Midi.h Sources/Relay/Scheduler.h
 	@mkdir -p build

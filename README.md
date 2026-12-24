@@ -6,6 +6,12 @@ See the [complete desktop CLI and JSON interface](CONTROL.md) for project, track
 
 Rust is the default for `make`, `make app`, `make test`, `make test-desktop`, `make benchmark` and `make compare`. Append `ENGINE=native` to use the Objective-C++ fallback. Use `make test-all RELAY_NO_HOST=1` to exercise both implementations while a session is active. The [Rust desktop notes](rust/README.md#desktop-test-engine) describe which pieces run in each language and what still needs hardware testing.
 
+## Local macOS signing
+
+For a development Mac, run `make local-signing` once before `make app`. This explicit setup creates or reuses a self-signed code-signing certificate named Relay Local Development in the login Keychain. Only the certificate fingerprint goes into the ignored `.local/signing-identity` file. The private key is imported as non-exportable for use by codesign. No system trust settings are changed. This key is for local development only.
+
+The app and its chooser are signed together. macOS may ask for Documents access on the first signed build. Keep the identity across rebuilds. Run `make test-signing` to verify that two different builds satisfy the same signing requirements without launching them. A configured signing failure stops packaging before replacing the installed app. Fresh checkouts default to ad hoc signing until configured. Run setup again in a fresh checkout to reuse the existing key.
+
 ## Relay desktop
 
 Double-click Relay.app in the checkout. Keep the bundle here so the local control client and app share .local/session. Pin the app to the Dock for quick access. Developers can build it with `make app` after closing Relay. The app and CLI share one host lock.

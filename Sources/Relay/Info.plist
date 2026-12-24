@@ -8,4 +8,5 @@
 <key>CFBundleShortVersionString</key><string>0.2</string>
 <key>CFBundleVersion</key><string>2</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>NSDocumentsFolderUsageDescription</key><string>Relay uses Documents to open and save your projects and read their audio samples.</string>
 </dict></plist>
