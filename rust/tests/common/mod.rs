@@ -6,10 +6,10 @@ pub fn reference(name: &str) -> String {
     std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
     let mut compile = Command::new("c++");
     compile.arg("-std=c++17");
-    if name == "loop" {
+    if matches!(name, "loop" | "mixer") {
         compile.args([
             "-fobjc-arc",
-            "tests/loop.mm",
+            &format!("tests/{name}.mm"),
             "-framework",
             "Foundation",
             "-framework",

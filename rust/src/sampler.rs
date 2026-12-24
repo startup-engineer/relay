@@ -291,7 +291,7 @@ impl<'a> Sampler<'a> {
         Ok(self.mix_hits(output, hits, choke))
     }
 
-    fn validate(frames: usize, hits: &[Hit]) -> Result<(), Error> {
+    pub(crate) fn validate(frames: usize, hits: &[Hit]) -> Result<(), Error> {
         if hits.len() > MAX_HITS
             || hits.iter().any(|h| h.offset() >= frames)
             || hits.windows(2).any(|w| w[0].offset() > w[1].offset())
