@@ -1,3 +1,4 @@
+#include "Transport.h"
 #import "Project.h"
 #include <memory>
 #include <unistd.h>
@@ -22,6 +23,7 @@ struct Track {
 // A single engine owns the active document and its matching render objects.
 // Additions publish fully prepared tracks. Removal and replacement stop output first.
 struct Engine {
+ Transport transport;
  RelayProject *project=nil;
  uint64_t nextID=1;
 std::unique_ptr<Track> voices[32];
@@ -34,6 +36,7 @@ OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n
  if(!left||!right||io->mBuffers[0].mDataByteSize<n*sizeof(float)||
     io->mBuffers[1].mDataByteSize<n*sizeof(float))return kAudio_ParamError;
  std::fill_n(left,n,0);std::fill_n(right,n,0);
+ const auto timeline=transport.advance(n);
  const auto block=liveBlock(ts,n);
  unsigned count=published.load();bool solo=false;
  input.render(block,count,[&](unsigned i)->MidiEndpoint&{return voices[i]->port;},
@@ -53,14 +56,14 @@ OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n
    if(e||(f&kAudioUnitRenderAction_OutputIsSilence)){v.mix.peak=0;continue;}
    a=(float*)buf.ch[0].mData;b=(float*)buf.ch[1].mData;
    if(!a||!b)continue;
-  }else if(v.playing.load()&&!v.pcm.empty()){
-   auto pos=v.position.load();
+  }else if(timeline.running&&v.playing.load()&&!v.pcm.empty()){
+   auto pos=timeline.start%(v.pcm.size()/2)*2;
    for(unsigned j=0;j<n;j++){
     a[j]=v.pcm[pos++];b[j]=v.pcm[pos++];
     if(pos==v.pcm.size())pos=0;
    }
    v.position=pos;
-  }else{v.mix.peak=0;continue;}
+  }else{if(timeline.rewind)v.position=0;v.mix.peak=0;continue;}
   v.mix.sum(a,b,left,right,n,solo);
  }
  float high=0;
@@ -144,7 +147,7 @@ void replaceProject(RelayProject *next){
  std::unique_ptr<Track> staged[32];
  for(unsigned i=0;i<next.tracks.count;i++)staged[i]=prepareTrack(next.tracks[i]);
  if(output)check(AudioOutputUnitStop(output),@"Stop playback");
- input.selected=0;input.clear();
+ input.selected=0;input.clear();transport.stop();
  published=0;
  for(int i=0;i<32;i++)voices[i]=std::move(staged[i]);
  project=next;published=next.tracks.count;focusTrack();ring.reset();

@@ -4,15 +4,27 @@
 #undef main
 #include <cassert>
 int main(int argc,char **argv){@autoreleasepool{
+ Transport clock;
+ assert(!clock.advance(64).running);
+ clock.play();assert(clock.advance(17).start==0&&clock.position()==17);
+ clock.pause();assert(clock.advance(512).start==17&&clock.position()==17);
+ clock.play();assert(clock.advance(3).start==17);
+ clock.stop();clock.play();auto restarted=clock.advance(2);
+ assert(restarted.start==0&&restarted.rewind&&clock.position()==2);
+ puts("PASS: transport play, pause, resume and stop/play between callbacks");
  desktop=true;engine.project=[RelayProject new];NSString *path=@(argv[1]);
  engine.addTrack(path,@"sample");engine.addTrack(path,@"sample");
  assert(engine.published==2&&engine.voices[0]->pcm.size()>0);
- engine.voices[0]->playing=true;engine.voices[1]->playing=true;
+ engine.transport.play();engine.voices[0]->playing=true;engine.voices[1]->playing=true;
  engine.voices[0]->pcm[0]=.25;engine.voices[1]->pcm[0]=.5;
  float left[256],right[256];
  struct {UInt32 count;AudioBuffer ch[2];} buf={2,{{1,sizeof(left),left},{1,sizeof(right),right}}};
  assert(!mixTracks(nullptr,nullptr,256,(AudioBufferList*)&buf));
  assert(fabs(left[0]-.45)<.0001&&right[0]==0);
+ engine.transport.pause();assert(!mixTracks(nullptr,nullptr,31,(AudioBufferList*)&buf));
+ assert(left[0]==0&&engine.transport.position()==256);
+ engine.transport.stop();assert(!mixTracks(nullptr,nullptr,21,(AudioBufferList*)&buf));
+ assert(engine.transport.position()==0);
  NSString *dest=[path stringByAppendingString:@".relayproject"];
  engine.saveProject(dest);NSString *key=engine.project.selected;
  engine.replaceProject([RelayProject new]);assert(!engine.published);
@@ -27,6 +39,7 @@ int main(int argc,char **argv){@autoreleasepool{
  puts("PASS: sample decode, simultaneous mix, save, reopen, missing source");
  while(engine.published<32)engine.addTrack(path,@"sample");
  for(auto &track:engine.voices)track->playing=true;
+ engine.transport.play();
  ring.configure(48000*30);
  auto io=(AudioBufferList*)&buf;
  assert(mixTracks(nullptr,nullptr,257,io)==kAudio_ParamError);

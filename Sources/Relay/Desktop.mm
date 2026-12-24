@@ -78,7 +78,7 @@ static id desktopCommand(NSDictionary *q){
   NSMutableArray *rows=[NSMutableArray array];
   for(NSDictionary *t in engine.project.tracks)[rows addObject:[t dictionaryWithValuesForKeys:@[@"id",@"kind",@"source",@"name",@"mute",@"solo",@"gain",@"pan"]]];
   auto box=input.selected.load()?&engine.current()->port:nullptr;
-  return @{@"midiOn":@(box?box->on.load():0),@"midiOff":@(box?box->off.load():0),
+  return @{@"running":@(engine.transport.running()),@"transportFrame":@(engine.transport.position()),@"midiOn":@(box?box->on.load():0),@"midiOff":@(box?box->off.load():0),
    @"midiDrops":@(input.drops.load()),@"held":@(input.held.load()),@"unmatched":@(input.unmatched.load()),@"resets":@(input.resets.load()),@"midiErrors":@(box?box->failures.load():0),@"peak":@(engine.masterPeak.load()),@"tracks":rows,@"selected":engine.project.selected,@"plugin":au&&au->plugin?au->plugin:@"",@"parameters":@(au?au->params.count:0),@"audio":@(output!=nullptr),@"rate":@(rate),@"frames":@(frames.load()),@"midiSources":@(sources),@"pid":@(getpid()),@"dirty":@(dirty)};
  }
  if([op isEqual:@"select"]){
@@ -117,7 +117,7 @@ static id desktopCommand(NSDictionary *q){
   label(row,t[@"name"],NSMakeRect(52,13,199,24),16,white);
   label(row,v.instrument.unit?@"AU INSTRUMENT":@"SAMPLE  /  LOOP",NSMakeRect(52,45,150,19),11,active?mint:dim);
   button(row,active?@"Selected":@"Select",NSMakeRect(238,10,94,31),@selector(selectRow:),i);
-  button(row,v.instrument.unit?@"Editor":v.playing?@"Pause":@"Play",NSMakeRect(238,41,94,31),@selector(play:),i);
+  button(row,v.instrument.unit?@"Editor":v.playing?@"Loop on":@"Loop off",NSMakeRect(238,41,94,31),@selector(play:),i);
   if(!v.instrument.unit){
    Monitor *wave=[[Monitor alloc]initWithFrame:NSMakeRect(346,14,164,50)];wave.index=i;
    NSMutableArray *peaks=[NSMutableArray array];
@@ -148,7 +148,7 @@ static id desktopCommand(NSDictionary *q){
   [self selectRow:b];
   @try{if(!v.window)v.window=v.instrument.editor();else [v.window makeKeyAndOrderFront:nil];}
   @catch(NSException *e){alert(e.reason);}
- }else{v.playing=!v.playing;[self refresh];}
+ }else{v.playing=!v.playing;if(v.playing)engine.transport.play();[self refresh];}
 }
 -(void)removeTrack:(id)sender{
  NSInteger i=engine.selected();if(i==NSNotFound)return;
@@ -160,7 +160,9 @@ static id desktopCommand(NSDictionary *q){
  }@catch(NSException *e){alert(e.reason);}
 }
 -(void)loops:(NSButton*)b{
- for(unsigned i=0;i<engine.published;i++)if(!engine.voices[i]->instrument.unit)engine.voices[i]->playing=b.tag==1;
+ if(b.tag==1)engine.transport.play();
+ else if(b.tag==0)engine.transport.pause();
+ else engine.transport.stop();
  [self refresh];
 }
 -(void)slide:(NSSlider*)s{
@@ -244,12 +246,14 @@ static void buildWindow(){
  button(bar,@"+ Instrument",NSMakeRect(209,15,130,32),@selector(add:),0);
  button(bar,@"+ Sample…",NSMakeRect(345,15,129,32),@selector(add:),1);
  button(bar,@"Remove selected",NSMakeRect(481,15,154,32),@selector(removeTrack:));
- button(bar,@"Play loops",NSMakeRect(651,15,119,32),@selector(loops:),1);
- button(bar,@"Pause loops",NSMakeRect(771,15,121,32),@selector(loops:),0);
+ button(bar,@"Play",NSMakeRect(648,15,76,32),@selector(loops:),1);
+ button(bar,@"Pause",NSMakeRect(724,15,88,32),@selector(loops:),0);
+ button(bar,@"Stop",NSMakeRect(812,15,80,32),@selector(loops:),2);
+ NSTextField *clockLabel=label(v,@"",NSMakeRect(407,160,130,20),12,white);
  label(v,@"TRACKS",NSMakeRect(30,160,75,19),12,dim);
  button(v,@"Panic",NSMakeRect(105,152,86,30),@selector(panic:)).keyEquivalent=@"\033";
- NSTextField *counts=label(v,@"",NSMakeRect(205,160,236,19),12,dim);
- master=label(v,@"",NSMakeRect(445,160,482,20),12,mint);master.alignment=NSTextAlignmentRight;
+ NSTextField *counts=label(v,@"",NSMakeRect(205,160,197,19),12,dim);
+ master=label(v,@"",NSMakeRect(541,160,390,20),12,mint);master.alignment=NSTextAlignmentRight;
  scroll=[[NSScrollView alloc]initWithFrame:NSMakeRect(28,190,904,334)];
  scroll.drawsBackground=NO;scroll.hasVerticalScroller=YES;[v addSubview:scroll];
  label(v,@"ACTIVITY",NSMakeRect(30,557,84,22),11,mint);
@@ -257,6 +261,8 @@ static void buildWindow(){
  [studio refresh];[mainWindow center];[mainWindow makeKeyAndOrderFront:nil];[NSApp activateIgnoringOtherApps:YES];
  [NSTimer scheduledTimerWithTimeInterval:0.06 repeats:YES block:^(NSTimer *timer){
   auto box=input.selected.load()?&engine.current()->port:nullptr;
+  double seconds=engine.transport.position()/rate;
+  clockLabel.stringValue=[NSString stringWithFormat:@"%@  %02d:%05.2f",engine.transport.running()?@"▶":@"Ⅱ",int(seconds/60),fmod(seconds,60)];
   counts.stringValue=box?[NSString stringWithFormat:@"MIDI   %u on   /   %u off",box->on.load(),box->off.load()]:@"No MIDI target";
   master.stringValue=output?[NSString stringWithFormat:@"%.0f Hz     /     %d MIDI sources     /     MASTER   %.1f dBFS",rate,sources,20*log10(std::max(.00001f,engine.masterPeak.load()))]:@"Audio unavailable   /   Reopen Relay to retry";
   for(NSView *row in [scroll.documentView subviews])
