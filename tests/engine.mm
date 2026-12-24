@@ -12,6 +12,20 @@ int main(int argc,char **argv){@autoreleasepool{
  clock.stop();clock.play();auto restarted=clock.advance(2);
  assert(restarted.start==0&&restarted.rewind&&clock.position()==2);
  puts("PASS: transport play, pause, resume and stop/play between callbacks");
+ assert(!clock.setTempo(0)&&!clock.setTempo(301)&&clock.running());
+ assert(clock.setTempo(137)&&!clock.running());
+ clock.play();auto change=clock.advance(17);
+ assert(change.rewind&&change.start==0&&change.bpm==137);
+ for(double sr:{44100.,48000.,96000.}){
+  BeatClock c{sr,137};
+  for(uint64_t t:{0ull,960ull,3840ull,384000000ull}){
+   auto f=c.frame(t);assert(c.lower(f)==t&&c.lower(f+1)==t+1);
+   auto pos=c.position(f);assert(pos.bar==1+t/3840&&pos.beat==1+t%3840/960&&pos.tick==0);
+   assert(c.frame(t)==uint64_t(llround(t*sr*60/(137*960))));
+  }
+ }
+ assert(BeatClock::snap(119,240)==0&&BeatClock::snap(120,240)==240);
+ puts("PASS: tempo epochs, quantization and absolute tick boundaries");
  desktop=true;engine.project=[RelayProject new];NSString *path=@(argv[1]);
  engine.addTrack(path,@"sample");engine.addTrack(path,@"sample");
  assert(engine.published==2&&engine.voices[0]->pcm.size()>0);
