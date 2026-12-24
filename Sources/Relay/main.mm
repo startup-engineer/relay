@@ -117,8 +117,9 @@ static void setDeviceRate(double sampleRate){
  mach_timebase_info_data_t timebase{};mach_timebase_info(&timebase);
  midiClock.framesPerTick=rate*1e-9*timebase.numer/timebase.denom;
 }
-// CoreMIDI sends setup notifications on an arbitrary thread. Never enumerate
-// sources, call MIDI services or dispose the client from the audio callback.
+// Create the client on AppKit's running event loop. A transient worker can
+// enumerate at startup yet never see later device changes. The serial queue
+// owns port setup, source enumeration and reconciliation.
 static dispatch_queue_t midiQueue=dispatch_queue_create("local.reet.Relay.midi",DISPATCH_QUEUE_SERIAL);
 static MIDIClientRef midi;
 static MIDIPortRef inputPort;
@@ -144,27 +145,27 @@ static void refreshMIDI(MIDIEndpointRef removed=0){
 
 static void connectMIDI(){
  if(!desktop)input.selected=standalonePort.id;
- dispatch_sync(midiQueue,^{
-  if(closingMIDI||midi)return;
-  if(MIDIClientCreateWithBlock(CFSTR("Relay"),&midi,^(const MIDINotification *message){
-   MIDIEndpointRef removed=0;
-   switch(message->messageID){
-    case kMIDIMsgObjectRemoved:{
-     auto change=reinterpret_cast<const MIDIObjectAddRemoveNotification*>(message);
-     if(change->childType==kMIDIObjectType_Source)removed=change->child;
-     break;
-    }
-    case kMIDIMsgPropertyChanged:{
-     auto change=reinterpret_cast<const MIDIObjectPropertyChangeNotification*>(message);
-     if(!CFEqual(change->propertyName,kMIDIPropertyOffline))return;
-     break;
-    }
-    case kMIDIMsgObjectAdded:
-    case kMIDIMsgSetupChanged:break;
-    default:return;
+ if(closingMIDI||midi)return;
+ if(MIDIClientCreateWithBlock(CFSTR("Relay"),&midi,^(const MIDINotification *message){
+  MIDIEndpointRef removed=0;
+  switch(message->messageID){
+   case kMIDIMsgObjectRemoved:{
+    auto change=reinterpret_cast<const MIDIObjectAddRemoveNotification*>(message);
+    if(change->childType==kMIDIObjectType_Source)removed=change->child;
+    break;
    }
-   dispatch_async(midiQueue,^{refreshMIDI(removed);});
-  }))return;
+   case kMIDIMsgPropertyChanged:{
+    auto change=reinterpret_cast<const MIDIObjectPropertyChangeNotification*>(message);
+    if(!CFEqual(change->propertyName,kMIDIPropertyOffline))return;
+    break;
+   }
+   case kMIDIMsgObjectAdded:
+   case kMIDIMsgSetupChanged:break;
+   default:return;
+  }
+  dispatch_async(midiQueue,^{refreshMIDI(removed);});
+ }))return;
+ dispatch_async(midiQueue,^{
   if(MIDIInputPortCreateWithProtocol(midi,CFSTR("Keyboard"),kMIDIProtocol_1_0,&inputPort,^(const MIDIEventList *events,void *source){
    const MIDIEventPacket *p=&events->packet[0];
    static const int lengths[16]={1,1,1,2,2,4,1,1,2,2,2,3,3,4,4,4};
@@ -179,8 +180,8 @@ static void connectMIDI(){
  });
 }
 static void disconnectMIDI(){
+ closingMIDI=true;
  dispatch_sync(midiQueue,^{
-  closingMIDI=true;
   inputPort=0;
   if(midi){MIDIClientDispose(midi);midi=0;}
   midiSourceCount=0;

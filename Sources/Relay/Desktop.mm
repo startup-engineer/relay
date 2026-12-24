@@ -506,7 +506,6 @@ static void startDevices(){
    @try{
     require(bool(*startup),@"Audio engine is busy");
     prepareAudio(unit,sampleRate);
-    connectMIDI();
     double begin=CACurrentMediaTime();
     check(AudioOutputUnitStart(unit),@"Start audio");
     outputMs=(CACurrentMediaTime()-begin)*1000;
@@ -518,7 +517,7 @@ static void startDevices(){
    dispatch_async(dispatch_get_main_queue(),^{
     uiStats.devices=elapsed*1000;
     uiStats.startOutput=outputMs;
-    if(unit){setDeviceRate(sampleRate);output=unit;}
+    if(unit){setDeviceRate(sampleRate);output=unit;connectMIDI();}
     else activity.stringValue=failure?:@"Audio unavailable";
     (*startup).release();
     uiStats.mark(@"devices ready",CACurrentMediaTime());
