@@ -366,6 +366,14 @@ static void checkRegionGestures(){
  raster=laneBitmap(lane.bounds.size,2,[&]{[lane paintPage:2 at:0];});
  pixels=CGDataProviderCopyData(CGImageGetDataProvider(raster));
  for(unsigned x=504;x<=510;x++)assert(alpha(x)==255);
+ // A 42-point clip must still render a name when zoomed out.
+ assert(submitRegionEdit(@{@"action":@"rename",@"track":track,@"region":@"a",
+                           @"name":@"Afterglow extended take"},documentRevision));
+ auto renamed=laneBitmap(lane.bounds.size,2,[&]{[lane paintPage:2 at:0];});
+ auto renamedPixels=CGDataProviderCopyData(CGImageGetDataProvider(renamed));
+ assert(!CFEqual(pixels,renamedPixels));
+ CFRelease(renamedPixels);CGImageRelease(renamed);
+ [studio undoRegions:nil];
  CFRelease(pixels);CGImageRelease(raster);
  [studio undoRegions:nil];
  assert(rows().count==2&&!rows()[0][@"color"]);

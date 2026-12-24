@@ -11,6 +11,7 @@ pub use relay_live_midi::*;
 use std::slice;
 
 #[repr(C)]
+#[derive(Default)]
 pub struct Peaks {
     left: f32,
     right: f32,
@@ -70,18 +71,22 @@ fn add(src: &[f32], dst: &mut [f32], gain: f32) -> f32 {
 /// # Safety
 /// Both planes span n initialized floats, writable exclusively by this callback.
 #[no_mangle]
-pub unsafe extern "C" fn relay_master(left: *mut f32, right: *mut f32, n: usize) -> f32 {
+pub unsafe extern "C" fn relay_master(left: *mut f32, right: *mut f32, n: usize) -> Peaks {
     if n == 0 || n > MAX_FRAMES || left.is_null() || right.is_null() {
-        return 0.;
+        return Peaks::default();
     }
-    let mut high = 0f32;
-    for plane in [left, right] {
+    let clamp = |plane: *mut f32| {
+        let mut high = 0f32;
         for x in unsafe { slice::from_raw_parts_mut(plane, n) } {
             high = high.max(x.abs());
             *x = x.clamp(-1., 1.);
         }
+        high
+    };
+    Peaks {
+        left: clamp(left),
+        right: clamp(right),
     }
-    high
 }
 #[test]
 fn planar_peaks_and_clipping() {
@@ -99,7 +104,8 @@ fn planar_peaks_and_clipping() {
             0.5,
         );
         assert_eq!([p.left, p.right], [0.5, 1.]);
-        assert_eq!(relay_master(left.as_mut_ptr(), right.as_mut_ptr(), 2), 1.5);
+        let master = relay_master(left.as_mut_ptr(), right.as_mut_ptr(), 2);
+        assert_eq!([master.left, master.right], [0.5, 1.5]);
     }
     assert_eq!(left, [0.5, -0.5]);
     assert_eq!(right, [1., -1.]);

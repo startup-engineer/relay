@@ -25,7 +25,7 @@ static NSTextField *label(NSView *v,NSString *text,NSRect r,int size,unsigned co
  l.textColor=ink(color);l.lineBreakMode=NSLineBreakByTruncatingMiddle;[v addSubview:l];return l;
 }
 static constexpr unsigned mint=RelayStyle::Note,white=RelayStyle::Text,dim=RelayStyle::Secondary,bg=RelayStyle::Surface;
-static NSTextField *activity,*master,*titleLabel;
+static NSTextField *activity,*masterLabel,*titleLabel;
 static NSWindow *mainWindow;
 static RelayButton *themeKey,*followKey,*closeEditor;
 static NSPopUpButton *picker;
@@ -61,6 +61,7 @@ static void updateDeviceControls(){
 #include "StereoPath.mm"
 #include "Hardware.mm"
 #include "Monitor.mm"
+static Monitor *masterMeter;
 #include "Playhead.mm"
 #include "Motion.mm"
 #include "Arrangement.mm"
@@ -497,7 +498,11 @@ static void discoverInstruments(NSPopUpButton *menu){
   b.toolTip=b.title;
  }
  speed=label(header,@"",NSMakeRect(732,24,92,22),13,graphite);
- master=label(header,@"",NSMakeRect(830,24,210,24),12,graphite);master.alignment=NSTextAlignmentRight;
+ masterLabel=label(header,@"Master",NSMakeRect(830,24,210,20),12,graphite);
+ masterLabel.alignment=NSTextAlignmentLeft;
+ masterMeter=[[Monitor alloc]initWithFrame:NSMakeRect(888,26,152,12)];
+ masterMeter.wantsLayer=YES;masterMeter.toolTip=@"Stereo master peak before clipping";
+ [header addSubview:masterMeter];
  picker=[[SelectorKey alloc]initWithFrame:NSMakeRect(12,71,160,29) pullsDown:NO];
  [v addSubview:picker];
  instrumentButton=cap(v,@"+ Instrument",NSMakeRect(175,69,104,31),@selector(addInstrument:));
@@ -570,19 +575,22 @@ static void discoverInstruments(NSPopUpButton *menu){
   }
   updateLabel(speed,[NSString stringWithFormat:@"%u BPM",engine.transport.bpm()]);
   updateLabel(counts,box?[NSString stringWithFormat:@"MIDI   %u on   /   %u off",box->on.load(),box->off.load()]:@"No MIDI target");
-  if(startingDevices)updateLabel(master,@"Connecting audio…");
-  else if(engine.audio.restartError)updateLabel(master,@"Audio offline · Play to retry");
-  else if(!output)updateLabel(master,@"Audio unavailable   /   Reopen Relay to retry");
-  else updateLabel(master,[NSString stringWithFormat:@"MASTER    %.1f dBFS",20*log10(std::max(.00001f,engine.masterPeak.load()))]);
+  NSString *audioMessage=nil;
+  if(startingDevices)audioMessage=@"Connecting audio…";
+  else if(engine.audio.restartError)audioMessage=@"Audio offline · Play to retry";
+  else if(!output)audioMessage=@"Audio unavailable · Reopen Relay";
   NSRect visible=scroll.documentVisibleRect;
   for(TrackStrip *strip in scroll.rows)
    if(NSIntersectsRect(strip.frame,visible))[strip.meter tick];
   if(engine.audio.available()){
    for(unsigned i=0;i<engine.voices.size();i++){
     int error=engine.voices[i]->error.load();
-    if(error)master.stringValue=[NSString stringWithFormat:@"Track %d render error %d",i+1,error];
+    if(error)audioMessage=[NSString stringWithFormat:@"Track %d render error %d",i+1,error];
    }
   }
+  updateLabel(masterLabel,audioMessage?:@"Master");
+  masterMeter.hidden=audioMessage!=nil;
+  [masterMeter consume:engine.masterMeters];
 }
 @end
 // A callback may run during device setup but cannot access the unpublished engine.

@@ -16,7 +16,7 @@ extern "C" {
  bool relay_graph_append(const RustGraph *,Track *,void (*)(Track *));
  bool relay_graph_move(RustGraph *,unsigned,unsigned);
  Track *relay_graph_remove(RustGraph *,unsigned);
- float relay_graph_render(const RustGraph *,void *,size_t,float *,float *,
+ RelayPeaks relay_graph_render(const RustGraph *,void *,size_t,float *,float *,
                           unsigned (*)(void *,Track *const *,unsigned),
                           TrackSignal (*)(void *,Track *),void (*)(Track *,RelayPeaks));
 }
@@ -42,7 +42,7 @@ public:
         return std::unique_ptr<Track>(relay_graph_remove(graph,i));
     }
     template<class Block>
-    float render(Block &block,unsigned frames,float *left,float *right) const {
+    RelayPeaks render(Block &block,unsigned frames,float *left,float *right) const {
         return relay_graph_render(graph,&block,frames,left,right,
             [](void *ctx,Track *const *nodes,unsigned count) noexcept {
                 return static_cast<Block *>(ctx)->prepare(nodes,count);

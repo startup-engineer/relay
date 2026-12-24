@@ -10,7 +10,7 @@ Rust is the default for `make`, `make app`, `make test`, `make test-desktop`, `m
 
 Relay bundles IBM Plex Mono Medium and SemiBold under the [SIL Open Font License](Resources/Fonts/OFL.txt). The desktop starts with the Mac appearance. Use the sun or moon to switch and remember a preference. Select **Sampler** or **Sequencer** to open the detail view. Drag Pan horizontally from −50 to +50 or double-click to center it. The control API keeps its normalized −1 to +1 range.
 
-Right-click a track name, audio region or sequencer clip for the palette, a custom hex value or reset. Adjacent clips touch. A thin line marks edits, and empty space represents a real gap. Track and clip colors travel with the project. The sampler stays neutral. Command-Z undoes the latest arrangement or color edit.
+Right-click a track name, audio region or sequencer clip for the palette, a custom hex value or reset. Adjacent clips touch. Clip names truncate with an ellipsis as space narrows. A thin line marks edits, and empty space represents a real gap. Track and clip colors travel with the project. The sampler stays neutral. Command-Z undoes the latest arrangement or color edit.
 
 ## Local macOS signing
 
@@ -24,7 +24,7 @@ Double-click Relay.app in the checkout. Keep the bundle here so the local contro
 
 - Choose an installed AUv2 instrument and click **+ Instrument**. Open its editor from the track. Clicking a track name or number routes all connected MIDI sources to one instrument. Selecting a sample routes MIDI to its chops. Panic releases notes and resets sustain. The counters show received note-on and note-off totals, including velocity-zero releases. Panic does not reset totals.
 - **+ Sample** loads up to two minutes of WAV, AIFF or CAF audio per track into memory. Click **Loop off** to enable the full loop and start playback. Play, Pause and Stop share a sample clock for all enabled loops. Stop rewinds and silences sample voices. Keyboard triggering works independently of transport. Full sample loops keep their recorded speed when BPM changes. There is no warp or effects chain yet.
-- Up to 32 tracks share a stereo output. Each has level, pan, mute and solo. The master peak meter is pre-clamp. Keep levels low. Desktop capture writes the mixed output.
+- Up to 32 tracks share a stereo output. Each has level, pan, mute and solo. The stereo Master meter shows the loudest pre-clamp sample per channel between updates and turns red at full scale. Keep levels low. Desktop capture writes the mixed output.
 - Press **Space** in the main window to play or pause. Holding Space toggles once. Text editing keeps normal keyboard input.
 - The **File** menu contains New (⌘N), Open (⌘O), Save (⌘S) and Save As (⇧⌘S).
 - **Save** writes a local .relayproject with track identities, selected track, mixer settings, AU state and sample paths. Use **Save As** for versions. Reopen from **Open**. Keep the original samples in place. Playback resumes paused. Only open trusted projects and plug-ins. Save often, especially after manual editor changes, which may not update the dirty flag. Relay prompts before replacing or closing a session with edits, a changed selection, unsaved tracks or an AU. An unchanged saved sampler project closes without a prompt. Relay does not autosave.

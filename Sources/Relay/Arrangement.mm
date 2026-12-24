@@ -72,8 +72,9 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
   unsigned skip=unsigned(std::max(0.,std::floor(-left*source.count/span)));
   unsigned end=unsigned(std::min(double(source.count),std::ceil((w-left)*source.count/span)));
   if(skip>=end)return;
-  NSRect box=NSMakeRect(left+span*skip/source.count,NSMinY(band)+6,
-                        span*(end-skip)/source.count,NSHeight(band)-12);
+  CGFloat inset=std::min(6.,NSHeight(band)*.12);
+  NSRect box=NSMakeRect(left+span*skip/source.count,NSMinY(band)+inset,
+                        span*(end-skip)/source.count,NSHeight(band)-2*inset);
   auto path=stereoPath(sample,{source.start+skip,end-skip},box,scale,velocity);
   [path drawWithColor:ink(tone)];
  };
@@ -108,16 +109,12 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
      unsigned color=r[@"color"]?TrackColors::rgb(r[@"color"]):base;
      unsigned foreground=quiet?muted:TrackColors::foreground(color);
      fill(box,quiet?RelayStyle::Selected:color);
+     // Keep waveform geometry independent of zoom, even below one glyph.
+     constexpr CGFloat labelHeight=15;
+     RelayStyle::text(r[@"name"]?:r[@"id"],NSMakeRect(left+3,0,right-left-6,labelHeight),
+                      10,foreground,true,NSFontWeightMedium,NSTextAlignmentLeft);
      auto audioBox=band;
-     if(right-left>=132&&NSHeight(band)>45){
-      NSMutableParagraphStyle *style=[NSMutableParagraphStyle new];
-      style.lineBreakMode=NSLineBreakByTruncatingTail;
-      NSString *name=r[@"name"]?:r[@"id"];
-      [name drawInRect:NSMakeRect(left+5,1,right-left-9,15) withAttributes:@{
-       NSFontAttributeName:RelayStyle::plex(10),
-       NSForegroundColorAttributeName:ink(foreground),NSParagraphStyleAttributeName:style}];
-      audioBox.origin.y+=16;audioBox.size.height-=16;
-     }
+     audioBox.origin.y+=labelHeight;audioBox.size.height-=labelHeight;
      trace(a,{span.source,span.end-span.start},audioBox,1,foreground);
      boundary(box,foreground);
      [NSGraphicsContext restoreGraphicsState];

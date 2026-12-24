@@ -277,6 +277,9 @@ int main(int argc,char **argv){@autoreleasepool{
  puts("PASS: callback returns bounded silence during exclusive project handoff");
  assert(!mixTracks(nullptr,nullptr,256,(AudioBufferList*)&buf));
  assert(fabs(left[0]-.45)<.0001&&right[0]==0);
+ assert(engine.masterPeak.load()==left[0]);
+ assert(engine.masterMeters[0].drain()==left[0]&&engine.masterMeters[1].drain()==0);
+ assert(engine.masterMeters[0].drain()==0);
  // A loop-only track must wake for a preview then return to the loop.
  auto &loop=*engine.voices[0];
  loop.sampler->preview(0);

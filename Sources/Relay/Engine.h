@@ -159,6 +159,7 @@ struct Engine {
 
 float scratch[2][blockLimit];
 std::atomic<float> masterPeak{0};
+MeterPeak masterMeters[2];
 OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n,AudioBufferList *io){
  if(n>blockLimit||io->mNumberBuffers!=2)return kAudioUnitErr_TooManyFramesToProcess;
  float *left=(float*)io->mBuffers[0].mData,*right=(float*)io->mBuffers[1].mData;
@@ -166,7 +167,7 @@ OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n
     io->mBuffers[1].mDataByteSize<n*sizeof(float))return kAudio_ParamError;
  RenderBlock block{transport.advance(n,ts&&(ts->mFlags&kAudioTimeStampHostTimeValid)?ts->mHostTime:0),ts,n,scratch};
 #ifdef RELAY_RUST
- masterPeak=voices.render(block,n,left,right);
+ const auto [highL,highR]=voices.render(block,n,left,right);
 #else
  std::fill_n(left,n,0);std::fill_n(right,n,0);
  unsigned count=voices.size();
@@ -176,13 +177,15 @@ OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n
   auto signal=block.source(v);
   if(signal.left)v.mix.sum(signal.left,signal.right,left,right,n,solo);
  }
- float high=0;
+ float highL=0,highR=0;
  for(unsigned j=0;j<n;j++){
-  high=std::max({high,std::abs(left[j]),std::abs(right[j])});
+  highL=std::max(highL,std::abs(left[j]));
+  highR=std::max(highR,std::abs(right[j]));
   left[j]=std::clamp(left[j],-1.f,1.f);right[j]=std::clamp(right[j],-1.f,1.f);
  }
- masterPeak=high;
 #endif
+ masterPeak=std::max(highL,highR);
+ masterMeters[0].publish(highL);masterMeters[1].publish(highR);
  return noErr;
 }
 NSInteger selected(){return project.selectedIndex;}
