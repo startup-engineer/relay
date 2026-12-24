@@ -1,6 +1,15 @@
 // One bar per page. Never retain a render object across AppKit events.
 namespace Roll {
-constexpr int x=120,y=128,w=768,h=22,rows=16,bar=BeatClock::bar;
+constexpr int x=116,y=54,w=928,h=12,rows=16,bar=BeatClock::bar;
+inline int fit(NSArray *notes,int fallback){
+ if(!notes.count)return fallback;
+ int low=127,high=0;
+ for(NSDictionary *note in notes){
+  int key=[note[@"key"] intValue];low=std::min(low,key);high=std::max(high,key);
+ }
+ if(high-low>=rows)return std::min(low,128-rows);
+ return std::clamp(low-(rows-1-(high-low))/2,0,128-rows);
+}
 inline unsigned grid(NSInteger index){return 480u>>index;}
 inline int column(double px){return int(std::floor((px-x)*bar/w));}
 inline int row(double py){return rows-1-int(std::floor((py-y)/h));}
@@ -28,45 +37,46 @@ inline void text(NSString *value,int left,int top,unsigned color){
 -(void)tick;
 @end
 static PianoRoll *roll;
-static NSWindow *rollWindow;
+static Keycap *editorSwitch;
 @implementation PianoRoll
 -(NSButton*)control:(NSString*)title x:(int)x y:(int)y width:(int)w action:(SEL)action {
  auto b=button(self,title,NSMakeRect(x,y,w,30),action);b.target=self;return b;
 }
 -(NSPopUpButton*)menuAt:(int)x width:(int)w action:(SEL)action {
- auto m=[[NSPopUpButton alloc]initWithFrame:NSMakeRect(x,59,w,28) pullsDown:NO];
+ auto m=[[NSPopUpButton alloc]initWithFrame:NSMakeRect(x,5,w,28) pullsDown:NO];
  m.target=self;m.action=action;[self addSubview:m];return m;
 }
 -(NSButton*)check:(NSString*)title at:(int)x{
  auto b=[NSButton checkboxWithTitle:title target:self action:@selector(options:)];
- b.frame=NSMakeRect(x,61,88,24);[self addSubview:b];return b;
+ b.frame=NSMakeRect(x,7,84,24);[self addSubview:b];return b;
 }
 -(instancetype)initWithFrame:(NSRect)frame {
  if(!(self=[super initWithFrame:frame]))return nil;
- line=playhead(self,Roll::y-5,Roll::h*Roll::rows+5,0xff8874);
- heading=label(self,@"",NSMakeRect(22,18,420,32),20,white);
- timeLabel=label(self,@"",NSMakeRect(445,22,160,24),14,mint);
- for(int i=0;i<3;i++)button(self,(@[@"Play",@"Pause",@"Stop"])[i],NSMakeRect(620+90*i,15,88,32),@selector(loops:),i==0?1:i==1?0:2);
- tempo=[self menuAt:18 width:102 action:@selector(tempo:)];
+ self.wantsLayer=YES;
+ self.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+ line=playhead(self,Roll::y-5,Roll::h*Roll::rows+5,0xf8ab66);
+ heading=label(self,@"",NSMakeRect(16,10,145,21),14,white);
+ timeLabel=label(self,@"",NSMakeRect(902,258,148,21),12,dim);
+ tempo=[self menuAt:166 width:103 action:@selector(tempo:)];
  for(int i=30;i<=300;i++)[tempo addItemWithTitle:[NSString stringWithFormat:@"%d BPM",i]];
  tempo.toolTip=@"Changing tempo stops and rewinds. Audio loops keep their original speed.";
- bars=[self menuAt:125 width:88 action:@selector(options:)];
+ bars=[self menuAt:273 width:88 action:@selector(options:)];
  for(int i=1;i<=16;i++)[bars addItemWithTitle:[NSString stringWithFormat:@"%d bar%@",i,i==1?@"":@"s"]];
- snap=[self menuAt:218 width:112 action:@selector(redraw:)];
+ snap=[self menuAt:365 width:112 action:@selector(redraw:)];
  [snap addItemsWithTitles:@[@"Grid  1/8",@"Grid  1/16",@"Grid  1/32"]];[snap selectItemAtIndex:1];
- enabled=[self check:@"Enabled" at:344];loop=[self check:@"Loop" at:435];
- follow=[self check:@"Follow" at:507];follow.action=@selector(tick:);follow.state=NSControlStateValueOn;
- [self control:@"‹" x:626 y:57 width:44 action:@selector(page:)].tag=-1;
- pageLabel=label(self,@"",NSMakeRect(674,64,91,20),12,white);pageLabel.alignment=NSTextAlignmentCenter;
- [self control:@"›" x:768 y:57 width:44 action:@selector(page:)].tag=1;
- [self control:@"−" x:814 y:57 width:40 action:@selector(keys:)].tag=-12;
- [self control:@"+" x:854 y:57 width:40 action:@selector(keys:)].tag=12;
- velocityLabel=label(self,@"",NSMakeRect(24,496,112,24),13,mint);
+ enabled=[self check:@"Enabled" at:490];loop=[self check:@"Loop" at:580];
+ follow=[self check:@"Follow" at:646];follow.action=@selector(tick:);follow.state=NSControlStateValueOn;
+ [self control:@"‹" x:742 y:4 width:44 action:@selector(page:)].tag=-1;
+ pageLabel=label(self,@"",NSMakeRect(796,13,91,20),12,white);pageLabel.alignment=NSTextAlignmentCenter;
+ [self control:@"›" x:878 y:4 width:44 action:@selector(page:)].tag=1;
+ [self control:@"−" x:942 y:4 width:40 action:@selector(keys:)].tag=-12;
+ [self control:@"+" x:994 y:4 width:40 action:@selector(keys:)].tag=12;
+ velocityLabel=label(self,@"",NSMakeRect(16,258,112,24),13,mint);
  velocity=[NSSlider sliderWithValue:100 minValue:1 maxValue:127 target:self action:@selector(level:)];
- velocity.frame=NSMakeRect(139,492,161,26);velocity.continuous=NO;[self addSubview:velocity];
- [self control:@"Delete note" x:318 y:489 width:120 action:@selector(remove:)];
- hint=label(self,@"",NSMakeRect(448,496,450,24),12,dim);
- label(self,@"Click to add   ·   Drag to move   ·   Drag right edge for length   ·   Right-click to delete   ·   − / + shifts key range",NSMakeRect(24,533,870,22),12,dim);
+ velocity.frame=NSMakeRect(133,252,161,26);velocity.continuous=NO;[self addSubview:velocity];
+ [self control:@"Delete note" x:303 y:250 width:120 action:@selector(remove:)];
+ hint=label(self,@"",NSMakeRect(439,258,450,24),12,dim);
+ self.toolTip=@"Click to add, drag to move or resize, right-click to delete. Use − and + to change octaves.";
  return self;
 }
 -(void)bind {
@@ -74,7 +84,8 @@ static NSWindow *rollWindow;
  uint64_t next=v?v->port.id:0;
  NSDictionary *value=v?engine.project.tracks[engine.selected()][@"clip"]:nil;
  if(next!=token){
-  token=next;page=0;low=v&&v->sampler?std::min(112u,v->slices.root):48;doc=nil;
+  token=next;page=0;doc=nil;
+  low=Roll::fit(value[@"notes"],v&&v->sampler?std::min(112u,v->slices.root):48);
  }
  if(!doc||(value&&value!=doc)){
   doc=value?:emptyClip();selection=-1;draft=nil;dragging=NO;
@@ -90,7 +101,7 @@ static NSWindow *rollWindow;
 -(void)tick:(id)sender{[self tick];}
 -(void)redraw:(id)sender{self.needsDisplay=YES;}
 -(void)updateCursor:(id)sender{
- if(!self.window.visible)return;
+ if(self.hidden||!self.window.visible)return;
  auto now=CACurrentMediaTime();
  if(!intervalStart||now-intervalStart>2){intervalStart=now;refreshCount=0;self.refreshHz=0;}
  ++refreshCount;
@@ -216,19 +227,19 @@ static NSWindow *rollWindow;
   unsigned slice=unsigned(k)-v->slices.root;
   bool mapped=!v->sampler||slice<v->slices.count;
   bool black=(0x54a>>(k%12))&1;
-  fill(NSMakeRect(18,top,x-21,h-1),mapped?(black?0x212630:0x313844):0x191d24);
-  text(noteName(k),26,top+4,mapped?white:dim);
-  if(v->sampler&&mapped)text([NSString stringWithFormat:@"Cut %02u",slice+1],65,top+4,mint);
+  fill(NSMakeRect(18,top,x-21,h-1),mapped?(black?0x282925:0x373834):0x1a1b18);
+  text(noteName(k),26,top-1,mapped?white:dim);
+  if(v->sampler&&mapped)text([NSString stringWithFormat:@"Cut %02u",slice+1],65,top-1,mint);
   for(int b=0;b<4;b++)fill(NSMakeRect(x+b*w/4,top,w/4,h-1),
-    !mapped?0x191d24:(black?0x20242c:0x272c36)+(b%2?0x040404:0));
+    !mapped?0x1a1b18:(black?0x232421:0x2b2c29)+(b%2?0x040404:0));
  }
  int step=grid(snap.indexOfSelectedItem);
  for(int t=0;t<bar;t+=step){
   bool major=t%BeatClock::ppq==0;
-  fill(NSMakeRect(pixel(t),y,1,h*rows),major?0x586473:0x343b47);
-  if(major)text([NSString stringWithFormat:@"%d.%d",page+1,1+t/960],pixel(t)+3,y-22,white);
+  fill(NSMakeRect(pixel(t),y,1,h*rows),major?0x62625d:0x393a36);
+  if(major)text([NSString stringWithFormat:@"%d.%d",page+1,1+t/960],pixel(t)+3,y-16,white);
  }
- text(@"KEY",26,y-22,dim);
+ text(@"KEY",26,y-16,dim);
  int i=0;
  for(NSDictionary *item in doc[@"notes"]){
   BOOL selected=i++==selection;
@@ -238,24 +249,21 @@ static NSWindow *rollWindow;
   if(k<0||k>=rows||t>=bar||end<=0)continue;
   CGFloat left=pixel(std::max(0,t)),width=std::max(2.,pixel(std::min(bar,end))-left-1);
   int top=y+(rows-1-k)*h;
-  [ink(selected?0xffca78:enabled.state?mint:dim)setFill];
-  [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(left,top+1,width,h-3) xRadius:3 yRadius:3]fill];
-  fill(NSMakeRect(left,top+h-5,width*[n[@"velocity"] doubleValue]/127,2),0x306760);
-  if(width>30)text([n[@"velocity"] stringValue],left+4,top+2,bg);
+  [ink(selected?0xfcb37a:enabled.state?mint:dim)setFill];
+  [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(left,top+1,width,h-3) xRadius:1 yRadius:1]fill];
+  if(selected)fill(NSMakeRect(left,top+h-3,width*[n[@"velocity"] doubleValue]/127,1),0xa54112);
+
  }
 
 }
 @end
-static void showRoll(){
- if(!rollWindow){
-  rollWindow=[[NSWindow alloc]initWithContentRect:NSMakeRect(0,0,910,570)
-    styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable
-    backing:NSBackingStoreBuffered defer:NO];
-  rollWindow.title=@"Relay · Sequencer";rollWindow.releasedWhenClosed=NO;
-  rollWindow.appearance=mainWindow.appearance;
-  roll=[[PianoRoll alloc]initWithFrame:NSMakeRect(0,0,910,570)];
-  rollWindow.contentView=roll;[rollWindow center];
-  animateEditor(roll,@selector(updateCursor:));
- }
- [roll bind];[rollWindow makeKeyAndOrderFront:nil];
+// Keep the sequencer and waveform editor bound to the same selected track.
+static void presentEditor(bool notes){
+ auto v=engine.current();
+ bool sampler=v&&v->sampler;
+ roll.hidden=!v||(sampler&&!notes);
+ editorPanel.hidden=!sampler||notes;
+ editorSwitch.enabled=sampler;
+ editorSwitch.title=roll.hidden||!sampler?@"Sequencer":@"Sampler";
+ [roll bind];
 }

@@ -24,7 +24,7 @@ static NSButton *button(NSView *v,NSString *text,NSRect r,SEL action,int tag=-1)
  NSButton *b=[NSButton buttonWithTitle:text target:NSApp.delegate action:action];
  b.frame=r;b.tag=tag;[v addSubview:b];return b;
 }
-static constexpr unsigned mint=0x76e6bb,white=0xf4f5f8,dim=0xa4afbc,bg=0x15171d;
+static constexpr unsigned mint=0xe1e1d5,white=0xf7f6ee,dim=0xbcbcb1,bg=0x1c1d1a;
 static NSTextField *activity,*master,*titleLabel;
 static NSWindow *mainWindow;
 static NSPopUpButton *picker;
@@ -115,11 +115,14 @@ static id desktopCommand(NSDictionary *q){
  return r;
 }
 @implementation Studio
--(void)sequence:(id)sender{showRoll();}
+-(void)sequence:(id)sender{presentEditor(sender!=editorSwitch||roll.hidden);}
 -(void)panic:(id)sender{stopNotes();}
 -(void)refresh{
  titleLabel.stringValue=currentPath?currentPath.lastPathComponent.stringByDeletingPathExtension:@"Untitled session";
- [editorPanel bindSelection];[roll bind];
+ static uint64_t bound=0;
+ uint64_t next=engine.current()?engine.current()->port.id:0;
+ bool notes=bound==next&&!roll.hidden;
+ bound=next;[editorPanel bindSelection];presentEditor(notes);
  using namespace Layout;
  CGFloat available=NSHeight(scroll.frame);
  Canvas *list=[[Canvas alloc]initWithFrame:NSMakeRect(0,0,width,std::max(available,engine.project.tracks.count*double(row)))];
@@ -299,7 +302,7 @@ static void buildWindow(){
  cap(v,@"+ Instrument",NSMakeRect(175,69,104,31),@selector(add:),0);
  cap(v,@"+ Sample…",NSMakeRect(281,69,96,31),@selector(add:),1);
  cap(v,@"Remove",NSMakeRect(379,69,73,31),@selector(removeTrack:));
- cap(v,@"Sequencer",NSMakeRect(469,69,106,31),@selector(sequence:));
+ editorSwitch=cap(v,@"Sequencer",NSMakeRect(469,69,106,31),@selector(sequence:));
  cap(v,@"Panic",NSMakeRect(580,69,60,31),@selector(panic:)).keyEquivalent=@"\033";
  cap(v,@"New",NSMakeRect(744,69,57,31),@selector(openProject:),1);
  cap(v,@"Open…",NSMakeRect(804,69,78,31),@selector(openProject:));
@@ -309,7 +312,9 @@ static void buildWindow(){
  scroll=[[NSScrollView alloc]initWithFrame:NSMakeRect(0,top,width,height-top-324)];
  scroll.drawsBackground=NO;scroll.hasVerticalScroller=YES;scroll.scrollerStyle=NSScrollerStyleOverlay;[v addSubview:scroll];
  editorPanel=[[SliceEditor alloc]initWithFrame:NSMakeRect(0,height-323,width,287)];
- editorPanel.wantsLayer=YES;editorPanel.layer.backgroundColor=ink(0x242621).CGColor;
+ editorPanel.wantsLayer=YES;editorPanel.layer.backgroundColor=ink(paper).CGColor;
+ roll=[[PianoRoll alloc]initWithFrame:editorPanel.frame];
+ [v addSubview:roll];animateEditor(roll,@selector(updateCursor:));
  [v addSubview:editorPanel];animateEditor(editorPanel,@selector(updateCursor:));
  auto counts=label(v,@"",NSMakeRect(12,height-26,221,20),11,muted);
  activity=label(v,@"Session ready",NSMakeRect(238,height-27,571,20),12,graphite);
@@ -319,7 +324,7 @@ static void buildWindow(){
  load.toolTip=@"Average render time as a fraction of buffer duration. Overruns since launch.";
  [studio refresh];[mainWindow center];[mainWindow makeKeyAndOrderFront:nil];[NSApp activateIgnoringOtherApps:YES];
  [NSTimer scheduledTimerWithTimeInterval:0.06 repeats:YES block:^(NSTimer *timer){
-  if(rollWindow.occlusionState&NSWindowOcclusionStateVisible)[roll tick];
+  if(!roll.hidden)[roll tick];
   if(!(mainWindow.occlusionState&NSWindowOcclusionStateVisible))return;
   auto overruns=renderStats.overruns.load();
   updateLabel(load,[NSString stringWithFormat:@"DSP  %.1f%%     /     %llu overruns",renderStats.loadPermille.load()/10.,overruns]);

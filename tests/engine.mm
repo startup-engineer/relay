@@ -9,6 +9,10 @@ int main(int argc,char **argv){@autoreleasepool{
   for(int t=0;t<Roll::bar;t+=step)
    assert(Roll::column(Roll::pixel(t))==t);
  }
+ assert(Roll::fit(@[],48)==48);
+ int bassLow=Roll::fit(@[@{@"key":@28},@{@"key":@38}],48);
+ assert(bassLow<=28&&bassLow+Roll::rows>38);
+ assert(Roll::fit(@[@{@"key":@127}],48)==112);
  assert(Roll::row(Roll::y)==15&&Roll::row(Roll::y+16*Roll::h-1)==0);
  puts("PASS: piano roll grid hit testing and pitch rows");
  SampleData tiny;
