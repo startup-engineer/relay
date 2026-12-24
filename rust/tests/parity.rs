@@ -1,4 +1,4 @@
-use relay_engine::{transport, BeatClock};
+use relay_engine::{clip::*, transport, BeatClock, Block, BAR};
 use std::{path::Path, process::Command};
 
 #[test]
@@ -17,7 +17,7 @@ fn invalid_tempo_never_interrupts_playback() {
 }
 
 #[test]
-fn compare_native_transport_and_clock() {
+fn compare_native_timing_and_scheduling() {
     let exe = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("target")
         .join(format!("reference-{}", std::process::id()));
@@ -82,5 +82,173 @@ fn compare_native_transport_and_clock() {
             }
         }
     }
+    for rate in [8000., 44100., 48000., 192000.] {
+        let clock = BeatClock::new(rate, 137).unwrap();
+        let mut player = ClipPlayer::new(Clip::compile(1, true, true, &[FIXTURE]).unwrap());
+        let mut start = 0;
+        let mut count = 0;
+        let mut verify = |start: u64, event: Event| {
+            let row = format!(
+                "{} {} {} {}",
+                start, event.key, event.velocity, event.offset
+            );
+            assert_eq!(row, expected.next().unwrap(), "rate {rate}");
+            count += 1;
+        };
+        while start < clock.frame(8 * BAR) + 1 {
+            let mut send = |e| verify(start, e);
+            let mut schedule = player.begin(&block(start), rate, false, &mut send);
+            schedule.until(23, &mut send);
+            schedule.until(257, send);
+            start += 257;
+        }
+        player.replace(Clip::compile(1, true, true, &[]).unwrap());
+        let mut send = |e| verify(start, e);
+        player
+            .begin(&block(start), rate, false, &mut send)
+            .until(257, send);
+        assert_eq!(count, 18);
+    }
     assert_eq!(expected.next(), None);
+}
+
+// The existing native tests/clip.cpp edge fixture. Only numeric events are compared.
+const FIXTURE: Note = Note {
+    tick: 0,
+    duration: BAR as u32,
+    key: 0,
+    velocity: 1,
+};
+
+fn block(start: u64) -> Block {
+    Block {
+        start,
+        running: true,
+        rewind: false,
+        bpm: 137,
+    }
+}
+
+#[test]
+fn clip_constraints() {
+    for bars in [0, 17] {
+        assert_eq!(
+            Clip::compile(bars, true, true, &[]).err(),
+            Some(ClipError::InvalidBars)
+        );
+    }
+    assert_eq!(
+        Clip::compile(1, true, true, &[FIXTURE; MAX_NOTES + 1]).err(),
+        Some(ClipError::TooManyNotes)
+    );
+    for invalid in [
+        Note {
+            tick: u32::MAX,
+            ..FIXTURE
+        },
+        Note {
+            duration: 0,
+            ..FIXTURE
+        },
+        Note {
+            velocity: 0,
+            ..FIXTURE
+        },
+        Note {
+            velocity: 128,
+            ..FIXTURE
+        },
+        Note {
+            key: 128,
+            ..FIXTURE
+        },
+    ] {
+        assert_eq!(
+            Clip::compile(1, true, true, &[invalid]).err(),
+            Some(ClipError::InvalidNote)
+        );
+    }
+    assert_eq!(
+        Clip::compile(1, true, true, &[FIXTURE, FIXTURE]).err(),
+        Some(ClipError::Overlap)
+    );
+    let mut capacity = [Note {
+        duration: 1,
+        ..FIXTURE
+    }; MAX_NOTES];
+    for (i, note) in capacity.iter_mut().rev().enumerate() {
+        note.tick = i as u32;
+    }
+    assert!(Clip::compile(16, false, true, &capacity).is_ok());
+}
+
+#[test]
+fn release_on_pause_panic_rewind_disable_and_replace() {
+    for mode in ["pause", "panic", "rewind", "disable", "replace"] {
+        let clip = |enabled| Clip::compile(1, true, enabled, &[FIXTURE]).unwrap();
+        let mut player = ClipPlayer::new(clip(true));
+        let mut events = Vec::new();
+        let mut emit = |event| events.push(event);
+        player
+            .begin(&block(0), 48000., false, &mut emit)
+            .until(1, &mut emit);
+        if mode == "disable" || mode == "replace" {
+            player.replace(clip(mode == "replace"));
+        }
+        let mut b = block(1);
+        b.running = mode != "pause";
+        b.rewind = mode == "rewind";
+        player
+            .begin(&b, 48000., mode == "panic", &mut emit)
+            .until(1, &mut emit);
+        player
+            .begin(&block(2), 48000., false, &mut emit)
+            .until(1, &mut emit);
+        assert_eq!(
+            events,
+            [
+                Event {
+                    key: 0,
+                    velocity: 1,
+                    offset: 0
+                },
+                Event {
+                    key: 0,
+                    velocity: 0,
+                    offset: 0
+                }
+            ],
+            "{mode}"
+        );
+    }
+}
+
+#[test]
+fn non_looping_release_at_exact_callback_boundary() {
+    let mut player = ClipPlayer::new(Clip::compile(1, false, true, &[FIXTURE]).unwrap());
+    let end = BeatClock::new(48000., 137).unwrap().frame(BAR);
+    let mut events = Vec::new();
+    let mut schedule = player.begin(&block(0), 48000., false, |_| panic!());
+    schedule.until(0, |_| panic!());
+    schedule.until(end as u32, |event| events.push(event));
+    assert_eq!(
+        events,
+        [Event {
+            key: 0,
+            velocity: 1,
+            offset: 0
+        }]
+    );
+    events.clear();
+    player
+        .begin(&block(end), 48000., false, |_| panic!())
+        .until(end as u32 + 1, |event| events.push(event));
+    assert_eq!(
+        events,
+        [Event {
+            key: 0,
+            velocity: 0,
+            offset: 0
+        }]
+    );
 }

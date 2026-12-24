@@ -1,0 +1,224 @@
+//! Validated clips and per-track callback scheduling.
+use crate::{BeatClock, Block, BAR};
+
+pub const MAX_NOTES: usize = 256;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Note {
+    pub tick: u32,
+    pub duration: u32,
+    pub key: u8,
+    pub velocity: u8,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ClipError {
+    InvalidBars,
+    TooManyNotes,
+    InvalidNote,
+    Overlap,
+}
+
+#[derive(Default, Clone, Copy)]
+struct Edge {
+    tick: u32,
+    key: u8,
+    velocity: u8,
+}
+
+/// Fixed-size storage allows replacing a prepared clip without freeing memory.
+pub struct Clip {
+    length: u64,
+    looping: bool,
+    enabled: bool,
+    edges: [Edge; MAX_NOTES * 2],
+    len: usize,
+}
+
+impl Clip {
+    /// Run validation and sorting on the control thread before publication.
+    pub fn compile(
+        bars: u8,
+        looping: bool,
+        enabled: bool,
+        notes: &[Note],
+    ) -> Result<Self, ClipError> {
+        if !(1..=16).contains(&bars) {
+            return Err(ClipError::InvalidBars);
+        }
+        if notes.len() > MAX_NOTES {
+            return Err(ClipError::TooManyNotes);
+        }
+        let length = u64::from(bars) * BAR;
+        let mut edges = [Edge::default(); MAX_NOTES * 2];
+        for (pair, &note) in edges.chunks_exact_mut(2).zip(notes) {
+            let Note {
+                tick,
+                duration,
+                key,
+                velocity,
+            } = note;
+            if duration == 0
+                || u64::from(tick) + u64::from(duration) > length
+                || key > 127
+                || !(1..=127).contains(&velocity)
+            {
+                return Err(ClipError::InvalidNote);
+            }
+            pair[0] = Edge {
+                tick,
+                key,
+                velocity,
+            };
+            pair[1] = Edge {
+                tick: tick + duration,
+                key,
+                velocity: 0,
+            };
+        }
+        let len = 2 * notes.len();
+        // A release must precede a retrigger at the same tick.
+        edges[..len].sort_unstable_by_key(|e| (e.tick, e.velocity != 0, e.key));
+        let mut held = 0u128;
+        for e in &edges[..len] {
+            let bit = 1u128 << e.key;
+            if (held & bit != 0) == (e.velocity != 0) {
+                return Err(ClipError::Overlap);
+            }
+            held ^= bit;
+        }
+        Ok(Self {
+            length,
+            looping,
+            enabled,
+            edges,
+            len,
+        })
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Event {
+    pub key: u8,
+    /// Zero is a release.
+    pub velocity: u8,
+    pub offset: u32,
+}
+
+pub struct ClipPlayer {
+    clip: Clip,
+    held: u128,
+    changed: bool,
+}
+
+impl ClipPlayer {
+    pub fn new(clip: Clip) -> Self {
+        Self {
+            clip,
+            held: 0,
+            changed: false,
+        }
+    }
+
+    /// Call between blocks. The next block releases previously held notes.
+    pub fn replace(&mut self, clip: Clip) {
+        self.clip = clip;
+        self.changed = true;
+    }
+
+    /// A borrow keeps the clip unchanged until the callback is done.
+    /// An invalid clock silences the track and releases pending notes.
+    pub fn begin(
+        &mut self,
+        block: &Block,
+        rate: f64,
+        panic: bool,
+        mut emit: impl FnMut(Event),
+    ) -> Schedule<'_> {
+        let clip = &self.clip;
+        let clock = BeatClock::new(rate, block.bpm)
+            .filter(|_| block.running && !panic && clip.enabled && clip.len != 0);
+        if self.changed || block.rewind || clock.is_none() {
+            while self.held != 0 {
+                let key = self.held.trailing_zeros() as u8;
+                self.held &= self.held - 1;
+                emit(Event {
+                    key,
+                    velocity: 0,
+                    offset: 0,
+                });
+            }
+        }
+        self.changed = false;
+        let first = clock.map_or(0, |c| c.lower(block.start));
+        // Include the previous cycle's final release at a shared boundary.
+        let base = if clip.looping {
+            first.saturating_sub(1) / clip.length * clip.length
+        } else {
+            0
+        };
+        let next =
+            clip.edges[..clip.len].partition_point(|edge| u64::from(edge.tick) < first - base);
+        Schedule {
+            clip,
+            held: &mut self.held,
+            clock,
+            base,
+            start: block.start,
+            next,
+        }
+    }
+}
+
+pub struct Schedule<'a> {
+    clip: &'a Clip,
+    held: &'a mut u128,
+    clock: Option<BeatClock>,
+    base: u64,
+    start: u64,
+    next: usize,
+}
+
+impl Schedule<'_> {
+    /// Drain offsets strictly below the limit, allowing live input to be interleaved.
+    pub fn until(&mut self, exclusive: u32, mut emit: impl FnMut(Event)) {
+        let Some(clock) = self.clock else {
+            return;
+        };
+        loop {
+            if self.next == self.clip.len {
+                if !self.clip.looping {
+                    return;
+                }
+                let Some(next) = self.base.checked_add(self.clip.length) else {
+                    return;
+                };
+                self.base = next;
+                self.next = 0;
+            }
+            let edge = self.clip.edges[self.next];
+            let Some(tick) = self.base.checked_add(u64::from(edge.tick)) else {
+                return;
+            };
+            let offset = clock.frame(tick).saturating_sub(self.start);
+            if offset >= u64::from(exclusive) {
+                return;
+            }
+            self.next += 1;
+            let bit = 1u128 << edge.key;
+            if edge.velocity == 0 {
+                if *self.held & bit == 0 {
+                    continue;
+                }
+                *self.held &= !bit;
+            } else {
+                *self.held |= bit;
+            }
+            emit(Event {
+                key: edge.key,
+                velocity: edge.velocity,
+                offset: offset as u32,
+            });
+        }
+    }
+}

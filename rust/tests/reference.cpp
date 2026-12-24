@@ -1,5 +1,5 @@
 // Run the shipping headers in isolation, with no audio devices or host process.
-#include "../../Sources/Relay/Transport.h"
+#include "../../Sources/Relay/Clip.h"
 #include <iostream>
 int main() {
     Transport t;
@@ -26,4 +26,25 @@ int main() {
                 }
             }
         }
+    // Reuse the silent key-zero edge fixture from tests/clip.cpp.
+    Clip fixture;
+    if (!fixture.add(0, fixture.length, 0, 1) || !fixture.compile()) return 1;
+    for (double rate : {8000.,44100.,48000.,192000.}) {
+        BeatClock clock{rate,137};
+        ClipPlayer player;
+        player.publish(fixture);
+        uint64_t start=0;
+        auto send=[&](unsigned key,unsigned velocity,unsigned offset) {
+            std::cout << start << ' ' << key << ' ' << velocity << ' ' << offset << '\n';
+        };
+        while(start < clock.frame(8*fixture.length)+1) {
+            player.begin({start,true,false,137},rate,false,send);
+            player.until(23,send);
+            player.until(257,send);
+            start+=257;
+        }
+        player.publish(Clip{});
+        player.begin({start,true,false,137},rate,false,send);
+        player.until(257,send);
+    }
 }

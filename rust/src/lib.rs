@@ -1,5 +1,6 @@
 //! Relay's 4/4 clock and block transport. No device or plug-in dependencies.
 
+pub mod clip;
 mod transport;
 pub use transport::{transport, Block, Controller, RenderCursor};
 
