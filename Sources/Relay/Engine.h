@@ -76,23 +76,23 @@ struct RenderBlock {
  }
  template<class Tracks>
  unsigned prepare(const Tracks &voices,unsigned count){
- const auto block=liveBlock(ts,n);
- const bool reset=input.panic.load();
- for(unsigned i=0;i<count;++i)
-  voices[i]->player.begin(timeline,rate,reset,sender(*voices[i]));
- input.render(block,count,[&](unsigned i)->MidiEndpoint&{return voices[i]->port;},
-  [&](unsigned i,unsigned s,unsigned d,unsigned value,unsigned offset){
-   voices[i]->player.until(offset+1,sender(*voices[i]));
-   if(auto *sampler=voices[i]->sampler.get()){
-    sampler->midi(s,d,value,offset);
-    return OSStatus(noErr);
-   }
-   auto au=voices[i]->instrument.unit;
-   return au?sendInstrumentMIDI(au,s,d,value,offset):kAudio_ParamError;
-  });
- unsigned solos=0;
- for(unsigned i=0;i<count;++i)if(voices[i]->mix.solo.load())solos|=1u<<i;
- return solos;
+  const auto block=liveBlock(ts,n);
+  const bool reset=input.panic.load();
+  for(unsigned i=0;i<count;++i)
+   voices[i]->player.begin(timeline,rate,reset,sender(*voices[i]));
+  input.render(block,count,[&](unsigned i)->MidiEndpoint&{return voices[i]->port;},
+   [&](unsigned i,unsigned s,unsigned d,unsigned value,unsigned offset){
+    voices[i]->player.until(offset+1,sender(*voices[i]));
+    if(auto *sampler=voices[i]->sampler.get()){
+     sampler->midi(s,d,value,offset);
+     return OSStatus(noErr);
+    }
+    auto au=voices[i]->instrument.unit;
+    return au?sendInstrumentMIDI(au,s,d,value,offset):kAudio_ParamError;
+   });
+  unsigned solos=0;
+  for(unsigned i=0;i<count;++i)if(voices[i]->mix.solo.load())solos|=1u<<i;
+  return solos;
  }
  TrackSignal source(Track &v){
   v.player.until(n,sender(v));
@@ -121,7 +121,7 @@ struct RenderBlock {
     v.position=2*v.sample.readLoop(timeline.start,a,b,n);
 #endif
    }else if(idle){
-    v.mix.peak=0;
+    v.mix.peak.store(0,std::memory_order_relaxed);
     return {};
    }else{
     std::fill_n(a,n,0);std::fill_n(b,n,0);

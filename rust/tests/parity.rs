@@ -331,3 +331,61 @@ fn pending_stop_and_tempo_changes_hide_previous_presentation_immediately() {
         assert_eq!(control.display_frame(1800, 1.), 32.);
     }
 }
+
+#[test]
+fn resume_only_after_a_contiguous_drain_on_the_same_clock() {
+    // At 48 kHz, tick 1 lands at sample 25 at 120 BPM, or 50 at 60 BPM.
+    let make = |tick| {
+        Clip::compile(
+            1,
+            false,
+            true,
+            &[Note {
+                tick,
+                duration: 1,
+                key: 0,
+                velocity: 1,
+            }],
+        )
+        .unwrap()
+    };
+    let mut player = ClipPlayer::new(make(1));
+    let mut run = |start, bpm, end| {
+        let mut events = vec![];
+        let mut send = |e: Event| events.push((e.offset, e.velocity));
+        player
+            .begin(
+                &Block {
+                    bpm,
+                    ..block(start)
+                },
+                48000.,
+                false,
+                &mut send,
+            )
+            .until(end, &mut send);
+        events
+    };
+    assert!(run(0, 120, 25).is_empty());
+    assert_eq!(run(25, 120, 25), [(0, 1)]);
+    assert_eq!(run(50, 120, 1), [(0, 0)]);
+    assert!(run(0, 120, 5).is_empty());
+    assert!(run(26, 120, 25).is_empty()); // Gap skips an unconsumed attack.
+    assert!(run(0, 120, 40).contains(&(25, 1)));
+    assert_eq!(run(40, 60, 11), [(10, 1)]); // New clock must seek again.
+    player.replace(make(3));
+    let mut events = vec![];
+    let mut send = |e: Event| events.push((e.offset, e.velocity));
+    player
+        .begin(
+            &Block {
+                bpm: 120,
+                ..block(51)
+            },
+            48000.,
+            false,
+            &mut send,
+        )
+        .until(25, &mut send);
+    assert_eq!(events, [(0, 0), (24, 1)]);
+}

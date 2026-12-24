@@ -114,6 +114,7 @@ struct Cursor {
     clock: BeatClock,
     base: u64,
     start: u64,
+    drained_to: u64,
     next: usize,
 }
 
@@ -150,9 +151,28 @@ impl ClipPlayer {
         panic: bool,
         mut emit: impl FnMut(Event),
     ) -> Schedule<'_> {
+        // An edit to an empty clip must still drain the previous held notes.
+        if self.clip.len == 0 && !self.changed {
+            return Schedule(self);
+        }
         let clip = &self.clip;
-        let clock = BeatClock::new(rate, block.bpm)
-            .filter(|_| block.running && !panic && clip.enabled && clip.len != 0);
+        let clock = if block.running && !panic && clip.enabled && clip.len != 0 {
+            BeatClock::new(rate, block.bpm)
+        } else {
+            None
+        };
+        // A completely drained contiguous block already points at the first
+        // unconsumed edge, including releases exactly on a loop boundary.
+        if !self.changed && !block.rewind {
+            if let (Some(cursor), Some(next_clock)) = (&mut self.cursor, clock) {
+                if cursor.drained_to == block.start
+                    && cursor.clock.frames_per_tick == next_clock.frames_per_tick
+                {
+                    cursor.start = block.start;
+                    return Schedule(self);
+                }
+            }
+        }
         if self.changed || block.rewind || clock.is_none() {
             while self.held != 0 {
                 let key = self.held.trailing_zeros() as u8;
@@ -179,6 +199,7 @@ impl ClipPlayer {
                 clock,
                 base,
                 start: block.start,
+                drained_to: block.start,
                 next,
             }
         });
@@ -189,6 +210,9 @@ impl ClipPlayer {
         let Some(cursor) = self.cursor.as_mut() else {
             return;
         };
+        cursor.drained_to = cursor
+            .drained_to
+            .max(cursor.start.saturating_add(u64::from(exclusive)));
         loop {
             if cursor.next == self.clip.len {
                 if !self.clip.looping {

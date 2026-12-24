@@ -387,6 +387,28 @@ int main(int argc,char **argv){@autoreleasepool{
   printf("32 sample tracks, %u frames: p99 %.1f us, max %.1f us, budget %.1f us, misses %td\n",
          n,times[2970],times.back(),deadline,times.end()-std::upper_bound(times.begin(),times.end(),deadline));
  }
+ // Solo the highest bit of a full graph, then move and retire that exact node.
+ auto last=engine.voices[31];
+ auto neighbor=engine.voices[30];
+ for(auto track:{last,neighbor}){
+  track->sample.pcm[0]=track->sample.pcm[1]=.5f;
+  track->mix.gain=1;track->mix.solo=true;
+ }
+ last->mix.pan=1;neighbor->mix.pan=-1;
+ auto firstSample=[&]{
+  engine.transport.stop();engine.transport.play();
+  assert(!mixTracks(nullptr,nullptr,1,io));
+ };
+ firstSample();assert(left[0]==.5f&&right[0]==.5f);
+ neighbor->mix.mute=true;
+ firstSample();assert(left[0]==0&&right[0]==.5f);
+ engine.moveTrack(31,0);
+ assert(engine.current()==last&&engine.voices[0]==last);
+ firstSample();assert(left[0]==0&&right[0]==.5f);
+ engine.removeTrack(0);
+ firstSample();assert(left[0]==0&&right[0]==0);
+ assert(engine.voices.size()==31&&engine.voices[30]==neighbor);
+ puts("PASS: full graph solo, mute, pan, stable move and removal");
  engine.shutdown();
  assert(!engine.voices.size()&&!engine.current()&&!input.selected);
  engine.shutdown();
