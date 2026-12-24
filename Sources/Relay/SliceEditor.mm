@@ -142,12 +142,12 @@ static SliceEditor *editorPanel;
  NSString *last=key<0?@"":[NSString stringWithFormat:@"    /    Last key %@ (%d)",noteName(key),key];
  hint.stringValue=[NSString stringWithFormat:@"Slice %u / %u    ·    %@    ·    %.2f ms    ·    Stereo %.1f kHz%@",focused+1,m.count,noteName(m.root+focused),view.count*1000./rate,rate/1000.,last];
 }
--(void)updateCursor:(id)sender{
+-(void)showFrame:(double)frame{
  auto t=[self track];if(!t||self.hidden)return;
  unsigned mask=t->sampler->activeMask.load();
  if(mask!=litMask){litMask=mask;self.needsDisplay=YES;}
  if(!mask&&!t->playing){moveLine(line,-1);return;}
- double pos=mask?t->sampler->cursor.load():fmod(displayedFrame(),t->length());
+ double pos=mask?t->sampler->cursor.load():fmod(frame,t->length());
  double f=view.fraction(pos);
  moveLine(line,f<0||f>=1?-1:16+[self span]*f);
 }

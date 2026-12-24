@@ -66,7 +66,7 @@ static void scrollPlayback(){
  for(int step=0;step<=64;step++){@autoreleasepool{
   auto start=CACurrentMediaTime();
   engine.transport.advance(512);
-  [ruler advance:nil];
+  [ruler showTick:displayedFrame()/BeatClock{rate,double(engine.transport.bpm())}.framesPerTick() force:YES];
   [scroll.contentView scrollToPoint:NSMakePoint(0,height*(32-abs(step-32))/32)];
   auto visible=scroll.documentVisibleRect;
   assert(visible.origin.x==0);
@@ -89,7 +89,7 @@ int main(){@autoreleasepool{
   silence.waveform.build(silence.pcm);
   engine.addTrack(@"offline.wav",@"sample",&silence);
  }
- buildWindow();
+ [studio buildWindow];
  assert(needsSavePrompt());
  currentPath=@"test.relayproject";savedSelection=engine.project.selected;
  assert(!needsSavePrompt());
@@ -97,6 +97,24 @@ int main(){@autoreleasepool{
  savedSelection=engine.project.selected;dirty=YES;assert(needsSavePrompt());
  dirty=NO;currentPath=nil;savedSelection=nil;
  puts("PASS: skip prompts only for unchanged sampler projects with saved selection");
+ // Feed a display position distinct from the stopped engine clock.
+ auto cursorX=[](NSView *parent)->double{
+  for(NSView *child in parent.subviews)
+   if([child isKindOfClass:Playhead.class]&&!child.hidden)return child.frame.origin.x;
+  return -1;
+ };
+ engine.current()->playing=true;
+ [studio presentFrame:24000 atTime:1];
+ assert(cursorX(mainWindow.contentView)==Layout::sidebar+Layout::lane/32.);
+ assert(cursorX(editorPanel)==16+[editorPanel span]/2);
+ presentEditor(true);
+ [studio presentFrame:24000 atTime:1.01];
+ assert(cursorX(roll)==Roll::x+Roll::w/4);
+ [studio presentFrame:0 atTime:1.02];
+ assert(cursorX(roll)==Roll::x&&cursorX(mainWindow.contentView)==Layout::sidebar);
+ engine.current()->playing=false;
+ presentEditor(false);
+ puts("PASS: single presentation frame aligns arrangement, sampler and roll cursors");
  auto rows=scroll.documentView;
  auto play=findKey(mainWindow.contentView,RelayKey::Play);
  auto pause=findKey(mainWindow.contentView,RelayKey::Pause);

@@ -74,7 +74,11 @@ static void updateDeviceControls(){
 #include "Arrangement.mm"
 #include "SliceEditor.mm"
 #include "PianoRoll.mm"
-@interface Studio:NSObject<NSApplicationDelegate,NSWindowDelegate>
+@interface Studio:NSObject<NSApplicationDelegate,NSWindowDelegate>{
+ TransportClock *clockLabel;
+ NSTextField *counts,*load,*speed;
+ double nextMeterUpdate;
+}
 -(void)refresh;
 -(void)focusRow:(NSInteger)index;
 -(BOOL)saveAs:(id)sender;
@@ -222,7 +226,7 @@ static void markSaved(NSString *path){
  scroll.hasVerticalScroller=NSHeight(list.frame)>available;
  scroll.documentView=list;
  if(engine.selected()!=NSNotFound)[list scrollRectToVisible:NSMakeRect(0,engine.selected()*row,width,row)];
- [ruler advance:nil];
+ [ruler showTick:displayedFrame()/BeatClock{rate,double(engine.transport.bpm())}.framesPerTick() force:YES];
 }
 -(void)selectRow:(id)sender{[self focusRow:[sender tag]];}
 -(void)focusRow:(NSInteger)index{
@@ -411,7 +415,8 @@ static void discoverInstruments(NSPopUpButton *menu){
   }
  });
 }
-static void buildWindow(){
+@implementation Studio (Presentation)
+-(void)buildWindow{
  using namespace Layout;
  CGFloat height=std::clamp(NSScreen.mainScreen.visibleFrame.size.height-38,640.,764.);
  mainWindow=[[RelayProjectWindow alloc]initWithContentRect:NSMakeRect(0,0,width,height) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable backing:NSBackingStoreBuffered defer:NO];
@@ -422,14 +427,14 @@ static void buildWindow(){
  header=[[TransportPanel alloc]initWithFrame:NSMakeRect(0,0,width,64)];[v addSubview:header];
  label(header,@"RELAY",NSMakeRect(18,15,96,32),23,graphite);
  titleLabel=label(header,@"",NSMakeRect(119,22,214,25),14,muted);
- auto clockLabel=[[TransportClock alloc]initWithFrame:NSMakeRect(339,12,132,40)];
+ clockLabel=[[TransportClock alloc]initWithFrame:NSMakeRect(339,12,132,40)];
  clockLabel.position=@"001.1.000";[header addSubview:clockLabel];
  constexpr RelayKey roles[]={RelayKey::Play,RelayKey::Pause,RelayKey::Stop};
  for(int i=0;i<3;i++){
   auto b=keyFace(header,roles[i],(@[@"Play",@"Pause",@"Stop"])[i],NSMakeRect(488+52*i,13.5,46,37),@selector(loops:));
   b.toolTip=b.title;
  }
- auto speed=label(header,@"",NSMakeRect(658,17,123,32),20,graphite);
+ speed=label(header,@"",NSMakeRect(658,17,123,32),20,graphite);
  master=label(header,@"",NSMakeRect(780,23,257,24),13,graphite);master.alignment=NSTextAlignmentRight;
  picker=[[SelectorKey alloc]initWithFrame:NSMakeRect(12,71,160,29) pullsDown:NO];
  [v addSubview:picker];
@@ -453,25 +458,41 @@ static void buildWindow(){
  editorPanel=[[SliceEditor alloc]initWithFrame:NSMakeRect(0,height-323,width,287)];
  editorPanel.wantsLayer=YES;editorPanel.layer.backgroundColor=ink(paper).CGColor;
  roll=[[PianoRoll alloc]initWithFrame:editorPanel.frame];
- [v addSubview:roll];animateEditor(roll,@selector(updateCursor:));
+ [v addSubview:roll];
  [editorPanel prepareControls];
- [v addSubview:editorPanel];animateEditor(editorPanel,@selector(updateCursor:));
- auto counts=label(v,@"",NSMakeRect(12,height-26,221,20),11,muted);
+ [v addSubview:editorPanel];
+ counts=label(v,@"",NSMakeRect(12,height-26,221,20),11,muted);
  activity=label(v,@"Session ready",NSMakeRect(238,height-27,571,20),12,graphite);
- auto load=label(v,@"",NSMakeRect(811,height-27,231,20),12,muted);
+ load=label(v,@"",NSMakeRect(811,height-27,231,20),12,muted);
  load.alignment=NSTextAlignmentRight;
- animateEditor(ruler,@selector(advance:));
  load.toolTip=@"Average render time as a fraction of buffer duration. Overruns since launch.";
  [studio refresh];
- auto displayTimer=[NSTimer timerWithTimeInterval:0.06 repeats:YES block:^(NSTimer *timer){
-  if(!roll.hidden)[roll tick];
-  if(!(mainWindow.occlusionState&NSWindowOcclusionStateVisible))return;
+ startDisplayLink(ruler,self,@selector(display:));
+}
+-(void)display:(id)sender{
+ double now=CACurrentMediaTime();
+ bool visible=mainWindow.occlusionState&NSWindowOcclusionStateVisible;
+ uiStats.display(now,visible);
+ if(visible)[self presentFrame:displayedFrame() atTime:now];
+}
+// Every visible cursor sees the same transport sample, including at a wrap.
+-(void)presentFrame:(double)frame atTime:(double)now{
+  BeatClock clock{rate,double(engine.transport.bpm())};
+  double tick=frame/clock.framesPerTick();
+  [ruler showTick:tick force:NO];
+  if(!roll.hidden)[roll showTick:tick atTime:now];
+  if(!editorPanel.hidden)[editorPanel showFrame:frame];
+
+  // Text and meters need fewer redraws than cursors.
+  if(now<nextMeterUpdate)return;
+  nextMeterUpdate=now+.06;
   auto overruns=renderStats.overruns.load();
   updateLabel(load,[NSString stringWithFormat:@"DSP  %.1f%%     /     %llu overruns",renderStats.loadPermille.load()/10.,overruns]);
   if(overruns&&![load.textColor isEqual:ink(0xac4011)])load.textColor=ink(0xac4011);
-  [editorPanel tick];
+  if(!editorPanel.hidden)[editorPanel tick];
   auto box=input.selected.load()?&engine.current()->port:nullptr;
-  auto pos=BeatClock{rate,double(engine.transport.bpm())}.position(uint64_t(displayedFrame()));
+  auto pos=clock.position(uint64_t(frame));
+  if(!roll.hidden)[roll showPosition:pos];
   NSString *position=[NSString stringWithFormat:@"%03llu.%u.%03u",pos.bar,pos.beat,pos.tick];
   if(![position isEqual:clockLabel.position]){
    clockLabel.position=position;clockLabel.needsDisplay=YES;
@@ -485,10 +506,8 @@ static void buildWindow(){
    for(NSView *m in row.subviews)if([m isKindOfClass:Monitor.class])[(Monitor*)m tick];
   }
   for(unsigned i=0;i<engine.published;i++)if(engine.voices[i]->error.load())master.stringValue=[NSString stringWithFormat:@"Track %d render error %d",i+1,engine.voices[i]->error.load()];
- }];
- // Event tracking switches run-loop modes during scrolling and slider drags.
- [NSRunLoop.mainRunLoop addTimer:displayTimer forMode:NSRunLoopCommonModes];
 }
+@end
 // A callback may run during device setup but cannot access the unpublished engine.
 static void startDevices(){
  startingDevices=true;
@@ -548,7 +567,7 @@ static int desktopMain(){
  NSApp.mainMenu=menu;
  startDevices();
  double start=CACurrentMediaTime();
- buildWindow();updateDeviceControls();
+ [studio buildWindow];updateDeviceControls();
  [mainWindow center];[mainWindow makeKeyAndOrderFront:nil];[NSApp activateIgnoringOtherApps:YES];
  uiStats.window=(CACurrentMediaTime()-start)*1000;
  serve(desktopCommand);[NSApp run];return 0;

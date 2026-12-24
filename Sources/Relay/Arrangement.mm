@@ -6,7 +6,6 @@ static void fill(NSRect r,unsigned color){[ink(color)setFill];NSRectFill(r);}
 static void type(NSString *s,CGFloat x,CGFloat y,unsigned color){
  [s drawAtPoint:NSMakePoint(x,y) withAttributes:@{NSFontAttributeName:[NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightMedium],NSForegroundColorAttributeName:ink(color)}];
 }
-static double tick(){return displayedFrame()/BeatClock{rate,double(engine.transport.bpm())}.framesPerTick();}
 }
 
 // Render from immutable inputs only. A worker can prepare the first page
@@ -215,7 +214,7 @@ static NSDictionary *initialPages(RelayProject *next,const SampleBatch &batch,do
  double first;
  uint64_t revision;
 }
--(void)advance:(id)sender;
+-(void)showTick:(double)now force:(BOOL)force;
 @end
 static Ruler *ruler;
 @implementation Ruler
@@ -229,13 +228,11 @@ static Ruler *ruler;
   type([NSString stringWithFormat:@"%.0f",first/BeatClock::bar+i+1],x+5,3,muted);
  }
 }
--(void)advance:(id)sender{
+-(void)showTick:(double)now force:(BOOL)force{
  using namespace Layout;
- if(sender)uiStats.display(CACurrentMediaTime(),self.window.occlusionState&NSWindowOcclusionStateVisible);
  if(!cursor)cursor=playhead(self.superview,top-2,NSHeight(scroll.frame)+2,0xbc4815);
- auto now=tick();
  auto page=Timeline::at(now);
- if(first!=page.first||revision!=documentRevision||!sender){
+ if(first!=page.first||revision!=documentRevision||force){
   if(first!=page.first)self.needsDisplay=YES;
   first=page.first;revision=documentRevision;
   bool solo=false;

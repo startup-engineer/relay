@@ -99,9 +99,7 @@ static RelayButton *editorSwitch;
 }
 -(void)tick:(id)sender{[self tick];}
 -(void)redraw:(id)sender{self.needsDisplay=YES;}
--(void)updateCursor:(id)sender{
- if(self.hidden||!self.window.visible)return;
- auto now=CACurrentMediaTime();
+-(void)showTick:(double)pos atTime:(double)now{
  if(!intervalStart||now-intervalStart>2){intervalStart=now;refreshCount=0;self.refreshHz=0;}
  ++refreshCount;
  if(now-intervalStart>=1){
@@ -113,7 +111,6 @@ static RelayButton *editorSwitch;
  if(v->sampler&&(lastRoot!=v->slices.root||lastSlices!=v->slices.count)){
   lastRoot=v->slices.root;lastSlices=v->slices.count;self.needsDisplay=YES;
  }
- double pos=displayedFrame()/BeatClock{rate,double(engine.transport.bpm())}.framesPerTick();
  int count=[doc[@"bars"] intValue];
  if(loop.state)pos=fmod(pos,count*Roll::bar);
  if(follow.state&&engine.transport.running()&&!dragging){
@@ -123,8 +120,8 @@ static RelayButton *editorSwitch;
  pos-=page*Roll::bar;
  moveLine(line,pos>=0&&pos<Roll::bar?Roll::x+pos*Roll::w/Roll::bar:-1);
 }
--(void)tick {
- auto p=BeatClock{rate,double(engine.transport.bpm())}.position(uint64_t(displayedFrame()));
+-(void)tick{[self showPosition:BeatClock{rate,double(engine.transport.bpm())}.position(uint64_t(displayedFrame()))];}
+-(void)showPosition:(BeatClock::Position)p{
  updateLabel(timeLabel,[NSString stringWithFormat:@"%@  %llu . %u . %03u",engine.transport.running()?@"▶":engine.transport.mode()==Transport::Mode::Paused?@"Ⅱ":@"■",p.bar,p.beat,p.tick]);
  updateLabel(pageLabel,[NSString stringWithFormat:@"Bar %d / %@",page+1,doc[@"bars"]]);
  updateLabel(velocityLabel,[NSString stringWithFormat:@"Velocity   %d",velocity.intValue]);

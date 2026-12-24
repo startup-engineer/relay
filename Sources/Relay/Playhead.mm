@@ -17,12 +17,12 @@ static void moveLine(Playhead *line,CGFloat x){
  if(line.hidden)line.hidden=NO;
  if(line.frame.origin.x!=x)[line setFrameOrigin:NSMakePoint(x,line.frame.origin.y)];
 }
-static void animateEditor(NSView *view,SEL action){
+static void startDisplayLink(NSView *view,id target,SEL action){
  if(@available(macOS 14.0,*)){
-  CADisplayLink *link=[view displayLinkWithTarget:view selector:action];
+  CADisplayLink *link=[view displayLinkWithTarget:target selector:action];
   [link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
  }else{
-  NSTimer *timer=[NSTimer timerWithTimeInterval:1./60 target:view selector:action userInfo:nil repeats:YES];
+  NSTimer *timer=[NSTimer timerWithTimeInterval:1./60 target:target selector:action userInfo:nil repeats:YES];
   [NSRunLoop.mainRunLoop addTimer:timer forMode:NSRunLoopCommonModes];
  }
 }
