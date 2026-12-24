@@ -53,3 +53,9 @@ Desktop regression checks for shutdown and the track viewport
 Build with `make build/lane-redraw` and run `build/lane-redraw "/path/to/a.relayproject"` with a trusted local sample project. It skips plug-ins, forces a cold draw then 120 repaints of the same lanes at 1× into a bitmap, and reports median and p95 milliseconds. This isolates drawing cost from display refresh, gesture handling and hardware DSP. The engine regression test checks pixel reuse and invalidation on page, mute and edit changes.
 
 For live validation, start playback with four tracks fitting the viewport and check that scrolling cannot bounce the list. On a taller project scroll through multiple rows. Check that meters continue updating, time stays aligned with the ruler, and the sampler retains its independent zoom.
+
+### Click and playhead regressions
+
+On a Mac with a window server, run `make build/desktop-clicks && build/desktop-clicks`. An offscreen window dispatches play, pause, stop, track, loop, mute and solo actions with silent fixtures. It verifies that transport actions preserve the view hierarchy, scroll offset and zoom. Timing covers target handlers only. It excludes physical mouse tracking, display composition and hardware audio.
+
+For live checks, compare `./relay status` before and after interacting. `timelineGapsOver50ms` counts visible timeline display callbacks separated by more than 50 ms. `lastTimelineGapMs` gives the most recent such interval. Window transitions and modal dialogs can also affect these counters. Check audio overruns independently.

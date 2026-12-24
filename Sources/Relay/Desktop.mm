@@ -67,6 +67,7 @@ static void updateLabel(NSTextField *field,NSString *text){
 #include "PianoRoll.mm"
 @interface Studio:NSObject<NSApplicationDelegate,NSWindowDelegate>
 -(void)refresh;
+-(void)focusRow:(NSInteger)index;
 -(BOOL)saveAs:(id)sender;
 -(BOOL)save:(id)sender;
 @end
@@ -108,12 +109,14 @@ static id desktopCommand(NSDictionary *q){
   NSDictionary *render=@{@"loadPercent":@(renderStats.loadPermille.load()/10.),
    @"peakPercent":@(renderStats.peakPermille.load()/10.),@"bufferFrames":@(renderStats.blockSize.load()),
    @"overruns":@(renderStats.overruns.load()),@"errors":@(renderStats.failures.load())};
-  return @{@"loadingSamples":@(loadingSamples),@"render":render,@"rollRefreshHz":@(roll.refreshHz),@"bpm":@(engine.transport.bpm()),@"bar":@(p.bar),@"beat":@(p.beat),@"tick":@(p.tick),@"sampler":sampler,@"running":@(engine.transport.running()),@"transportFrame":@(engine.transport.position()),@"midiOn":@(box?box->on.load():0),@"midiOff":@(box?box->off.load():0),
+  return @{@"timelineGapsOver50ms":@(ruler.displayGaps),@"lastTimelineGapMs":@(ruler.lastGapMs),
+   @"loadingSamples":@(loadingSamples),@"render":render,@"rollRefreshHz":@(roll.refreshHz),@"bpm":@(engine.transport.bpm()),@"bar":@(p.bar),@"beat":@(p.beat),@"tick":@(p.tick),@"sampler":sampler,@"running":@(engine.transport.running()),@"transportFrame":@(engine.transport.position()),@"midiOn":@(box?box->on.load():0),@"midiOff":@(box?box->off.load():0),
    @"midiDrops":@(input.drops.load()),@"held":@(input.held.load()),@"unmatched":@(input.unmatched.load()),@"resets":@(input.resets.load()),@"midiErrors":@(box?box->failures.load():0),@"peak":@(engine.masterPeak.load()),@"tracks":rows,@"selected":engine.project.selected,@"plugin":au&&au->plugin?au->plugin:@"",@"parameters":@(au?au->params.count:0),@"audio":@(output!=nullptr),@"rate":@(rate),@"frames":@(frames.load()),@"midiSources":@(sources),@"pid":@(getpid()),@"dirty":@(dirty)};
  }
  if([op isEqual:@"select"]){
   require([[engine.project.tracks valueForKey:@"id"] containsObject:q[@"track"]],@"Unknown track");
-  engine.project.selected=q[@"track"];engine.focusTrack();[studio refresh];return desktopCommand(@{@"op":@"status"});
+  [studio focusRow:[[engine.project.tracks valueForKey:@"id"] indexOfObject:q[@"track"]]];
+  return desktopCommand(@{@"op":@"status"});
  }
  if([op isEqual:@"quit"]){dispatch_async(dispatch_get_main_queue(),^{[NSApp terminate:nil];});return @{@"ok":@YES};}
  if([op isEqual:@"capture"])return capture([q[@"seconds"] doubleValue]);
@@ -133,12 +136,10 @@ static id desktopCommand(NSDictionary *q){
 @implementation Studio
 -(void)sequence:(id)sender{presentEditor(sender!=editorSwitch||roll.hidden);}
 -(void)panic:(id)sender{stopNotes();}
+// Recreate views only when the track list changes.
 -(void)refresh{
  titleLabel.stringValue=currentPath?currentPath.lastPathComponent.stringByDeletingPathExtension:@"Untitled session";
- static uint64_t bound=0;
- uint64_t next=engine.current()?engine.current()->port.id:0;
- bool notes=bound==next&&!roll.hidden;
- bound=next;[editorPanel bindSelection];presentEditor(notes);
+ [editorPanel bindSelection];presentEditor(false);
  using namespace Layout;
  CGFloat available=NSHeight(scroll.frame);
  Canvas *list=[[Canvas alloc]initWithFrame:NSMakeRect(0,0,width,std::max(available,engine.project.tracks.count*double(row)))];
@@ -183,11 +184,28 @@ static id desktopCommand(NSDictionary *q){
  if(engine.selected()!=NSNotFound)[list scrollRectToVisible:NSMakeRect(0,engine.selected()*row,width,row)];
  [ruler advance:nil];
 }
--(void)selectRow:(id)sender{
- NSInteger index=[sender tag];
+-(void)selectRow:(id)sender{[self focusRow:[sender tag]];}
+-(void)focusRow:(NSInteger)index{
  if(index<0||index>=engine.published)return;
+ auto old=engine.selected();
+ for(NSView *strip in scroll.documentView.subviews){
+  for(NSView *view in strip.subviews){
+   if(![view isKindOfClass:RelayButton.class])continue;
+   auto button=(RelayButton*)view;
+   if(button.role!=RelayKey::Track)continue;
+   if(button.tag==index||button.tag==old){
+    BOOL selected=button.tag==index;
+    button.state=selected;
+    strip.layer.backgroundColor=ink(selected?Layout::paper:Layout::casework).CGColor;
+    if(selected)[strip scrollRectToVisible:strip.bounds];
+   }
+   break;
+  }
+ }
+ if(index==old)return;
  engine.project.selected=engine.project.tracks[index][@"id"];
- engine.focusTrack();[self refresh];
+ engine.focusTrack();
+ [editorPanel bindSelection];presentEditor(false);
 }
 -(void)play:(NSButton*)b{
  auto &v=*engine.voices[b.tag];
@@ -195,7 +213,12 @@ static id desktopCommand(NSDictionary *q){
   [self selectRow:b];
   @try{if(!v.window)v.window=v.instrument.editor();else [v.window makeKeyAndOrderFront:nil];}
   @catch(NSException *e){alert(e.reason);}
- }else{v.playing=!v.playing;if(v.playing)engine.transport.play();changed(v.playing?@"Full loop enabled":@"Full loop disabled   /   Keyboard chops remain active");[self refresh];}
+ }else{
+  v.playing=!v.playing;
+  if(v.playing)engine.transport.play();
+  b.title=v.playing?@"Loop on":@"Loop off";b.accessibilityLabel=b.title;
+  changed(v.playing?@"Full loop enabled":@"Full loop disabled   /   Keyboard chops remain active");
+ }
 }
 -(void)removeTrack:(id)sender{
  NSInteger i=engine.selected();if(i==NSNotFound)return;
@@ -210,7 +233,10 @@ static id desktopCommand(NSDictionary *q){
  if(b.tag==1)engine.transport.play();
  else if(b.tag==0)engine.transport.pause();
  else engine.transport.stop();
- [self refresh];
+ // Update just the transport keys. No editor rebinding or layout on a click.
+ for(NSView *view in b.superview.subviews){
+  if([view isKindOfClass:RelayButton.class])[(RelayButton*)view setState:view==b];
+ }
 }
 -(void)slide:(NSSlider*)s{
  auto readout=(NSTextField*)[s.superview viewWithTag:1000+s.tag%2];
@@ -244,7 +270,8 @@ static id desktopCommand(NSDictionary *q){
 -(BOOL)write:(NSString*)path{
  @try{
   engine.saveProject(path);++documentRevision;currentPath=path;dirty=NO;mainWindow.documentEdited=NO;
-  activity.stringValue=[@"Saved   /   " stringByAppendingString:path];[self refresh];return YES;
+  titleLabel.stringValue=path.lastPathComponent.stringByDeletingPathExtension;
+  activity.stringValue=[@"Saved   /   " stringByAppendingString:path];return YES;
  }@catch(NSException *e){alert(e.reason);return NO;}
 }
 -(BOOL)saveAs:(id)sender{
@@ -351,7 +378,7 @@ static void buildWindow(){
  load.alignment=NSTextAlignmentRight;
  animateEditor(ruler,@selector(advance:));
  load.toolTip=@"Average render time as a fraction of buffer duration. Overruns since launch.";
- [studio refresh];[mainWindow center];[mainWindow makeKeyAndOrderFront:nil];[NSApp activateIgnoringOtherApps:YES];
+ [studio refresh];
  auto displayTimer=[NSTimer timerWithTimeInterval:0.06 repeats:YES block:^(NSTimer *timer){
   if(!roll.hidden)[roll tick];
   if(!(mainWindow.occlusionState&NSWindowOcclusionStateVisible))return;
@@ -360,7 +387,7 @@ static void buildWindow(){
   if(overruns&&![load.textColor isEqual:ink(0xac4011)])load.textColor=ink(0xac4011);
   [editorPanel tick];
   auto box=input.selected.load()?&engine.current()->port:nullptr;
-  auto pos=BeatClock{rate,double(engine.transport.bpm())}.position(engine.transport.position());
+  auto pos=BeatClock{rate,double(engine.transport.bpm())}.position(uint64_t(displayedFrame()));
   NSString *position=[NSString stringWithFormat:@"%03llu.%u.%03u",pos.bar,pos.beat,pos.tick];
   if(![position isEqual:clockLabel.position]){
    clockLabel.position=position;clockLabel.needsDisplay=YES;
@@ -401,6 +428,7 @@ static int desktopMain(){
  [edit.submenu addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
  NSApp.mainMenu=menu;
  buildWindow();
+ [mainWindow center];[mainWindow makeKeyAndOrderFront:nil];[NSApp activateIgnoringOtherApps:YES];
  @try{connectAudio();check(AudioOutputUnitStart(output),@"Play");connectMIDI();}
  @catch(NSException *e){if(output)AudioComponentInstanceDispose(output);output=nullptr;activity.stringValue=e.reason;}
  serve(desktopCommand);[NSApp run];return 0;

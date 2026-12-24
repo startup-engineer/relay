@@ -86,3 +86,6 @@ build/waveform-test: tests/waveform.cpp Sources/Relay/Waveform.h
 
 build/lane-redraw: tests/lane-redraw.mm build/relay
 	$(CXX) $(FLAGS) $< $(CONTROLS) -o $@
+
+build/desktop-clicks: tests/desktop-clicks.mm build/relay
+	$(CXX) $(FLAGS) $< $(CONTROLS) -o $@

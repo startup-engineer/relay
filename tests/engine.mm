@@ -51,7 +51,14 @@ static bool laneContained(){
  assert(lane.paints==3);
  ++documentRevision;
  [lane drawRect:lane.bounds];
+ assert(lane.paints==3); // An unrelated edit leaves the image valid.
+ ++voice.laneRevision;
+ [lane drawRect:lane.bounds];
  assert(lane.paints==4);
+ voice.playing=false;
+ [lane drawRect:lane.bounds];
+ assert(lane.paints==5);
+ voice.playing=playing;
  std::copy(expected.begin(),expected.end(),pixels.begin());
  [NSGraphicsContext restoreGraphicsState];
  CGContextRelease(ctx);

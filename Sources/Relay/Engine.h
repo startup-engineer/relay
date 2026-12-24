@@ -18,11 +18,12 @@ struct Track {
  SampleData sample;
  std::vector<SliceMap> history;
  SliceMap slices; // main thread only
+ uint64_t laneRevision=0; // main-thread clip and slice edits only
  std::unique_ptr<Sampler> sampler;
  unsigned length() const {return unsigned(sample.pcm.size()/2);}
  bool edit(const SliceMap &map){
   if(!sampler || !map.valid(length()))return false;
-  slices=map;sampler->publish(slices);return true;
+  slices=map;++laneRevision;sampler->publish(slices);return true;
  }
  std::atomic<bool> playing{false};
  std::atomic<uint64_t> position{0};
@@ -113,7 +114,14 @@ OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n
  masterPeak=high;return noErr;
 }
 NSInteger selected(){
- return [[project.tracks valueForKey:@"id"] indexOfObject:project.selected];
+ // Called on display ticks. Avoid building a temporary array of all IDs.
+ NSString *selectedID=project.selected;
+ NSInteger index=0;
+ for(NSDictionary *row in project.tracks){
+  if([row[@"id"] isEqual:selectedID])return index;
+  ++index;
+ }
+ return NSNotFound;
 }
 Track *current(){
  NSInteger i=selected();
@@ -132,6 +140,7 @@ void setClip(unsigned i,NSDictionary *doc){
  Clip clip;
  require(decodeClip(doc,clip),@"Invalid clip. Check bounds, same-key overlaps and the 256 note limit.");
  project.tracks[i][@"clip"]=doc;
+ ++voices[i]->laneRevision;
  voices[i]->revision=NSUUID.UUID.UUIDString;
  voices[i]->player.publish(clip);
 }

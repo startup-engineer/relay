@@ -117,8 +117,9 @@ static SliceEditor *editorPanel;
  if(zoomMode>0)[self zoom:nil];
  heading.stringValue=[NSString stringWithFormat:@"SAMPLER    /    %.2f s    /    %@",t->length()/rate,engine.project.tracks[engine.selected()][@"name"]];
  chokeButton.state=t->sampler->choke.load()?NSControlStateValueOn:NSControlStateValueOff;
- [first removeAllItems];
- for(unsigned k=0;k+t->slices.count<=128;k++)
+ NSInteger keys=129-t->slices.count;
+ while(first.numberOfItems>keys)[first removeItemAtIndex:first.numberOfItems-1];
+ for(unsigned k=unsigned(first.numberOfItems);k<keys;k++)
   [first addItemWithTitle:[NSString stringWithFormat:@"%@   ·   %u",noteName(k),k]];
  [first selectItemAtIndex:t->slices.root];undo.enabled=!t->history.empty();
  self.needsDisplay=YES;[self tick];

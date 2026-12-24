@@ -17,7 +17,8 @@ static double tick(){return displayedFrame()/BeatClock{rate,double(engine.transp
  NSSize imageSize;
  double imageFirst;
  uint64_t imageRevision;
- BOOL imageQuiet;
+ BOOL imageQuiet,imageLoop;
+ unsigned imageTempo;
 }
 -(void)paintPage:(CGFloat)scale;
 @property unsigned index;
@@ -33,17 +34,24 @@ static double tick(){return displayedFrame()/BeatClock{rate,double(engine.transp
  if(e.clickCount==2)[NSApp sendAction:@selector(sequence:) to:target from:self];
 }
 -(void)dealloc{CGImageRelease(pageImage);}
+-(BOOL)pageIsCurrent{
+ if(_index>=engine.published||!pageImage)return NO;
+ auto &track=*engine.voices[_index];
+ return imageFirst==_first&&imageQuiet==_quiet&&imageRevision==track.laneRevision&&
+        imageTempo==engine.transport.bpm()&&imageLoop==track.playing.load();
+}
 -(void)drawRect:(NSRect)rect{
  if(_index>=engine.published||NSIsEmptyRect(self.bounds))return;
  NSRectClip(self.bounds);
  CGFloat scale=std::max(1.,self.window.backingScaleFactor);
  // Keep one backing-resolution page per lane. Scroll exposure only copies
  // pixels. The cursor and meters are independent siblings.
- if(!pageImage||imageScale!=scale||!NSEqualSizes(imageSize,self.bounds.size)||
-    imageFirst!=_first||imageQuiet!=_quiet||imageRevision!=documentRevision){
+ if(![self pageIsCurrent]||imageScale!=scale||!NSEqualSizes(imageSize,self.bounds.size)){
   CGImageRelease(pageImage);pageImage=nullptr;
   imageSize=self.bounds.size;imageFirst=_first;imageQuiet=_quiet;
-  imageRevision=documentRevision;imageScale=scale;
+  auto &track=*engine.voices[_index];
+  imageRevision=track.laneRevision;imageScale=scale;
+  imageLoop=track.playing.load();imageTempo=engine.transport.bpm();
   auto space=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
   auto bitmap=CGBitmapContextCreate(nullptr,ceil(imageSize.width*scale),ceil(imageSize.height*scale),
                                     8,0,space,kCGImageAlphaPremultipliedLast);
@@ -159,7 +167,10 @@ static double tick(){return displayedFrame()/BeatClock{rate,double(engine.transp
  Playhead *cursor;
  double first;
  uint64_t revision;
+ double previousDisplay;
 }
+@property(nonatomic,readonly) uint64_t displayGaps;
+@property(nonatomic,readonly) double lastGapMs;
 -(void)advance:(id)sender;
 @end
 static Ruler *ruler;
@@ -176,11 +187,22 @@ static Ruler *ruler;
 }
 -(void)advance:(id)sender{
  using namespace Layout;
+ // Count missed UI updates separately from audio callback overruns.
+ if(sender){
+  double current=CACurrentMediaTime();
+  bool visible=self.window.occlusionState&NSWindowOcclusionStateVisible;
+  if(visible&&previousDisplay&&current-previousDisplay>.050){
+   ++_displayGaps;
+   _lastGapMs=(current-previousDisplay)*1000;
+  }
+  previousDisplay=visible?current:0;
+ }
  if(!cursor)cursor=playhead(self.superview,top-2,NSHeight(scroll.frame)+2,0xbc4815);
  auto now=tick();
  auto page=Timeline::at(now);
  if(first!=page.first||revision!=documentRevision||!sender){
-  first=page.first;revision=documentRevision;self.needsDisplay=YES;
+  if(first!=page.first)self.needsDisplay=YES;
+  first=page.first;revision=documentRevision;
   bool solo=false;
   for(unsigned i=0;i<engine.published;i++)solo|=engine.voices[i]->mix.solo.load();
   for(NSView *strip in [scroll.documentView subviews]){
@@ -189,7 +211,8 @@ static Ruler *ruler;
     if(laneView.index>=engine.published)continue;
     auto &mix=engine.voices[laneView.index]->mix;
     laneView.quiet=mix.mute||(solo&&!mix.solo);
-    laneView.first=first;laneView.needsDisplay=YES;
+    laneView.first=first;
+    if(![laneView pageIsCurrent])laneView.needsDisplay=YES;
    }
   }
  }
