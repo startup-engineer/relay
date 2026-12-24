@@ -13,7 +13,10 @@ struct Instrument {
  Instrument(const Instrument&)=delete;
  ~Instrument(){
   factory=nil;
-  if(unit){AudioUnitUninitialize(unit);AudioComponentInstanceDispose(unit);}
+  if(unit){
+   auto timing=uiStats.measure(DesktopStats::Dispose);
+   AudioUnitUninitialize(unit);AudioComponentInstanceDispose(unit);
+  }
  }
 
 template <typename R,typename... T,typename... A>
@@ -44,9 +47,11 @@ void load(NSString *name){
   }
  }
  require(c!=nullptr,@"Registration failed");
+ auto timing=uiStats.measure(DesktopStats::Instantiate);
  check(AudioComponentInstanceNew(c,&unit),@"Instantiate");
 }
 NSArray *catalog(){
+ auto timing=uiStats.measure(DesktopStats::Catalog);
  UInt32 n=0;check(invoke(kAudioUnitGetPropertyInfoSelect,AudioUnitGetPropertyInfo,unit,kAudioUnitProperty_ParameterList,0,0,&n,nullptr),@"List");
  std::vector<UInt32> ids(n/4);
  if(n)check(invoke(kAudioUnitGetPropertySelect,AudioUnitGetProperty,unit,kAudioUnitProperty_ParameterList,0,0,ids.data(),&n),@"IDs");
@@ -76,11 +81,13 @@ void setParam(UInt32 i,float v){
  require(false,@"Unknown parameter");
 }
 NSDictionary *snapshot(){
+ auto timing=uiStats.measure(DesktopStats::Snapshot);
  CFPropertyListRef state=nullptr;UInt32 n=sizeof(state);
  check(invoke(kAudioUnitGetPropertySelect,AudioUnitGetProperty,unit,kAudioUnitProperty_ClassInfo,0,0,&state,&n),@"Snapshot");
  require(state!=nullptr,@"Empty state");return CFBridgingRelease(state);
 }
 void restore(NSDictionary *state){
+ auto timing=uiStats.measure(DesktopStats::Restore);
  require([state isKindOfClass:NSDictionary.class]&&(direct||([state[@"subtype"] unsignedIntValue]==desc.componentSubType&&[state[@"manufacturer"] unsignedIntValue]==desc.componentManufacturer)),@"Snapshot belongs to another plugin");
  CFPropertyListRef value=(__bridge CFPropertyListRef)state;
  check(invoke(kAudioUnitSetPropertySelect,AudioUnitSetProperty,unit,kAudioUnitProperty_ClassInfo,0,0,&value,sizeof(value)),@"Restore");
@@ -89,7 +96,10 @@ void initUnit(){
  AudioStreamBasicDescription fmt={rate,kAudioFormatLinearPCM,kAudioFormatFlagsNativeFloatPacked|kAudioFormatFlagIsNonInterleaved,4,1,4,2,32,0};
  if(desc.componentType!=kAudioUnitType_MusicDevice)check(invoke(kAudioUnitSetPropertySelect,AudioUnitSetProperty,unit,kAudioUnitProperty_StreamFormat,1,0,&fmt,sizeof(fmt)),@"Stereo input");
  check(invoke(kAudioUnitSetPropertySelect,AudioUnitSetProperty,unit,kAudioUnitProperty_StreamFormat,2,0,&fmt,sizeof(fmt)),@"Stereo output");
- check(invoke(kAudioUnitInitializeSelect,AudioUnitInitialize,unit),@"Initialize");
+ {
+  auto timing=uiStats.measure(DesktopStats::Initialize);
+  check(invoke(kAudioUnitInitializeSelect,AudioUnitInitialize,unit),@"Initialize");
+ }
  params=catalog();
 }
 NSDictionary *probe(){
@@ -116,6 +126,7 @@ NSDictionary *probe(){
  return r;
 }
 NSWindow *editor(){
+ auto timing=uiStats.measure(DesktopStats::Editor);
  UInt32 n=0;check(AudioUnitGetPropertyInfo(unit,kAudioUnitProperty_CocoaUI,0,0,&n,nullptr),@"Cocoa UI");
  require(n>=sizeof(AudioUnitCocoaViewInfo),@"No AU editor");
  std::vector<char> bytes(n);auto info=(AudioUnitCocoaViewInfo*)bytes.data();

@@ -192,6 +192,7 @@ static NSDictionary *initialPages(RelayProject *next,const SampleBatch &batch,do
 }
 -(void)drawRect:(NSRect)rect{
  if(_index>=engine.voices.size()||NSIsEmptyRect(self.bounds))return;
+ auto timing=uiStats.measure(DesktopStats::LanePaint);
  NSRectClip(self.bounds);
  CGFloat scale=std::max(1.,self.window.backingScaleFactor);
  // Keep one backing-resolution page per lane. Scroll exposure only copies

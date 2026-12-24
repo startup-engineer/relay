@@ -80,11 +80,18 @@ Save edits first. Check `./relay status` after launch, chooser cancellation,
 first open and repeat open. `loadMs` separates window construction, worker
 device setup (including output start), plug-in discovery, document validation,
 sample decoding, first-page drawing, installation and view refresh.
-`refreshToDisplay` measures the next display callback after refresh, not physical
-scanout. Worker timings may overlap. `recentTimelineGaps` keeps the last eight
-visible intervals above 50 ms with the preceding load event and elapsed time.
-A preceding event alone does not identify the cause. Compare cold file access
-separately from a warm reload and check audio overruns independently.
+`refreshToDisplay` measures the next display callback after project refresh.
+`refreshToFirstLanePaint` measures elapsed time from the most recent track-list
+refresh through the first completed lane draw, or zero until a lane draws.
+Neither measures physical scanout. Worker timings may overlap.
+
+Compare `./relay status` before and after a cold sampler-only open, a warm
+reload, then the same operations with one AU. Compare `uiStages` count and
+totalMs deltas for each step. Include a separate snapshot, restore, detailed
+track query and editor open. Check `recentTimelineGaps` for matching
+`stageMs` entries. A preceding event alone does not identify the cause.
+Monitor audio overruns separately. The engine tests use synthetic timestamps
+and offscreen lane draws, so real plug-in timings require a live session.
 
 The engine tests cover exclusive graph publication, bounded silence during a
 handoff, stale loads, failed decoding and first-page eligibility. Desktop tests

@@ -201,10 +201,35 @@ int main(int argc,char **argv){@autoreleasepool{
  assert([displayStats.recent.lastObject[@"lastEvent"] isEqual:@"refresh"]);
  assert([displayStats.timings()[@"install"] intValue]==4);
  puts("PASS: display diagnostics ignore hidden intervals and keep eight recent gaps");
+ // Simulated timestamps make gap attribution independent of CI scheduling.
+ DesktopStats stages;
+ stages.launch(1);
+ stages.display(1,true);
+ stages.record(DesktopStats::Initialize,1.001,1.063);
+ stages.record(DesktopStats::Refresh,1.063,1.070);
+ stages.record(DesktopStats::LanePaint,1.071,1.074);
+ stages.record(DesktopStats::LanePaint,1.075,1.077);
+ stages.display(1.08,true);
+ NSDictionary *stageMs=stages.recent.lastObject[@"stageMs"];
+ assert(fabs([stageMs[@"auInitialize"] doubleValue]-62)<.001);
+ assert(fabs([stageMs[@"lanePaint"] doubleValue]-5)<.001);
+ assert(fabs([stages.timings()[@"refreshToFirstLanePaint"] doubleValue]-4)<.001);
+ NSDictionary *paint=stages.stageStats()[@"lanePaint"];
+ assert([paint[@"count"] intValue]==2&&fabs([paint[@"maxMs"] doubleValue]-3)<.001);
+ stages.record(DesktopStats::Snapshot,1.08,1.085);
+ stages.display(1.09,true);
+ stages.display(1.16,true);
+ assert([stages.recent.lastObject[@"stageMs"] count]==0);
+ stages.record(DesktopStats::Refresh,1.16,1.18);
+ assert([stages.timings()[@"refreshToFirstLanePaint"] doubleValue]==0);
+ assert([NSJSONSerialization isValidJSONObject:stages.stageStats()]);
+ puts("PASS: completed UI stages, first lane paint and gap isolation");
  desktop=true;engine.project=[RelayProject new];NSString *path=@(argv[1]);
  engine.addTrack(path,@"sample");engine.addTrack(path,@"sample");
  assert(engine.voices.size()==2&&engine.voices[0]->sample.pcm.size()>0);
  if(!laneContained()){fprintf(stderr,"Clip painted over track controls\n");return 1;}
+ NSDictionary *diagnostics=desktopCommand(@{@"op":@"status"});
+ assert([diagnostics[@"uiStages"][@"lanePaint"][@"count"] unsignedIntValue]==7);
  puts("PASS: continuous clip fills, repeat seams and bounded partial cycles");
  auto stereo=stereoPath(engine.current()->sample,{0,engine.current()->length()},NSMakeRect(0,0,200,80),2);
  assert(stereo->samples.front().y==20&&stereo->samples.back().y==60);
