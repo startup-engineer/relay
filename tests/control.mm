@@ -172,6 +172,81 @@ static void checkClient(NSString *dir){
  puts("PASS: real relay CLI through isolated desktop mailbox, async Save As and wait");
 }
 
+// Force the output barrier in the isolated desktop harness. No hardware calls.
+static void checkRestartFailure(NSString *dir,NSString *sample){
+ auto prior=currentPath;
+ auto original=[NSData dataWithContentsOfFile:prior];
+ assert(original.length&&engine.voices.size()==0&&!output);
+ auto dest=[dir stringByAppendingPathComponent:@"recovery.relayproject"];
+ auto next=[RelayProject new];
+ [next add:sample kind:@"sample"];[next add:sample kind:@"sample"];
+ assert([next.document writeToFile:dest atomically:YES]);
+ NSString *key=next.selected;
+ NSString *before=revision();
+ auto open=@{@"op":@"project-open",@"revision":before,@"path":dest};
+ auto fail=[](AudioUnit)->OSStatus{return kAudio_ParamError;};
+ auto ok=[](AudioUnit)->OSStatus{return noErr;};
+ output=reinterpret_cast<AudioUnit>(&engine);
+ engine.audio.stop=fail;
+ engine.audio.start=fail;
+ auto retry=[&]{
+  auto failed=success(@{@"op":@"play"});
+  assert(![failed[@"audio"] boolValue]&&![failed[@"running"] boolValue]);
+  assert([failed[@"audioRestartError"] intValue]==kAudio_ParamError);
+  engine.audio.start=ok;
+  auto playing=success(@{@"op":@"play"});
+  assert([playing[@"audio"] boolValue]&&[playing[@"running"] boolValue]);
+  assert([playing[@"audioRestartError"] intValue]==noErr);
+  engine.audio.start=fail;
+ };
+ {
+  RenderAccess::Claim callback(renderAccess);
+  assert(callback);
+  rejected(open);
+  assert([currentPath isEqual:prior]&&engine.voices.size()==0&&engine.audio.available());
+  engine.audio.stop=ok;
+  auto receipt=finishOperation(beginOperation(open));
+  assert([receipt[@"audioRestartError"] intValue]==kAudio_ParamError);
+  assert([receipt[@"path"] isEqual:dest]&&[receipt[@"revision"] isEqual:revision()]);
+ }
+ auto state=projectState();
+ assert(![revision() isEqual:before]&&[currentPath isEqual:dest]&&!dirty);
+ assert([savedBytes isEqual:[NSData dataWithContentsOfFile:dest]]&&[savedSelection isEqual:key]);
+ assert([state[@"tracks"] count]==2&&![state[@"audio"] boolValue]);
+ rejected(@{@"op":@"track-remove",@"track":key,@"revision":before},@"conflict");
+ rejected(@{@"op":@"capture",@"seconds":@1});
+ retry();
+ before=revision();
+ {
+  RenderAccess::Claim callback(renderAccess);
+  success(@{@"op":@"track-move",@"track":key,@"revision":before,@"index":@0});
+ }
+ assert(dirty&&![revision() isEqual:before]&&engine.selected()==0&&!engine.audio.available());
+ assert([studio save:nil]&&!dirty);
+ assert([[NSDictionary dictionaryWithContentsOfFile:dest][@"tracks"][0][@"id"] isEqual:key]);
+ assert([[NSData dataWithContentsOfFile:prior] isEqual:original]);
+ retry();
+ before=revision();
+ {
+  RenderAccess::Claim callback(renderAccess);
+  success(@{@"op":@"track-remove",@"track":key,@"revision":before});
+ }
+ assert(dirty&&![revision() isEqual:before]&&engine.voices.size()==1&&!engine.audio.available());
+ finishOperation(beginOperation(@{@"op":@"project-save",@"revision":revision()}));
+ assert([[NSDictionary dictionaryWithContentsOfFile:dest][@"tracks"] count]==1);
+ assert([[NSData dataWithContentsOfFile:prior] isEqual:original]);
+ retry();
+ before=revision();
+ {
+  RenderAccess::Claim callback(renderAccess);
+  finishOperation(beginOperation(@{@"op":@"project-new",@"revision":before}));
+ }
+ assert(!currentPath&&!savedBytes&&!dirty&&![revision() isEqual:before]&&!engine.audio.available());
+ rejected(@{@"op":@"project-save",@"revision":revision()});
+ output=nullptr;engine.audio=GraphOutput{};
+ puts("PASS: stop failure preserves state, restart failure commits open/move/remove/new, GUI and CLI save safely, Play retries");
+}
+
 static void checkProject(NSString *dir,NSString *sample){
  NSString *path=[dir stringByAppendingPathComponent:@"round trip.relayproject"];
  finishOperation(beginOperation(addSample(sample)));
@@ -256,6 +331,7 @@ int main(){@autoreleasepool{
 #endif
   checkWire(dir);
   checkClient(dir);
+  checkRestartFailure(dir,sample);
   finishOperation(beginOperation(@{@"op":@"project-new",@"revision":revision()}));
   assert(success(@{@"op":@"commands"})[@"commands"]);
   assert([projectState()[@"bpm"] intValue]==120);

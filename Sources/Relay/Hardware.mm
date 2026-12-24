@@ -34,7 +34,9 @@ static RelayKey selectedTransportKey(Transport::Mode mode){
 }
 static void requestTransport(RelayKey key){
  switch(key){
-  case RelayKey::Play:engine.transport.play();break;
+  case RelayKey::Play:
+   if(engine.audio.retry())engine.transport.play();
+   break;
   case RelayKey::Pause:engine.transport.pause();break;
   case RelayKey::Stop:engine.transport.stop();break;
   default:return;
