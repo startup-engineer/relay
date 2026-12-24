@@ -73,6 +73,43 @@ static void scrollPlayback(){
   worst=std::max(worst,1000*(CACurrentMediaTime()-start));
  }}
  for(RetinaTestLane *lane in lanes)assert(lane.paints==1);
+ // Eight one-bar loops have identical content and seam shading every page.
+ changeTempo(120);
+ for(RetinaTestLane *lane in lanes){
+  auto &track=*engine.voices[lane.index];
+  track.sample.pcm.resize(2*unsigned(rate*2));
+  track.sample.waveform.build(track.sample.pcm);
+  ++track.laneRevision;
+  lane.first=0;[lane drawRect:lane.bounds];
+  lane.paints=0;
+ }
+ double start=CACurrentMediaTime();
+ for(int page=1;page<=16;page++){@autoreleasepool{
+  for(RetinaTestLane *lane in lanes){
+   lane.first=Timeline::span*page;
+   if(![lane pageIsCurrent])[lane drawRect:lane.bounds];
+  }
+  CGContextFlush(ctx);
+ }}
+ printf("Eight repeating lanes, mean page turn %.3f ms\n",1000*(CACurrentMediaTime()-start)/16);
+ for(RetinaTestLane *lane in lanes)assert(lane.paints==0);
+ auto lane=lanes[0];
+ lane.first=BeatClock::bar;
+ assert(![lane pageIsCurrent]); // odd cycle reverses the background shade
+ lane.first=Timeline::span;
+ auto &track=*engine.voices[0];
+ track.sample.pcm.resize(track.sample.pcm.size()+2);
+ assert(![lane pageIsCurrent]);
+ track.sample.pcm.resize(track.sample.pcm.size()-2);
+ assert([lane pageIsCurrent]);
+ auto row=engine.project.tracks[0];
+ row[@"clip"]=@{@"notes":@[@{}],@"bars":@2,@"loop":@YES};
+ assert([lane pageIsCurrent]);
+ row[@"clip"]=@{@"notes":@[@{}],@"bars":@3,@"loop":@YES};
+ assert(![lane pageIsCurrent]);
+ row[@"clip"]=@{@"notes":@[@{}],@"bars":@2,@"loop":@NO};
+ assert(![lane pageIsCurrent]);
+ [row removeObjectForKey:@"clip"];
  [NSGraphicsContext restoreGraphicsState];CGContextRelease(ctx);
  printf("PASS: 65 playback scroll steps, one rasterization per exposed lane. Worst step %.2f ms\n",worst);
 }

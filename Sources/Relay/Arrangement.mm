@@ -174,8 +174,21 @@ static NSDictionary *initialPages(RelayProject *next,const SampleBatch &batch,do
 -(BOOL)pageIsCurrent{
  if(_index>=engine.published||!pageImage)return NO;
  auto &track=*engine.voices[_index];
- return imageFirst==_first&&imageQuiet==_quiet&&imageRevision==track.laneRevision&&
-        imageTempo==engine.transport.bpm()&&imageLoop==track.playing.load();
+ if(imageQuiet!=_quiet||imageRevision!=track.laneRevision||
+    imageTempo!=engine.transport.bpm()||imageLoop!=track.playing.load())return NO;
+ if(imageFirst==_first)return YES;
+
+ // The grid repeats every page. Both content and alternating clip shades
+ // must repeat exactly. A one-frame drift must invalidate the cached page.
+ double ticks=_first-imageFirst;
+ if(imageLoop){
+  double frames=ticks*BeatClock{rate,double(imageTempo)}.framesPerTick();
+  if(!track.length()||std::fmod(frames,2.*track.length())!=0)return NO;
+ }
+ NSDictionary *clip=engine.project.tracks[_index][@"clip"];
+ if(![clip[@"notes"] count])return YES;
+ double length=[clip[@"bars"] doubleValue]*BeatClock::bar;
+ return [clip[@"loop"] boolValue]&&std::fmod(ticks,2*length)==0;
 }
 -(void)drawRect:(NSRect)rect{
  if(_index>=engine.published||NSIsEmptyRect(self.bounds))return;
