@@ -134,6 +134,10 @@ int main(int argc,char **argv){@autoreleasepool{
  visual.advance(512,2024);
  assert(visual.displayFrame(2000,.5)==500&&visual.displayFrame(5024,.5)==1024);
  visual.pause();visual.advance(512,3048);assert(visual.displayFrame(3100,.5)==1024);
+ assert(visual.displayFrame(2500,.5)==750);
+ visual.advance(512,4072);assert(visual.displayFrame(2800,.5)==900);
+ visual.play();visual.advance(512,5096);
+ assert(visual.displayFrame(4796,.5)==1024&&visual.displayFrame(5196,.5)==1074);
  visual.stop();visual.advance(512,4072);assert(visual.displayFrame(4100,.5)==0);
  visual.play();visual.advance(64);assert(visual.displayFrame(9000,.5)==64);
  puts("PASS: display interpolation, output stall, pause, rewind and missing host timestamps");
