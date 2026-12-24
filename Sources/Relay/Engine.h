@@ -7,7 +7,8 @@ constexpr unsigned blockLimit=8192;
 struct Track {
  Instrument instrument;
  NSWindow *window=nil;
- MidiInbox inbox;
+ MidiEndpoint port;
+ explicit Track(uint64_t id):port(id){}
  MixChannel mix;
  std::vector<float> pcm;
  std::atomic<bool> playing{false};
@@ -22,6 +23,7 @@ struct Track {
 // Additions publish fully prepared tracks. Removal and replacement stop output first.
 struct Engine {
  RelayProject *project=nil;
+ uint64_t nextID=1;
 std::unique_ptr<Track> voices[32];
 std::atomic<unsigned> published{0};
 float scratch[2][blockLimit];
@@ -33,12 +35,16 @@ OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n
  std::fill_n(left,n,0);std::fill_n(right,n,0);
  const auto block=liveBlock(ts,n);
  unsigned count=published.load();bool solo=false;
+ input.render(block,count,[&](unsigned i)->MidiEndpoint&{return voices[i]->port;},
+  [&](unsigned i,unsigned s,unsigned d,unsigned value,unsigned offset){
+   auto au=voices[i]->instrument.unit;
+   return au?MusicDeviceMIDIEvent(au,s,d,value,offset):kAudio_ParamError;
+  });
  for(unsigned i=0;i<count;i++)solo|=voices[i]->mix.solo.load();
  for(unsigned i=0;i<count;i++){
   Track &v=*voices[i];
   float *a=scratch[0],*b=scratch[1];
   if(v.instrument.unit){
-   sendMidi(v.inbox,v.instrument.unit,block);
    struct {UInt32 count;AudioBuffer ch[2];} buf={2,{{1,n*4,a},{1,n*4,b}}};
    AudioUnitRenderActionFlags f=0;
    OSStatus e=AudioUnitRender(v.instrument.unit,&f,ts,0,n,(AudioBufferList*)&buf);
@@ -88,19 +94,14 @@ Track *current(){
 }
 void focusTrack(){
  Track *v=current();
- MidiInbox *next=v&&v->instrument.unit?&v->inbox:nullptr;
- if(midiTarget.load()!=next){
-  auto old=midiTarget.exchange(nullptr);while(midiReaders.load())usleep(100);
-  if(old)old->panic=true;
-  midiTarget=next;
- }
+ input.selected=v&&v->instrument.unit?v->port.id:0;
 }
 void syncMix(Track &v,NSDictionary *t){
  v.mix.gain=[t[@"gain"] floatValue];v.mix.pan=[t[@"pan"] floatValue];
  v.mix.mute=[t[@"mute"] boolValue];v.mix.solo=[t[@"solo"] boolValue];
 }
 std::unique_ptr<Track> prepareTrack(NSDictionary *t){
- auto v=std::make_unique<Track>();syncMix(*v,t);
+ auto v=std::make_unique<Track>(nextID++);syncMix(*v,t);
  if([t[@"kind"] isEqual:@"sample"])decode(*v,t[@"source"]);
  else{
   auto &au=v->instrument;
@@ -142,7 +143,7 @@ void replaceProject(RelayProject *next){
  std::unique_ptr<Track> staged[32];
  for(unsigned i=0;i<next.tracks.count;i++)staged[i]=prepareTrack(next.tracks[i]);
  if(output)check(AudioOutputUnitStop(output),@"Stop playback");
- midiTarget=nullptr;while(midiReaders.load())usleep(100);
+ input.selected=0;input.clear();
  published=0;
  for(int i=0;i<32;i++)voices[i]=std::move(staged[i]);
  project=next;published=next.tracks.count;focusTrack();frames=0;
@@ -151,7 +152,7 @@ void replaceProject(RelayProject *next){
 void removeTrack(NSInteger i){
   require(i>=0&&i<published.load(),@"Unknown track");
   if(output)check(AudioOutputUnitStop(output),@"Pause");
-  midiTarget=nullptr;while(midiReaders.load())usleep(100);
+  if(i==selected())input.selected=0;
   [project.tracks removeObjectAtIndex:i];
   --published;
   for(unsigned j=i;j<published;j++)voices[j]=std::move(voices[j+1]);

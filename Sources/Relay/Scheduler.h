@@ -39,7 +39,7 @@ struct MidiEvent {
     uint64_t time;
     uint32_t word;
     uint32_t source;
-    uint64_t sequence;
+    uint64_t sequence, target;
     bool operator<(const MidiEvent &other) const {
         return time == other.time ? sequence > other.sequence : time > other.time;
     }
@@ -53,7 +53,7 @@ public:
     std::atomic<unsigned> drops{0};
     std::atomic<bool> panic{false};
 
-    void push(uint32_t word, uint64_t time = 0, uint32_t source = 0) {
+    void push(uint32_t word, uint64_t time = 0, uint32_t source = 0, uint64_t target = 0) {
         if (writing.test_and_set()) {
             overflow();
             return;
@@ -61,7 +61,7 @@ public:
         auto h = head.load();
         if (h - consumed.load() >= capacity) overflow();
         else {
-            incoming[h % capacity] = {time, word, source, h};
+            incoming[h % capacity] = {time, word, source, h, target};
             head = h + 1;
         }
         writing.clear();

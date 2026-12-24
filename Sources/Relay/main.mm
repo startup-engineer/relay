@@ -39,19 +39,13 @@ static int sources;
 static Instrument standalone;
 #include "Midi.h"
 #include <mach/mach_time.h>
-static MidiInbox standaloneInbox;
+static MidiRouter input;
+static MidiEndpoint standalonePort(1);
 static MidiClock midiClock;
 static MidiBlock liveBlock(const AudioTimeStamp *ts,UInt32 n){
  const auto host=ts&&(ts->mFlags&kAudioTimeStampHostTimeValid)?ts->mHostTime:0;
  return midiClock.block(host,mach_absolute_time(),n);
 }
-static void sendMidi(MidiInbox &box,AudioUnit au,MidiBlock block){
- box.drain(block,[au](unsigned s,unsigned key,unsigned value,unsigned offset){
-  return MusicDeviceMIDIEvent(au,s,key,value,offset);
- });
-}
-static std::atomic<MidiInbox*> midiTarget{nullptr};
-static std::atomic<int> midiReaders{0};
 static OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp*,UInt32,AudioBufferList*);
 int main(int argc,char **argv){@autoreleasepool{
  @try{
@@ -70,7 +64,10 @@ static std::vector<float> ring;
 static MIDIClientRef midi;
 static MIDIPortRef inputPort;
 static OSStatus render(void*,AudioUnitRenderActionFlags *flags,const AudioTimeStamp *ts,UInt32,UInt32 n,AudioBufferList *io){
- if(!desktop)sendMidi(standaloneInbox,standalone.unit,liveBlock(ts,n));
+ if(!desktop)input.render(liveBlock(ts,n),1,[](unsigned) -> MidiEndpoint& {return standalonePort;},
+  [](unsigned,unsigned s,unsigned d,unsigned v,unsigned offset){
+   return MusicDeviceMIDIEvent(standalone.unit,s,d,v,offset);
+  });
  OSStatus err=desktop?mixTracks(flags,ts,n,io):AudioUnitRender(standalone.unit,flags,ts,0,n,io);
  if(err||io->mNumberBuffers!=2)return err;
  auto index=frames.load(std::memory_order_relaxed);
@@ -100,6 +97,7 @@ static void connectAudio(){
  check(AudioUnitInitialize(output),@"Output init");
 }
 static void connectMIDI(){
+ if(!desktop)input.selected=standalonePort.id;
  if(MIDIClientCreate(CFSTR("Relay"),nullptr,nullptr,&midi))return;
  if(MIDIInputPortCreateWithProtocol(midi,CFSTR("Keyboard"),kMIDIProtocol_1_0,&inputPort,^(const MIDIEventList *events,void *source){
   const MIDIEventPacket *p=&events->packet[0];
@@ -108,15 +106,12 @@ static void connectMIDI(){
    for(UInt32 j=0;j<p->wordCount;){
     UInt32 w=p->words[j],type=w>>28;j+=lengths[type];
     if(type==2){
-     ++midiReaders;
-     auto box=desktop?midiTarget.load():&standaloneInbox;
-     if(box)box->push(w,p->timeStamp?p->timeStamp:mach_absolute_time(),uint32_t(uintptr_t(source)));
-     --midiReaders;
+     input.receive(w,p->timeStamp?p->timeStamp:mach_absolute_time(),uint32_t(uintptr_t(source)));
     }
    }
   }
  }))return;
- for(ItemCount i=0;i<MIDIGetNumberOfSources();i++){
+ for(ItemCount i=0;i<MIDIGetNumberOfSources()&&i<64;i++){
   auto src=MIDIGetSource(i);
   if(src&&!MIDIPortConnectSource(inputPort,src,reinterpret_cast<void*>(uintptr_t(i))))sources++;
  }

@@ -19,16 +19,37 @@ int main(){
  queue.dispatch(next,deliver);
  assert(observed.size()==5&&observed.back()==100);
  puts("PASS: host clock, stable ordering, late, future and boundary offsets");
- MidiInbox box;
+ MidiRouter router;
+ MidiEndpoint a(10),b(20);
+ auto port=[&](unsigned i)->MidiEndpoint&{return i?b:a;};
  std::vector<unsigned> sent;
- auto record=[&](unsigned s,unsigned k,unsigned v,unsigned){sent.push_back((s<<16)|(k<<8)|v);return 0;};
- box.push(0x20914050);box.push(0x20914000);box.drain({0,1,64},record);
- assert(sent.size()==2&&sent.back()==0x814000&&!box.held[1][64]);
- box.push(0x20914050);box.push(0x20914050);box.drain({0,1,64},record);
- assert(sent.size()==5&&sent[3]==0x814000);
- box.panic=true;box.drain({0,1,64},record);
- assert(!box.held[1][64]&&sent[5]==0xb14000&&sent.back()==0xb17800);
- for(unsigned i=0;i<=MidiInbox::capacity;i++)box.push(0x20914050);
- assert(box.drops==1);box.drain({0,1,64},record);
- puts("PASS: MIDI release, repeated key, pedal reset, panic and overflow");
+ auto render=[&]{
+  router.render({0,1,64},2,port,[&](unsigned i,unsigned s,unsigned k,unsigned v,unsigned offset){
+   sent.push_back((i<<24)|(s<<16)|(k<<8)|v);return 0;
+  });
+ };
+ auto event=[&](unsigned w,unsigned source=0){router.receive(w,0,source);};
+ router.selected=10;
+ event(0x20914050);event(0x20914050);
+ router.selected=20;
+ event(0x20914050,1);render();
+ assert(sent.size()==3&&router.held==3&&a.on==2&&b.on==1);
+ event(0x20914000,1);event(0x20814000);render();
+ assert(sent[3]==0x1814000&&sent[4]==0x814000&&router.held==1);
+ event(0x20b1407f);event(0x20814000);render();
+ assert(sent[5]==0xb1407f&&sent[6]==0x1b1407f&&a.off==2);
+ router.selected=0;event(0x20b14000);render();
+ assert(sent[sent.size()-2]==0xb14000&&sent.back()==0x1b14000);
+ event(0x20814000);render();assert(router.unmatched==1);
+ router.selected=10;
+ for(int i=0;i<10000;i++){
+  event(0x20914050);event(0x20914000);
+  if(i%64==63)render();
+ }
+ render();assert(a.on==a.off&&router.held==0&&router.drops==0);
+ event(0x20914050);render();router.panic=true;render();
+ assert(!router.held&&router.resets==1&&sent.back()==0x1b17800);
+ for(unsigned i=0;i<=Scheduler::capacity;i++)event(0x20914050);
+ assert(router.drops==1);render();assert(!router.held&&router.resets==2);
+ puts("PASS: overlap, source ownership, track switch, sustain, rapid repeats, panic and overflow");
 }

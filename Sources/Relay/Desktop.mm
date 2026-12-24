@@ -66,7 +66,7 @@ static void alert(NSString *message){
 @end
 static Studio *studio;
 static void stopNotes(){
- for(unsigned i=0;i<engine.published;i++)engine.voices[i]->inbox.panic=true;
+ input.panic=true;
  activity.stringValue=@"Panic   /   Released MIDI notes and sustain";
 }
 static id desktopCommand(NSDictionary *q){
@@ -77,9 +77,9 @@ static id desktopCommand(NSDictionary *q){
  if([op isEqual:@"status"]||[op isEqual:@"tracks"]){
   NSMutableArray *rows=[NSMutableArray array];
   for(NSDictionary *t in engine.project.tracks)[rows addObject:[t dictionaryWithValuesForKeys:@[@"id",@"kind",@"source",@"name",@"mute",@"solo",@"gain",@"pan"]]];
-  auto box=midiTarget.load();
+  auto box=input.selected.load()?&engine.current()->port:nullptr;
   return @{@"midiOn":@(box?box->on.load():0),@"midiOff":@(box?box->off.load():0),
-   @"midiDrops":@(box?box->drops.load():0),@"midiErrors":@(box?box->failures.load():0),@"peak":@(engine.masterPeak.load()),@"tracks":rows,@"selected":engine.project.selected,@"plugin":au&&au->plugin?au->plugin:@"",@"parameters":@(au?au->params.count:0),@"audio":@(output!=nullptr),@"rate":@(rate),@"frames":@(frames.load()),@"midiSources":@(sources),@"pid":@(getpid()),@"dirty":@(dirty)};
+   @"midiDrops":@(input.drops.load()),@"held":@(input.held.load()),@"unmatched":@(input.unmatched.load()),@"resets":@(input.resets.load()),@"midiErrors":@(box?box->failures.load():0),@"peak":@(engine.masterPeak.load()),@"tracks":rows,@"selected":engine.project.selected,@"plugin":au&&au->plugin?au->plugin:@"",@"parameters":@(au?au->params.count:0),@"audio":@(output!=nullptr),@"rate":@(rate),@"frames":@(frames.load()),@"midiSources":@(sources),@"pid":@(getpid()),@"dirty":@(dirty)};
  }
  if([op isEqual:@"select"]){
   require([[engine.project.tracks valueForKey:@"id"] containsObject:q[@"track"]],@"Unknown track");
@@ -256,7 +256,7 @@ static void buildWindow(){
  activity=label(v,@"Session ready",NSMakeRect(122,553,804,26),14,white);
  [studio refresh];[mainWindow center];[mainWindow makeKeyAndOrderFront:nil];[NSApp activateIgnoringOtherApps:YES];
  [NSTimer scheduledTimerWithTimeInterval:0.06 repeats:YES block:^(NSTimer *timer){
-  auto box=midiTarget.load();
+  auto box=input.selected.load()?&engine.current()->port:nullptr;
   counts.stringValue=box?[NSString stringWithFormat:@"MIDI   %u on   /   %u off",box->on.load(),box->off.load()]:@"No MIDI target";
   master.stringValue=output?[NSString stringWithFormat:@"%.0f Hz     /     %d MIDI sources     /     MASTER   %.1f dBFS",rate,sources,20*log10(std::max(.00001f,engine.masterPeak.load()))]:@"Audio unavailable   /   Reopen Relay to retry";
   for(NSView *row in [scroll.documentView subviews])
