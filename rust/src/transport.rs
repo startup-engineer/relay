@@ -47,6 +47,7 @@ pub struct RenderCursor {
 }
 
 #[derive(Debug, PartialEq, Eq)]
+#[repr(C)]
 pub struct Block {
     pub start: u64,
     pub running: bool,
@@ -72,6 +73,10 @@ pub fn transport() -> (Controller, RenderCursor) {
 }
 
 impl Controller {
+    pub fn bpm(&self) -> u16 {
+        ((self.0.request.load(SeqCst) >> 2) & BPM_MASK) as u16
+    }
+
     pub fn mode(&self) -> Mode {
         Mode::from_request(self.0.request.load(SeqCst))
     }

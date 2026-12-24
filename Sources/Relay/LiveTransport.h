@@ -1,0 +1,48 @@
+#pragma once
+#include <cstdint>
+
+struct RustController;
+struct RustCursor;
+struct TransportEndpoints { RustController *control; RustCursor *render; };
+enum class TransportMode : uint64_t { Stopped, Playing, Paused };
+struct TransportBlock { uint64_t start; bool running, rewind; uint16_t bpm; };
+static_assert(sizeof(TransportBlock)==16);
+
+extern "C" {
+ TransportEndpoints relay_transport_create();
+ void relay_transport_destroy(TransportEndpoints);
+ TransportMode relay_transport_mode(const RustController *);
+ uint16_t relay_transport_bpm(const RustController *);
+ bool relay_transport_set_tempo(RustController *,unsigned);
+ void relay_transport_play(RustController *);
+ void relay_transport_pause(RustController *);
+ void relay_transport_stop(RustController *);
+ uint64_t relay_transport_position(const RustController *);
+ double relay_transport_display(const RustController *,uint64_t,double);
+ TransportBlock relay_transport_advance(RustCursor *,unsigned,uint64_t);
+}
+
+class Transport {
+    const TransportEndpoints endpoints=relay_transport_create();
+public:
+    using Mode=TransportMode;
+    using Block=TransportBlock;
+    Transport()=default;
+    Transport(const Transport &)=delete;
+    ~Transport(){relay_transport_destroy(endpoints);}
+    static bool validTempo(unsigned value){return value>=30&&value<=300;}
+    unsigned bpm() const {return relay_transport_bpm(endpoints.control);}
+    bool setTempo(unsigned value){return relay_transport_set_tempo(endpoints.control,value);}
+    Mode mode() const {return relay_transport_mode(endpoints.control);}
+    bool running() const {return mode()==Mode::Playing;}
+    void play(){relay_transport_play(endpoints.control);}
+    void pause(){relay_transport_pause(endpoints.control);}
+    void stop(){relay_transport_stop(endpoints.control);}
+    uint64_t position() const {return relay_transport_position(endpoints.control);}
+    double displayFrame(uint64_t target,double scale) const {
+        return relay_transport_display(endpoints.control,target,scale);
+    }
+    Block advance(unsigned frames,uint64_t presentation=0){
+        return relay_transport_advance(endpoints.render,frames,presentation);
+    }
+};

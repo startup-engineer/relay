@@ -4,6 +4,9 @@
 #include <algorithm>
 #include <cstdint>
 
+#ifdef RELAY_RUST
+#include "LiveTransport.h"
+#else
 // One control thread, one audio thread. A generation preserves a stop/rewind
 // even if Play is requested again before the next callback.
 class Transport {
@@ -91,3 +94,4 @@ public:
         return block;
     }
 };
+#endif
