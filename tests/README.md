@@ -112,3 +112,15 @@ The summary reports medians of each trial's statistic, including its worst
 scroll step. Use the same machine and project for both builds.
 
 Run `make test-coremidi` on a Mac with CoreMIDI access and fewer than 64 connected sources. Keep other devices connected during the test. It adds and removes a temporary silent MIDI source twice, without opening an audio host.
+
+### Agent navigation
+
+Run both desktop-clicks targets via `make test-all RELAY_NO_HOST=1`. They drive the
+same dispatcher and window as the desktop, including deterministic display times,
+manual interruption, cancellation receipts, visual-only fader offsets and stale
+revisions. The CLI fixture checks serialization without acquiring the live host.
+For a live sampler session, record the selected ID, revision, transport mode,
+render overruns and timeline gaps. Try a combined reveal and zoom in both
+directions, interrupt one gesture, inspect the sampler and return to Fit.
+Check that playback continues, selection and revision stay fixed and the number
+of long frames does not increase. Measure live AU editor creation separately.

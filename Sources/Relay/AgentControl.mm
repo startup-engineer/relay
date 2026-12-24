@@ -199,12 +199,13 @@ static id dispatchDesktop(NSDictionary *q){
            @"uiActions":uiFields(),@"fields":@{@"ui":@[@"action",@"revision?"],@"project-open":@[@"path",@"discard?"],@"project-new":@[@"discard?"],@"project-save-as":@[@"path"],
              @"track-add":@[@"kind",@"source"],@"track-rename":@[@"track",@"name"],@"track-move":@[@"track",@"index"],
              @"track":@[@"track"],@"track-remove":@[@"track"],@"sampler-preview":@[@"track",@"slice"],
-             @"track-mix":@[@"track",@"gain?",@"pan?",@"mute?",@"solo?",@"loop?"],
+             @"track-mix":@[@"track",@"gain?",@"pan?",@"mute?",@"solo?",@"loop?",@"duration?",@"beats?",@"ease?"],
              @"sampler-set":@[@"track",@"cuts?",@"divisions?",@"rootKey?",@"choke?"],@"operation":@[@"operation"]}};
  }
  if([op isEqual:@"ui"])return uiCommand(q);
  if([op isEqual:@"operation"]){
   NSString *token=textField(q,@"operation");
+  if(auto receipt=motionReceipt(token))return receipt;
   for(NSDictionary *r in operations)if([r[@"operation"] isEqual:token])return r;
   expect(false,@"not_found",@"Unknown or expired operation");
  }

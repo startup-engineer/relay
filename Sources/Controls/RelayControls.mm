@@ -154,7 +154,7 @@ static bool isTransport(RelayKey role){
 -(CGFloat)knobThickness{return _pan?11:10;}
 -(NSRect)knobRectFlipped:(BOOL)flipped{
  auto bounds=self.controlView.bounds;
- double fraction=(self.doubleValue-self.minValue)/(self.maxValue-self.minValue);
+ double fraction=(self.doubleValue+((RelayFader*)self.controlView).visualOffset-self.minValue)/(self.maxValue-self.minValue);
  CGFloat width=self.knobThickness;
  return NSMakeRect(round(fraction*(NSWidth(bounds)-width)),0,width,NSHeight(bounds));
 }
@@ -174,6 +174,10 @@ static bool isTransport(RelayKey role){
 }
 @end
 @implementation RelayFader
+-(void)setVisualOffset:(double)value{
+ if(value==_visualOffset)return;
+ _visualOffset=value;self.needsDisplay=YES;
+}
 +(Class)cellClass{return RelayFaderCell.class;}
 -(instancetype)initWithFrame:(NSRect)frame pan:(BOOL)pan{
  if(!(self=[super initWithFrame:frame]))return nil;

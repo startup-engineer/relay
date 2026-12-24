@@ -10,7 +10,7 @@ struct DesktopStats {
  // Stage records contain only counters. Build dictionaries on a status read
  // or a slow display interval, never for each lane draw or parameter.
  enum Stage { Instantiate, Initialize, Catalog, Restore, Snapshot, ReadParameters,
-              Editor, Dispose, Refresh, LanePaint, StageCount };
+              Editor, Dispose, Refresh, LanePaint, Motion, StageCount };
  struct Timer {
   DesktopStats &stats;
   Stage stage;
@@ -91,7 +91,7 @@ struct DesktopStats {
 private:
  static NSString *name(unsigned i){
   static NSString *const names[]={@"auInstantiate",@"auInitialize",@"auCatalog",@"auRestore",
-    @"auSnapshot",@"auReadParameters",@"auEditor",@"auDispose",@"refresh",@"lanePaint"};
+    @"auSnapshot",@"auReadParameters",@"auEditor",@"auDispose",@"refresh",@"lanePaint",@"motion"};
   static_assert(sizeof(names)/sizeof(*names)==StageCount);
   return names[i];
  }
