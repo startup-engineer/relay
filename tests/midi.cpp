@@ -52,4 +52,39 @@ int main(){
  for(unsigned i=0;i<=Scheduler::capacity;i++)event(0x20914050);
  assert(router.drops==1);render();assert(!router.held&&router.resets==2);
  puts("PASS: overlap, source ownership, track switch, sustain, rapid repeats, panic and overflow");
+ // A queued event keeps its destination, even across a focus change before render.
+ MidiRouter scheduled;
+ MidiEndpoint original(1),replacement(2);
+ MidiEndpoint *active=&original;
+ auto single=[&](unsigned)->MidiEndpoint&{return *active;};
+ std::vector<unsigned> offsets;
+ auto sink=[&](unsigned,unsigned,unsigned,unsigned,unsigned frame){
+  offsets.push_back(frame);return 0;
+ };
+ scheduled.selected=1;
+ scheduled.receive(0x20904040,107,0);
+ scheduled.selected=0;
+ scheduled.receive(0x20804000,164,0);
+ scheduled.render({100,1,64},1,single,sink);
+ assert(original.on==1&&scheduled.held==1&&offsets[0]==7);
+ scheduled.render({164,1,64},1,single,sink);
+ assert(original.off==1&&scheduled.held==0&&offsets[1]==0);
+
+ // Reusing the same graph slot cannot retarget a previous track's release.
+ scheduled.selected=1;
+ scheduled.receive(0x20904040,0,0);
+ scheduled.render({228,1,64},1,single,sink);
+ active=&replacement;
+ scheduled.selected=2;
+ scheduled.receive(0x20804000,0,0);
+ scheduled.render({292,1,64},1,single,sink);
+ assert(scheduled.held==0&&replacement.off==0&&offsets.size()==3);
+
+ // An AU error requests recovery on the next buffer without retrying inline.
+ scheduled.receive(0x20904040,0,0);
+ scheduled.render({356,1,64},1,single,[](unsigned,unsigned,unsigned,unsigned,unsigned){return -1;});
+ assert(replacement.failures==1&&scheduled.panic);
+ scheduled.render({420,1,64},1,single,sink);
+ assert(scheduled.resets==1&&!scheduled.panic&&scheduled.held==0);
+ puts("PASS: routed offsets, retired track isolation and AU error recovery");
 }
