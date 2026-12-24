@@ -8,6 +8,8 @@ static NSString *noteName(unsigned key){
  uint64_t trackID;
  unsigned drag,litMask;
  Playhead *line;
+ NSBezierPath *waveform;
+ int displayedKey;
  SliceMap draft;
  NSTextField *heading,*hint;
  NSPopUpButton *first;
@@ -27,7 +29,9 @@ static SliceEditor *editorPanel;
  drag=0;
  self.hidden=!t||!t->sampler;
  if(self.hidden){trackID=0;return;}
+ if(trackID!=t->port.id)waveform=waveformPath(*t,NSMakeRect(16,57,872,82),872,0);
  trackID=t->port.id;
+ displayedKey=-2;
  if(!heading){
   line=playhead(self,50,120,white);
   heading=label(self,@"",NSMakeRect(16,15,355,24),15,white);
@@ -64,6 +68,8 @@ static SliceEditor *editorPanel;
  auto t=[self track];if(!t)return;
  auto &m=t->slices;
  int key=t->sampler->lastKey.load();
+ if(key==displayedKey)return;
+ displayedKey=key;
  useKey.enabled=key>=0;
  NSString *last=key<0?@"":[NSString stringWithFormat:@"    /    Last key %@ (%d)",noteName(key),key];
  hint.stringValue=[NSString stringWithFormat:@"Play %@–%@   ·   MIDI %u–%u%@",noteName(m.root),noteName(m.root+m.count-1),m.root,m.root+m.count-1,last];
@@ -128,10 +134,7 @@ static SliceEditor *editorPanel;
   }
  }
  [ink(mint)setFill];
- for(unsigned i=0;i<872;i++){
-  CGFloat h=std::clamp(t->waveform[i]*82.f,1.f,86.f);
-  NSRectFill(NSMakeRect(16+i,98-h/2,1,h));
- }
+ [waveform fill];
  for(unsigned i=1;i<m.count;i++){
   CGFloat x=16+width*m.edge[i];
   [ink(i==drag?white:0xf5bd7c)setFill];NSRectFill(NSMakeRect(x,50,1,120));

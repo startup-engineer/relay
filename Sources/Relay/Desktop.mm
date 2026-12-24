@@ -37,31 +37,13 @@ static void changed(NSString *message){
 static void alert(NSString *message){
  NSAlert *a=[NSAlert new];a.messageText=@"Relay";a.informativeText=message;[a runModal];
 }
+static void updateLabel(NSTextField *field,NSString *text){
+ if(![field.stringValue isEqualToString:text])field.stringValue=text;
+}
+#include "Monitor.mm"
 #include "Playhead.mm"
 #include "SliceEditor.mm"
 #include "PianoRoll.mm"
-@interface Monitor:Canvas
-@property NSInteger index;
-@property NSArray<NSNumber *> *peaks;
-@end
-@implementation Monitor
--(void)drawRect:(NSRect)rect{
- if(self.index<0||self.index>=engine.published.load())return;
- auto &v=*engine.voices[self.index];CGFloat w=self.bounds.size.width,h=self.bounds.size.height;
- [ink(0x111419)setFill];NSRectFill(self.bounds);
- if(self.peaks){
-  int x=v.pcm.empty()?0:w*v.position.load()/v.pcm.size();
-  for(unsigned i=0;i<self.peaks.count;i++){
-   CGFloat a=std::max(1.,self.peaks[i].doubleValue*(h-6));
-   [ink(i*3<x?mint:0x8898b9)setFill];NSRectFill(NSMakeRect(i*3,(h-a)/2,2,a));
-  }
-  [ink(white)setFill];NSRectFill(NSMakeRect(x,0,1,h));
- }else{
-  float peak=v.mix.peak.load();[ink(peak>=1?0xfa8268:mint)setFill];
-  NSRectFill(NSMakeRect(0,0,w*std::min(1.f,peak),h));
- }
-}
-@end
 @interface Studio:NSObject<NSApplicationDelegate,NSWindowDelegate>
 -(void)refresh;
 -(BOOL)saveAs:(id)sender;
@@ -151,12 +133,8 @@ static id desktopCommand(NSDictionary *q){
   button(row,v.instrument.unit?@"Editor":v.playing?@"Loop on":@"Loop off",NSMakeRect(238,41,94,31),@selector(play:),i);
   if(!v.instrument.unit){
    Monitor *wave=[[Monitor alloc]initWithFrame:NSMakeRect(346,14,164,50)];wave.index=i;
-   NSMutableArray *peaks=[NSMutableArray array];
-   for(int j=0;j<54;j++){
-    float a=0;for(size_t k=j*872/54;k<(j+1)*872/54;k++)a=std::max(a,v.waveform[k]);
-    [peaks addObject:@(a)];
-   }
-   wave.peaks=peaks;[row addSubview:wave];
+   wave.waveform=waveformPath(v,NSMakeRect(0,3,162,44),54,1);
+   [row addSubview:wave];
   }else label(row,active?@"MIDI input active":@"Select for MIDI",NSMakeRect(350,30,160,25),13,dim);
   for(int j=0;j<2;j++){
    NSString *key=j?@"pan":@"gain";
@@ -299,17 +277,22 @@ static void buildWindow(){
  load.toolTip=@"Average render time as a fraction of buffer duration. Overruns since launch.";
  [studio refresh];[mainWindow center];[mainWindow makeKeyAndOrderFront:nil];[NSApp activateIgnoringOtherApps:YES];
  [NSTimer scheduledTimerWithTimeInterval:0.06 repeats:YES block:^(NSTimer *timer){
+  if(rollWindow.occlusionState&NSWindowOcclusionStateVisible)[roll tick];
+  if(!(mainWindow.occlusionState&NSWindowOcclusionStateVisible))return;
   auto overruns=renderStats.overruns.load();
-  load.stringValue=[NSString stringWithFormat:@"DSP  %.1f%%     /     %llu overruns",renderStats.loadPermille.load()/10.,overruns];
-  load.textColor=ink(overruns?0xffca78:mint);
-  [editorPanel tick];if(rollWindow.visible)[roll tick];
+  updateLabel(load,[NSString stringWithFormat:@"DSP  %.1f%%     /     %llu overruns",renderStats.loadPermille.load()/10.,overruns]);
+  if(overruns&&![load.textColor isEqual:ink(0xffca78)])load.textColor=ink(0xffca78);
+  [editorPanel tick];
   auto box=input.selected.load()?&engine.current()->port:nullptr;
   double seconds=engine.transport.position()/rate;
-  clockLabel.stringValue=[NSString stringWithFormat:@"%@  %02d:%05.2f",engine.transport.running()?@"▶":@"Ⅱ",int(seconds/60),fmod(seconds,60)];
-  counts.stringValue=box?[NSString stringWithFormat:@"MIDI   %u on   /   %u off",box->on.load(),box->off.load()]:@"No MIDI target";
-  master.stringValue=output?[NSString stringWithFormat:@"%.0f Hz     /     %d MIDI sources     /     MASTER   %.1f dBFS",rate,sources,20*log10(std::max(.00001f,engine.masterPeak.load()))]:@"Audio unavailable   /   Reopen Relay to retry";
-  for(NSView *row in [scroll.documentView subviews])
-   for(NSView *m in row.subviews)if([m isKindOfClass:Monitor.class])m.needsDisplay=YES;
+  updateLabel(clockLabel,[NSString stringWithFormat:@"%@  %02d:%05.2f",engine.transport.running()?@"▶":@"Ⅱ",int(seconds/60),fmod(seconds,60)]);
+  updateLabel(counts,box?[NSString stringWithFormat:@"MIDI   %u on   /   %u off",box->on.load(),box->off.load()]:@"No MIDI target");
+  updateLabel(master,output?[NSString stringWithFormat:@"%.0f Hz     /     %d MIDI sources     /     MASTER   %.1f dBFS",rate,sources,20*log10(std::max(.00001f,engine.masterPeak.load()))]:@"Audio unavailable   /   Reopen Relay to retry");
+  NSRect visible=scroll.documentVisibleRect;
+  for(NSView *row in [scroll.documentView subviews]){
+   if(!NSIntersectsRect(row.frame,visible))continue;
+   for(NSView *m in row.subviews)if([m isKindOfClass:Monitor.class])[(Monitor*)m tick];
+  }
   for(unsigned i=0;i<engine.published;i++)if(engine.voices[i]->error.load())master.stringValue=[NSString stringWithFormat:@"Track %d render error %d",i+1,engine.voices[i]->error.load()];
  }];
 }

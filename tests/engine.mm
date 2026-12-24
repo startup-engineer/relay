@@ -53,6 +53,8 @@ int main(int argc,char **argv){@autoreleasepool{
  desktop=true;engine.project=[RelayProject new];NSString *path=@(argv[1]);
  engine.addTrack(path,@"sample");engine.addTrack(path,@"sample");
  assert(engine.published==2&&engine.voices[0]->pcm.size()>0);
+ auto pathPreview=waveformPath(*engine.current(),NSMakeRect(0,3,162,44),54,1);
+ assert(NSWidth(pathPreview.bounds)==161&&NSHeight(pathPreview.bounds)==1);
  engine.transport.play();engine.voices[0]->playing=true;engine.voices[1]->playing=true;
  engine.voices[0]->pcm[0]=.25;engine.voices[1]->pcm[0]=.5;
  float left[256],right[256];
