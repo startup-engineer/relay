@@ -67,8 +67,14 @@ int main(int argc,char **argv){@autoreleasepool{
  struct {UInt32 count;AudioBuffer ch[2];} buf={2,{{1,sizeof(left),left},{1,sizeof(right),right}}};
  assert(!mixTracks(nullptr,nullptr,256,(AudioBufferList*)&buf));
  assert(fabs(left[0]-.45)<.0001&&right[0]==0);
+ // A loop-only track must wake for a preview then return to the loop.
+ auto &loop=*engine.voices[0];
+ loop.sampler->preview(0);
+ assert(!mixTracks(nullptr,nullptr,32,(AudioBufferList*)&buf));
+ assert(loop.sampler->triggerCount==1&&loop.sampler->idle()&&left[0]>.45f);
+ assert(!mixTracks(nullptr,nullptr,32,(AudioBufferList*)&buf)&&fabs(left[0]-.45)<.0001);
  engine.transport.pause();assert(!mixTracks(nullptr,nullptr,31,(AudioBufferList*)&buf));
- assert(left[0]==0&&engine.transport.position()==256);
+ assert(left[0]==0&&engine.transport.position()==320);
  engine.transport.stop();assert(!mixTracks(nullptr,nullptr,21,(AudioBufferList*)&buf));
  assert(engine.transport.position()==0);
  SliceMap cuts;cuts.root=60;assert(cuts.divide(4));
