@@ -121,6 +121,11 @@ impl PublishedPlayer {
         &mut self.player
     }
 
+    /// Continue this block after returning to the host. Never claim a new edit here.
+    pub fn until(&mut self, exclusive: u32, emit: impl FnMut(Event)) {
+        self.player.until(exclusive, emit);
+    }
+
     /// Claim at most one update per callback. No allocation, locking or retries.
     pub fn begin(
         &mut self,
@@ -226,11 +231,14 @@ mod tests {
             rewind: false,
             bpm: 120,
         };
-        let mut schedule = rx.begin(&b, 48000., false, |_| panic!());
+        rx.until(128, |_| panic!());
+        assert!(rx.begin(&b, 48000., false, |_| panic!()).active());
         tx.publish(&fixture(true));
         tx.publish(&Clip::compile(1, false, true, &[]).unwrap());
         let mut events = Vec::new();
-        schedule.until(128, |e| events.push(e));
+        rx.until(0, |_| panic!());
+        rx.until(1, |e| events.push(e));
+        rx.until(128, |_| panic!());
         assert_eq!(
             events,
             [Event {

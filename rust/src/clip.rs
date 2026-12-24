@@ -108,7 +108,17 @@ pub struct Event {
     pub offset: u32,
 }
 
+// Owned position within the current block. No borrowed clip or callback crosses
+// the host boundary between successive live MIDI offsets.
+struct Cursor {
+    clock: BeatClock,
+    base: u64,
+    start: u64,
+    next: usize,
+}
+
 pub struct ClipPlayer {
+    cursor: Option<Cursor>,
     clip: Clip,
     held: u128,
     changed: bool,
@@ -118,6 +128,7 @@ impl ClipPlayer {
     pub fn new(clip: Clip) -> Self {
         Self {
             clip,
+            cursor: None,
             held: 0,
             changed: false,
         }
@@ -125,6 +136,7 @@ impl ClipPlayer {
 
     /// Call between blocks. The next block releases previously held notes.
     pub fn replace(&mut self, clip: Clip) {
+        self.cursor = None;
         self.clip = clip;
         self.changed = true;
     }
@@ -153,69 +165,58 @@ impl ClipPlayer {
             }
         }
         self.changed = false;
-        let first = clock.map_or(0, |c| c.lower(block.start));
-        // Include the previous cycle's final release at a shared boundary.
-        let base = if clip.looping {
-            first.saturating_sub(1) / clip.length * clip.length
-        } else {
-            0
-        };
-        let next =
-            clip.edges[..clip.len].partition_point(|edge| u64::from(edge.tick) < first - base);
-        Schedule {
-            clip,
-            held: &mut self.held,
-            clock,
-            base,
-            start: block.start,
-            next,
-        }
+        self.cursor = clock.map(|clock| {
+            let first = clock.lower(block.start);
+            // Include the previous cycle's final release at a shared boundary.
+            let base = if clip.looping {
+                first.saturating_sub(1) / clip.length * clip.length
+            } else {
+                0
+            };
+            let next =
+                clip.edges[..clip.len].partition_point(|edge| u64::from(edge.tick) < first - base);
+            Cursor {
+                clock,
+                base,
+                start: block.start,
+                next,
+            }
+        });
+        Schedule(self)
     }
-}
 
-pub struct Schedule<'a> {
-    clip: &'a Clip,
-    held: &'a mut u128,
-    clock: Option<BeatClock>,
-    base: u64,
-    start: u64,
-    next: usize,
-}
-
-impl Schedule<'_> {
-    /// Drain offsets strictly below the limit, allowing live input to be interleaved.
-    pub fn until(&mut self, exclusive: u32, mut emit: impl FnMut(Event)) {
-        let Some(clock) = self.clock else {
+    fn until(&mut self, exclusive: u32, mut emit: impl FnMut(Event)) {
+        let Some(cursor) = self.cursor.as_mut() else {
             return;
         };
         loop {
-            if self.next == self.clip.len {
+            if cursor.next == self.clip.len {
                 if !self.clip.looping {
                     return;
                 }
-                let Some(next) = self.base.checked_add(self.clip.length) else {
+                let Some(next) = cursor.base.checked_add(self.clip.length) else {
                     return;
                 };
-                self.base = next;
-                self.next = 0;
+                cursor.base = next;
+                cursor.next = 0;
             }
-            let edge = self.clip.edges[self.next];
-            let Some(tick) = self.base.checked_add(u64::from(edge.tick)) else {
+            let edge = self.clip.edges[cursor.next];
+            let Some(tick) = cursor.base.checked_add(u64::from(edge.tick)) else {
                 return;
             };
-            let offset = clock.frame(tick).saturating_sub(self.start);
+            let offset = cursor.clock.frame(tick).saturating_sub(cursor.start);
             if offset >= u64::from(exclusive) {
                 return;
             }
-            self.next += 1;
+            cursor.next += 1;
             let bit = 1u128 << edge.key;
             if edge.velocity == 0 {
-                if *self.held & bit == 0 {
+                if self.held & bit == 0 {
                     continue;
                 }
-                *self.held &= !bit;
+                self.held &= !bit;
             } else {
-                *self.held |= bit;
+                self.held |= bit;
             }
             emit(Event {
                 key: edge.key,
@@ -223,5 +224,18 @@ impl Schedule<'_> {
                 offset: offset as u32,
             });
         }
+    }
+}
+
+pub struct Schedule<'a>(&'a mut ClipPlayer);
+
+impl Schedule<'_> {
+    pub fn active(&self) -> bool {
+        self.0.cursor.is_some()
+    }
+
+    /// Drain offsets strictly below the limit, allowing live input to be interleaved.
+    pub fn until(&mut self, exclusive: u32, emit: impl FnMut(Event)) {
+        self.0.until(exclusive, emit);
     }
 }
