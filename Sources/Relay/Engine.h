@@ -1,3 +1,4 @@
+#include "Sampler.h"
 #include "Transport.h"
 #import "Project.h"
 #include <memory>
@@ -12,6 +13,13 @@ struct Track {
  explicit Track(uint64_t id):port(id){}
  MixChannel mix;
  std::vector<float> pcm;
+ SliceMap slices; // main thread only
+ std::unique_ptr<Sampler> sampler;
+ unsigned length() const {return unsigned(pcm.size()/2);}
+ bool edit(const SliceMap &map){
+  if(!sampler || !map.valid(length()))return false;
+  slices=map;sampler->publish(slices);return true;
+ }
  std::atomic<bool> playing{false};
  std::atomic<uint64_t> position{0};
  std::atomic<int> error{0};
@@ -41,6 +49,10 @@ OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n
  unsigned count=published.load();bool solo=false;
  input.render(block,count,[&](unsigned i)->MidiEndpoint&{return voices[i]->port;},
   [&](unsigned i,unsigned s,unsigned d,unsigned value,unsigned offset){
+   if(auto *sampler=voices[i]->sampler.get()){
+    sampler->midi(s,d,value,offset);
+    return OSStatus(noErr);
+   }
    auto au=voices[i]->instrument.unit;
    return au?MusicDeviceMIDIEvent(au,s,d,value,offset):kAudio_ParamError;
   });
@@ -56,14 +68,20 @@ OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n
    if(e||(f&kAudioUnitRenderAction_OutputIsSilence)){v.mix.peak=0;continue;}
    a=(float*)buf.ch[0].mData;b=(float*)buf.ch[1].mData;
    if(!a||!b)continue;
-  }else if(timeline.running&&v.playing.load()&&!v.pcm.empty()){
+  }else{
+   if(timeline.rewind){v.position=0;v.sampler->stop();}
+   if(timeline.running&&v.playing.load()){
    auto pos=timeline.start%(v.pcm.size()/2)*2;
    for(unsigned j=0;j<n;j++){
     a[j]=v.pcm[pos++];b[j]=v.pcm[pos++];
     if(pos==v.pcm.size())pos=0;
    }
    v.position=pos;
-  }else{if(timeline.rewind)v.position=0;v.mix.peak=0;continue;}
+   }else{
+    std::fill_n(a,n,0);std::fill_n(b,n,0);
+   }
+   v.sampler->render(v.pcm.data(),v.length(),a,b,n,unsigned(rate*.001));
+  }
   v.mix.sum(a,b,left,right,n,solo);
  }
  float high=0;
@@ -98,7 +116,7 @@ Track *current(){
 }
 void focusTrack(){
  Track *v=current();
- input.selected=v&&v->instrument.unit?v->port.id:0;
+ input.selected=v?v->port.id:0;
 }
 void syncMix(Track &v,NSDictionary *t){
  v.mix.gain=[t[@"gain"] floatValue];v.mix.pan=[t[@"pan"] floatValue];
@@ -106,7 +124,25 @@ void syncMix(Track &v,NSDictionary *t){
 }
 std::unique_ptr<Track> prepareTrack(NSDictionary *t){
  auto v=std::make_unique<Track>(nextID++);syncMix(*v,t);
- if([t[@"kind"] isEqual:@"sample"])decode(*v,t[@"source"]);
+ if([t[@"kind"] isEqual:@"sample"]){
+  decode(*v,t[@"source"]);
+  v->sampler=std::make_unique<Sampler>();
+  SliceMap map;
+  if(t[@"cuts"]){
+   NSArray *cuts=t[@"cuts"];
+   require([cuts isKindOfClass:NSArray.class]&&cuts.count>=2&&cuts.count<=SliceMap::limit+1,@"Invalid slice count");
+   map.count=unsigned(cuts.count-1);
+   NSNumber *rootKey=t[@"rootKey"];
+   require([rootKey isKindOfClass:NSNumber.class]&&rootKey.doubleValue==rootKey.unsignedIntValue,@"Invalid first key");
+   map.root=rootKey.unsignedIntValue;
+   for(unsigned j=0;j<cuts.count;j++){
+    require([cuts[j] isKindOfClass:NSNumber.class],@"Invalid slice position");
+    map.edge[j]=[cuts[j] doubleValue];
+   }
+  }
+  require(v->edit(map),@"Invalid slice boundaries or keyboard range");
+  v->playing=[t[@"loopEnabled"] boolValue];
+ }
  else{
   auto &au=v->instrument;
   au.load(t[@"source"]);
@@ -130,7 +166,14 @@ void addTrack(NSString *source,NSString *kind){
 }
 void saveProject(NSString *path){
   for(unsigned i=0;i<published;i++){
-   Track &v=*voices[i];if(!v.instrument.unit)continue;
+   Track &v=*voices[i];
+   if(v.sampler){
+    NSMutableDictionary *t=project.tracks[i];
+    NSMutableArray *cuts=[NSMutableArray array];
+    for(unsigned j=0;j<=v.slices.count;j++)[cuts addObject:@(v.slices.edge[j])];
+    t[@"cuts"]=[cuts copy];t[@"rootKey"]=@(v.slices.root);t[@"loopEnabled"]=@(v.playing.load());
+    continue;
+   }
    auto &au=v.instrument;
    auto t=project.tracks[i];t[@"state"]=au.snapshot();
    NSMutableDictionary *values=[NSMutableDictionary dictionary];

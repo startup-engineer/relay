@@ -67,6 +67,7 @@ static void alert(NSString *message){
 static Studio *studio;
 static void stopNotes(){
  input.panic=true;
+ for(auto &v:engine.voices)if(v&&v->sampler)v->sampler->stop();
  activity.stringValue=@"Panic   /   Released MIDI notes and sustain";
 }
 static id desktopCommand(NSDictionary *q){
@@ -78,7 +79,13 @@ static id desktopCommand(NSDictionary *q){
   NSMutableArray *rows=[NSMutableArray array];
   for(NSDictionary *t in engine.project.tracks)[rows addObject:[t dictionaryWithValuesForKeys:@[@"id",@"kind",@"source",@"name",@"mute",@"solo",@"gain",@"pan"]]];
   auto box=input.selected.load()?&engine.current()->port:nullptr;
-  return @{@"running":@(engine.transport.running()),@"transportFrame":@(engine.transport.position()),@"midiOn":@(box?box->on.load():0),@"midiOff":@(box?box->off.load():0),
+  NSDictionary *sampler=@{};
+  if(track&&track->sampler){
+   auto &s=*track->sampler;
+   sampler=@{@"firstKey":@(track->slices.root),@"slices":@(track->slices.count),@"lastKey":@(s.lastKey.load()),
+    @"lastSlice":@(s.lastSlice.load()+1),@"triggers":@(s.triggerCount.load()),@"activeMask":@(s.activeMask.load())};
+  }
+  return @{@"sampler":sampler,@"running":@(engine.transport.running()),@"transportFrame":@(engine.transport.position()),@"midiOn":@(box?box->on.load():0),@"midiOff":@(box?box->off.load():0),
    @"midiDrops":@(input.drops.load()),@"held":@(input.held.load()),@"unmatched":@(input.unmatched.load()),@"resets":@(input.resets.load()),@"midiErrors":@(box?box->failures.load():0),@"peak":@(engine.masterPeak.load()),@"tracks":rows,@"selected":engine.project.selected,@"plugin":au&&au->plugin?au->plugin:@"",@"parameters":@(au?au->params.count:0),@"audio":@(output!=nullptr),@"rate":@(rate),@"frames":@(frames.load()),@"midiSources":@(sources),@"pid":@(getpid()),@"dirty":@(dirty)};
  }
  if([op isEqual:@"select"]){

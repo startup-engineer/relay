@@ -25,11 +25,22 @@ int main(int argc,char **argv){@autoreleasepool{
  assert(left[0]==0&&engine.transport.position()==256);
  engine.transport.stop();assert(!mixTracks(nullptr,nullptr,21,(AudioBufferList*)&buf));
  assert(engine.transport.position()==0);
+ SliceMap cuts;cuts.root=60;assert(cuts.divide(4));
+ assert(engine.current()->edit(cuts));engine.current()->playing=false;
+ engine.current()->pcm[2*8]=.75f;
+ input.receive(0x20903d7f,0,0);
+ input.receive(0x20803d00,0,0);
+ assert(!mixTracks(nullptr,nullptr,32,(AudioBufferList*)&buf));
+ assert(engine.current()->sampler->lastSlice==1&&left[0]>0&&left[8]==0);
+ assert(engine.transport.position()==0&&input.held==0);
  NSString *dest=[path stringByAppendingString:@".relayproject"];
  engine.saveProject(dest);NSString *key=engine.project.selected;
  engine.replaceProject([RelayProject new]);assert(!engine.published);
  engine.replaceProject([RelayProject read:[NSDictionary dictionaryWithContentsOfFile:dest]]);
- assert(engine.published==2&&[engine.project.selected isEqual:key]&&!engine.voices[0]->playing);
+ assert(engine.published==2&&[engine.project.selected isEqual:key]&&engine.voices[0]->playing&&!engine.transport.running());
+ assert(engine.current()->slices.root==60&&engine.current()->slices.count==4);
+ assert(engine.current()->slices.edge[1]==.25&&!engine.current()->playing);
+ puts("PASS: sampler keyboard routing while stopped and chop project recall");
  @try{engine.addTrack(@"/missing.wav",@"sample");assert(false);}@catch(NSException *e){assert(engine.published==2);}
  engine.removeTrack(0);
  assert(engine.published==1&&engine.current()==engine.voices[0].get());
