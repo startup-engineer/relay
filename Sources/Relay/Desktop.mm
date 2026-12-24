@@ -101,6 +101,7 @@ static id legacyCommand(NSDictionary *q){
  }
  if([op isEqual:@"panic"]){stopNotes();return @{@"ok":@YES};}
  if([op isEqual:@"status"]||[op isEqual:@"tracks"]){
+  const auto sources=midiSourceCount.load();
   NSMutableArray *rows=[NSMutableArray array];
   for(NSDictionary *t in engine.project.tracks)[rows addObject:[t dictionaryWithValuesForKeys:@[@"id",@"kind",@"source",@"name",@"mute",@"solo",@"gain",@"pan"]]];
   auto box=input.selected.load()?&engine.current()->port:nullptr;
@@ -341,7 +342,7 @@ static void markSaved(NSString *path,NSData *bytes=nil){
  fileChooser=nil;
  // Dispose plug-ins while their runtimes and AppKit are still alive.
  // A static Engine destructor runs after plug-in exit handlers may have run.
- if(midi){MIDIClientDispose(midi);midi=0;}
+ disconnectMIDI();
  if(output){
   AudioOutputUnitStop(output);
   AudioUnitUninitialize(output);
@@ -501,12 +502,11 @@ static void startDevices(){
    // access until the main queue publishes the new rate and device handles.
    auto startup=std::make_shared<RenderAccess::Claim>(renderAccess);
    AudioUnit unit=nullptr;
-   MIDIClientRef client=0;MIDIPortRef port=0;int count=0;
    NSString *failure=nil;
    @try{
     require(bool(*startup),@"Audio engine is busy");
     prepareAudio(unit,sampleRate);
-    connectMIDI(client,port,count);
+    connectMIDI();
     double begin=CACurrentMediaTime();
     check(AudioOutputUnitStart(unit),@"Start audio");
     outputMs=(CACurrentMediaTime()-begin)*1000;
@@ -517,7 +517,6 @@ static void startDevices(){
    double elapsed=CACurrentMediaTime()-start;
    dispatch_async(dispatch_get_main_queue(),^{
     uiStats.devices=elapsed*1000;
-    midi=client;inputPort=port;sources=count;
     uiStats.startOutput=outputMs;
     if(unit){setDeviceRate(sampleRate);output=unit;}
     else activity.stringValue=failure?:@"Audio unavailable";

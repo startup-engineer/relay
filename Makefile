@@ -102,7 +102,7 @@ test-signing: build/live-relay build/relay build/RelayChooser
 	python3 tests/signing.py
 .PHONY: app local-signing test-signing
 
-build/midi-test: tests/midi.cpp Sources/Relay/Midi.h Sources/Relay/Scheduler.h
+build/midi-test: tests/midi.cpp Sources/Relay/MidiSources.h Sources/Relay/Midi.h Sources/Relay/Scheduler.h
 	@mkdir -p build
 	$(CXX) -std=c++17 -O2 -Wall $< -o $@
 

@@ -166,7 +166,7 @@ void recall(NSString *name){
 }
 id command(NSDictionary *q){
  NSString *op=q[@"op"];UInt32 i=[q[@"id"] unsignedIntValue];
- if([op isEqual:@"status"])return @{@"plugin":plugin,@"parameters":@(params.count),@"audio":@(output!=nullptr),@"rate":@(rate),@"frames":@(frames.load()),@"midiSources":@(sources),@"pid":@(getpid())};
+ if([op isEqual:@"status"])return @{@"plugin":plugin,@"parameters":@(params.count),@"audio":@(output!=nullptr),@"rate":@(rate),@"frames":@(frames.load()),@"midiSources":@(midiSourceCount.load()),@"pid":@(getpid())};
  if([op isEqual:@"list"])return params;
  if([op isEqual:@"get"]||[op isEqual:@"set"]){
   require([q[@"id"] isKindOfClass:NSNumber.class],@"Missing ID");

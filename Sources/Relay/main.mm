@@ -42,10 +42,10 @@ static RenderAccess renderAccess;
 static RenderStats renderStats;
 static CaptureRing ring;
 static auto &frames=ring.frames;
-static int sources;
+static std::atomic<unsigned> midiSourceCount{0};
 #include "Instrument.h"
 static Instrument standalone;
-#include "Midi.h"
+#include "MidiSources.h"
 #include <mach/mach_time.h>
 static MidiRouter input;
 static MidiEndpoint standalonePort(1);
@@ -69,8 +69,6 @@ int main(int argc,char **argv){@autoreleasepool{
 
 // Local control runs on the main run loop. The render callback only copies samples.
 
-static MIDIClientRef midi;
-static MIDIPortRef inputPort;
 static OSStatus renderBlock(AudioUnitRenderActionFlags *flags,const AudioTimeStamp *ts,UInt32 n,AudioBufferList *io){
  if(!desktop)input.render(liveBlock(ts,n),1,[](unsigned) -> MidiEndpoint& {return standalonePort;},
   [](unsigned,unsigned s,unsigned d,unsigned v,unsigned offset){
@@ -119,25 +117,74 @@ static void setDeviceRate(double sampleRate){
  mach_timebase_info_data_t timebase{};mach_timebase_info(&timebase);
  midiClock.framesPerTick=rate*1e-9*timebase.numer/timebase.denom;
 }
-static void connectMIDI(MIDIClientRef &client,MIDIPortRef &port,int &count){
+// CoreMIDI sends setup notifications on an arbitrary thread. Never enumerate
+// sources, call MIDI services or dispose the client from the audio callback.
+static dispatch_queue_t midiQueue=dispatch_queue_create("local.reet.Relay.midi",DISPATCH_QUEUE_SERIAL);
+static MIDIClientRef midi;
+static MIDIPortRef inputPort;
+static MidiSources connected;
+static bool closingMIDI;
+
+static void refreshMIDI(MIDIEndpointRef removed=0){
+ if(!inputPort)return;
+ std::vector<MIDIEndpointRef> online;
+ auto count=MIDIGetNumberOfSources();
+ for(ItemCount i=0;i<count;++i){
+  auto src=MIDIGetSource(i);
+  SInt32 offline=0;
+  if(!src)continue;
+  if(!MIDIObjectGetIntegerProperty(src,kMIDIPropertyOffline,&offline)&&offline)continue;
+  online.push_back(src);
+ }
+ midiSourceCount=connected.reconcile(input,online,removed,
+  [](MIDIEndpointRef src,uint32_t token){
+   return !MIDIPortConnectSource(inputPort,src,reinterpret_cast<void*>(uintptr_t(token)+1));
+  },[](MIDIEndpointRef src){MIDIPortDisconnectSource(inputPort,src);});
+}
+
+static void connectMIDI(){
  if(!desktop)input.selected=standalonePort.id;
- if(MIDIClientCreate(CFSTR("Relay"),nullptr,nullptr,&client))return;
- if(MIDIInputPortCreateWithProtocol(client,CFSTR("Keyboard"),kMIDIProtocol_1_0,&port,^(const MIDIEventList *events,void *source){
-  const MIDIEventPacket *p=&events->packet[0];
-  static const int lengths[16]={1,1,1,2,2,4,1,1,2,2,2,3,3,4,4,4};
-  for(UInt32 i=0;i<events->numPackets;i++,p=MIDIEventPacketNext(p)){
-   for(UInt32 j=0;j<p->wordCount;){
-    UInt32 w=p->words[j],type=w>>28;j+=lengths[type];
-    if(type==2){
-     input.receive(w,p->timeStamp?p->timeStamp:mach_absolute_time(),uint32_t(uintptr_t(source)));
+ dispatch_sync(midiQueue,^{
+  if(closingMIDI||midi)return;
+  if(MIDIClientCreateWithBlock(CFSTR("Relay"),&midi,^(const MIDINotification *message){
+   MIDIEndpointRef removed=0;
+   switch(message->messageID){
+    case kMIDIMsgObjectRemoved:{
+     auto change=reinterpret_cast<const MIDIObjectAddRemoveNotification*>(message);
+     if(change->childType==kMIDIObjectType_Source)removed=change->child;
+     break;
+    }
+    case kMIDIMsgPropertyChanged:{
+     auto change=reinterpret_cast<const MIDIObjectPropertyChangeNotification*>(message);
+     if(!CFEqual(change->propertyName,kMIDIPropertyOffline))return;
+     break;
+    }
+    case kMIDIMsgObjectAdded:
+    case kMIDIMsgSetupChanged:break;
+    default:return;
+   }
+   dispatch_async(midiQueue,^{refreshMIDI(removed);});
+  }))return;
+  if(MIDIInputPortCreateWithProtocol(midi,CFSTR("Keyboard"),kMIDIProtocol_1_0,&inputPort,^(const MIDIEventList *events,void *source){
+   const MIDIEventPacket *p=&events->packet[0];
+   static const int lengths[16]={1,1,1,2,2,4,1,1,2,2,2,3,3,4,4,4};
+   for(UInt32 i=0;i<events->numPackets;i++,p=MIDIEventPacketNext(p)){
+    for(UInt32 j=0;j<p->wordCount;){
+     UInt32 w=p->words[j],type=w>>28;j+=lengths[type];
+     if(type==2)input.receive(w,p->timeStamp?p->timeStamp:mach_absolute_time(),uint32_t(uintptr_t(source)-1));
     }
    }
-  }
- }))return;
- for(ItemCount i=0;i<MIDIGetNumberOfSources()&&i<64;i++){
-  auto src=MIDIGetSource(i);
-  if(src&&!MIDIPortConnectSource(port,src,reinterpret_cast<void*>(uintptr_t(i))))count++;
- }
+  }))return;
+  refreshMIDI();
+ });
+}
+static void disconnectMIDI(){
+ dispatch_sync(midiQueue,^{
+  closingMIDI=true;
+  inputPort=0;
+  if(midi){MIDIClientDispose(midi);midi=0;}
+  midiSourceCount=0;
+ });
 }
 
 static NSString *local(NSString *name){return [root stringByAppendingPathComponent:name];}
@@ -182,7 +229,7 @@ static void run(){
  standalone.initUnit();
  if([NSFileManager.defaultManager fileExistsAtPath:standalone.slot(@"last")])standalone.recall(@"last");
  static NSWindow *standaloneWindow;
- if(!probing){standaloneWindow=standalone.editor();require(standaloneWindow!=nil,@"Missing editor");connectMIDI(midi,inputPort,sources);check(AudioOutputUnitStart(output),@"Play");}
+ if(!probing){standaloneWindow=standalone.editor();require(standaloneWindow!=nil,@"Missing editor");connectMIDI();check(AudioOutputUnitStart(output),@"Play");}
  print(standalone.command(@{@"op":@"status"}));
  serve([](NSDictionary *q){return standalone.command(q);});
  [NSApp finishLaunching];
@@ -192,7 +239,7 @@ static void run(){
   [NSApp updateWindows];
  }}
  if(output)AudioOutputUnitStop(output);
- if(midi)MIDIClientDispose(midi);
+ disconnectMIDI();
  standalone.save(@"last");
 }
 

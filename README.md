@@ -16,7 +16,7 @@ The app and its chooser are signed together. macOS may ask for Documents access 
 
 Double-click Relay.app in the checkout. Keep the bundle here so the local control client and app share .local/session. Pin the app to the Dock for quick access. Developers can build it with `make app` after closing Relay. The app and CLI share one host lock.
 
-- Choose an installed AUv2 instrument and click **+ Instrument**. Open its editor from the track. Clicking a track name or number routes all startup MIDI sources to one instrument. Selecting a sample routes MIDI to its chops. Panic releases notes and resets sustain. The counters show received note-on and note-off totals, including velocity-zero releases. Panic does not reset totals.
+- Choose an installed AUv2 instrument and click **+ Instrument**. Open its editor from the track. Clicking a track name or number routes all connected MIDI sources to one instrument. Selecting a sample routes MIDI to its chops. Panic releases notes and resets sustain. The counters show received note-on and note-off totals, including velocity-zero releases. Panic does not reset totals.
 - **+ Sample** loads up to two minutes of WAV, AIFF or CAF audio per track into memory. Click **Loop off** to enable the full loop and start playback. Play, Pause and Stop share a sample clock for all enabled loops. Stop rewinds and silences sample voices. Keyboard triggering works independently of transport. Full sample loops keep their recorded speed when BPM changes. There is no warp or effects chain yet.
 - Up to 32 tracks share a stereo output. Each has level, pan, mute and solo. The master peak meter is pre-clamp. Keep levels low. Desktop capture writes the mixed output.
 - Press **Space** in the main window to play or pause. Holding Space toggles once. Text editing keeps normal keyboard input.
@@ -54,7 +54,7 @@ make test
 ./relay open Serum2
 ```
 
-This first live path targets one stereo instrument, the default output and all MIDI sources present at launch. Close the editor or run ./relay quit for a clean shutdown. If macOS audio services are unavailable use ./relay offline Serum2 for control work without playback. Leave that terminal open. In a second terminal or a Codex session opened in the same directory:
+This first live path targets one stereo instrument, the default output and up to 64 connected MIDI sources. Close the editor or run ./relay quit for a clean shutdown. If macOS audio services are unavailable use ./relay offline Serum2 for control work without playback. Leave that terminal open. In a second terminal or a Codex session opened in the same directory:
 
 ```sh
 cd ~/Source/relay
@@ -95,7 +95,9 @@ With Relay closed, `make test` also uses a temporary standalone session and exer
 
 The desktop and JSON commands share the same [project edit path](rust/README.md#project-core). The desktop Engine pairs the active RelayProject with an [ordered audio graph](rust/README.md#live-graph-and-track-lifetime). Rust owns the default graph and its prepared track handles. Each Instrument owns its own AU state, parameter catalog, editor factory and overrides. Relay prepares audio and MIDI devices and scans plug-in metadata on workers during launch. The bundled Relay Chooser opens the native project and sample panels in a separate process with no audio engine. A worker validates project files and decodes up to four independent samples concurrently. The main thread prepares tracks and verifies the document revision before publishing. During replacement, reordering or track removal it claims exclusive access between callbacks and retires old tracks after publishing the new graph. A callback crossing that boundary emits silence without waiting. If a callback already owns the graph, the edit uses the Core Audio stop/start barrier. The capture ring uses atomic stereo pairs and rejects overwritten reads. File I/O stays outside the render callback.
 
-MIDI sources discovered at startup (up to 64) submit timestamped events to a fixed queue. The renderer uses the preceding input block to preserve within-block spacing at the cost of roughly one buffer of live input latency. Late events start at frame zero. The host passes sample offsets to AUv2 instruments. Individual plug-ins may quantize them internally.
+Relay watches CoreMIDI for input changes and connects up to 64 online sources. A serial device queue handles enumeration and connection changes. Connected sources keep stable slots when devices reorder. Disconnecting a source retires its slot generation. The next audio block releases that source's presses and lifts sustain or sostenuto only when no other source still owns the pedal. The renderer ignores delayed messages from previous connections. Sampler one-shots keep their normal playback tails. The `midiSources` status field counts successful connections.
+
+Sources submit timestamped events to a fixed queue. The renderer uses the preceding input block to preserve within-block spacing at the cost of roughly one buffer of live input latency. Late events start at frame zero. The host passes sample offsets to AUv2 instruments. Individual plug-ins may quantize them internally.
 
 Each press remembers its source, channel, key and original track. Matching releases use FIFO order even after selection changes. Sustain and sostenuto releases reach their prior owners. A removed track's pending releases cannot target a replacement. Limits are 512 pending presses and 2048 queued events. Queue overload, overlapping producers or a failed AU MIDI call request a panic reset. Status reports per-track successful note counts, plus host-wide held presses, unmatched releases, drops and resets. A held press can refer to an unarmed or removed track. Panic is an emergency reset, not part of normal track selection.
 
@@ -103,7 +105,7 @@ Run `make test` for project, scheduling, routing, concurrency, offline mixing an
 
 Run `make test-all` for both desktop suites and Rust release tests. Use `make test-desktop` or `make test-rust` for just one suite. With a trusted sampler-only project, `RELAY_TEST_PROJECT="/absolute/path/to/session.relayproject" make test-all` also compares both desktop renderers against the offline Rust session using the shared decoder. See [Rust validation](rust/README.md) for coverage and limits.
 
-Run `make undefined-check`, `make thread-check` and `make address-check` separately for instrumentation. On this Mac the MIDI undefined-behavior check passed. ThreadSanitizer failed interceptor initialization and AddressSanitizer stalled in shadow memory setup before the tests started. Both checks remain unverified. Hardware acceptance includes playing repeated keys, switching between instruments with a key held, releasing sustain after switching, checking audible tails, and monitoring counters. Offline Pro-Q state capture still fails with -1.
+Run `make undefined-check`, `make thread-check` and `make address-check` separately for instrumentation. On this Mac the MIDI undefined-behavior check passed. ThreadSanitizer failed interceptor initialization and AddressSanitizer stalled in shadow memory setup before the tests started. Both checks remain unverified. Hardware acceptance includes unplugging a controller during sustain, checking the source count and reconnecting without restarting, playing repeated keys, switching between instruments with a key held, releasing sustain after switching, checking audible tails, and monitoring counters. Offline Pro-Q state capture still fails with -1.
 
 ### Live check on the stabilized desktop build
 
