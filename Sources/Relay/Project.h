@@ -21,6 +21,7 @@ struct MeterPeak {
 // Only the main thread owns project documents. The renderer sees MixChannel instead.
 #ifdef RELAY_RUST
 #include "LiveMix.h"
+#include "ProjectBridge.h"
 #endif
 struct MixChannel {
  std::atomic<float> gain{0.6f}, pan{0}, peak{0};
@@ -89,18 +90,65 @@ static bool validRow(NSDictionary *t){
  return !t[@"clip"]||decodeClip(t[@"clip"],clip);
 }
 
-@implementation RelayProject
+@implementation RelayProject {
+#ifdef RELAY_RUST
+ RustProject *_core;
+#else
+ unsigned _bpm;
+ NSString *_selected;
+#endif
+}
 -(instancetype)init {
- if((self=[super init])){_bpm=120;_tracks=@[];_selected=@"";}
+ if((self=[super init])){
+  _tracks=@[];
+#ifdef RELAY_RUST
+  _core=relay_project_create();
+#else
+  _bpm=120;_selected=@"";
+#endif
+ }
  return self;
 }
+#ifdef RELAY_RUST
+-(void)dealloc{relay_project_destroy(_core);}
+-(unsigned)bpm{return relay_project_tempo(_core);}
+-(NSInteger)selectedIndex{
+ auto i=relay_project_selected(_core);
+ return i==SIZE_MAX?NSNotFound:NSInteger(i);
+}
+-(NSString *)selected{
+ auto i=self.selectedIndex;
+ return i==NSNotFound?@"":_tracks[i][@"id"];
+}
+#else
+-(unsigned)bpm{return _bpm;}
+-(NSString *)selected{return _selected;}
 -(NSInteger)selectedIndex{
  NSInteger index=0;
  for(NSDictionary *row in _tracks){
-  if([row[@"id"] isEqual:self.selected])return index;
+  if([row[@"id"] isEqual:_selected])return index;
   ++index;
  }
  return NSNotFound;
+}
+#endif
+-(void)setBpm:(unsigned)bpm{
+ if(bpm<30||bpm>300)[NSException raise:NSInvalidArgumentException format:@"Invalid tempo"];
+#ifdef RELAY_RUST
+ relay_project_set_tempo(_core,bpm);
+#else
+ _bpm=bpm;
+#endif
+}
+-(void)setSelected:(NSString*)key{
+ if(!_tracks.count&&[key isEqual:@""])return;
+ NSUInteger i=[[_tracks valueForKey:@"id"] indexOfObject:key];
+ if(i==NSNotFound)[NSException raise:NSInvalidArgumentException format:@"Unknown track"];
+#ifdef RELAY_RUST
+ relay_project_select(_core,i);
+#else
+ _selected=[key copy];
+#endif
 }
 +(NSDictionary *)newTrack:(NSString *)source kind:(NSString *)kind{
  return @{@"id":NSUUID.UUID.UUIDString,@"kind":kind,@"source":source,@"name":source.lastPathComponent,
@@ -115,8 +163,12 @@ static bool validRow(NSDictionary *t){
  // Freeze nested containers as well as the row (including imported AU state).
  row=CFBridgingRelease(CFPropertyListCreateDeepCopy(nullptr,(__bridge CFPropertyListRef)row,kCFPropertyListImmutable));
  if(!row)return NO;
+#ifdef RELAY_RUST
+ if(!commitRow(_core,_tracks.count,row))return NO;
+#else
+ _selected=row[@"id"];
+#endif
  _tracks=[_tracks arrayByAddingObject:row];
- self.selected=row[@"id"];
  return YES;
 }
 -(BOOL)update:(unsigned)i values:(NSDictionary*)values{
@@ -129,19 +181,30 @@ static bool validRow(NSDictionary *t){
   row[key]=value;
  }
  if(!validRow(row))return NO;
- NSMutableArray *next=[_tracks mutableCopy];next[i]=[row copy];_tracks=[next copy];
+#ifdef RELAY_RUST
+ if(!commitRow(_core,i,row))return NO;
+#endif
+ NSDictionary *edited=[row copy];
+ NSMutableArray *next=[_tracks mutableCopy];next[i]=edited;_tracks=[next copy];
  return YES;
 }
 -(void)move:(unsigned)from to:(unsigned)to{
  NSMutableArray *next=[_tracks mutableCopy];
  NSDictionary *row=next[from];[next removeObjectAtIndex:from];[next insertObject:row atIndex:to];
+#ifdef RELAY_RUST
+ if(!relay_project_move(_core,from,to))[NSException raise:NSInvalidArgumentException format:@"Invalid move"];
+#endif
  _tracks=[next copy];
 }
 -(void)remove:(unsigned)i{
  NSMutableArray *next=[_tracks mutableCopy];
- BOOL selected=[self.selected isEqual:next[i][@"id"]];
- [next removeObjectAtIndex:i];_tracks=[next copy];
- if(selected)self.selected=_tracks.firstObject[@"id"]?:@"";
+ [next removeObjectAtIndex:i];
+#ifdef RELAY_RUST
+ if(!relay_project_remove(_core,i))[NSException raise:NSInvalidArgumentException format:@"Invalid removal"];
+#else
+ if([_selected isEqual:_tracks[i][@"id"]])_selected=next.firstObject[@"id"]?:@"";
+#endif
+ _tracks=[next copy];
 }
 -(NSDictionary *)document {
  return @{@"version":@2,@"bpm":@(self.bpm),@"tracks":_tracks,@"selected":self.selected};

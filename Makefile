@@ -181,11 +181,12 @@ build/live-relay: Sources/Relay/main.mm $(HOST_SOURCES) $(LIVE_LIB)
 	@mkdir -p build
 	$(CXX) $(LIVE_FLAGS) $< $(CONTROLS) $(LIVE_LIB) -o $@
 
-test-live: build/sampler-test build/live-midi build/live-engine build/live-relay build/live-sampler build/live-control test-live-desktop build/live-concurrency
+test-live: build/live-project build/sampler-test build/live-midi build/live-engine build/live-relay build/live-sampler build/live-control test-live-desktop build/live-concurrency
 	$(CARGO) test --manifest-path rust/live-midi/Cargo.toml --offline --locked --release
 	$(CARGO) test --manifest-path rust/live-au/Cargo.toml --offline --locked --release
 	$(CARGO) test --manifest-path rust/live/Cargo.toml --offline --locked --release
 	python3 tests/engine.py build/live-engine
+	./build/live-project
 	./build/live-midi
 	./build/live-sampler
 	python3 tests/sampler_parity.py

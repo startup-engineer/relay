@@ -1,6 +1,55 @@
 #import "../Sources/Relay/Project.h"
 #include <cassert>
+#include <chrono>
+
+static void checkDocuments(){
+ NSDictionary *sample=[RelayProject newTrack:@"/tmp/é.wav" kind:@"sample"];
+ NSDictionary *legacy=@{@"version":@1,@"selected":sample[@"id"],@"tracks":@[sample]};
+ RelayProject *p=[RelayProject read:legacy];
+ assert(p.bpm==120&&p.selectedIndex==0&&!p.tracks[0][@"clip"]);
+ NSMutableData *blob=[NSMutableData dataWithBytes:"a\0b" length:3];
+ auto state=@{@"data":blob};
+ auto overrides=@{@"12":@0.625};
+ [p add:@"Instrument 🎛" kind:@"instrument"];
+ assert(([p update:1 values:@{@"state":state,@"overrides":overrides}]));
+ NSData *saved=[blob copy];
+ [blob setLength:0];
+ assert([p.tracks[1][@"state"][@"data"] isEqual:saved]);
+ NSData *data=[NSPropertyListSerialization dataWithPropertyList:p.document format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
+ NSDictionary *doc=[NSPropertyListSerialization propertyListWithData:data options:0 format:nil error:nil];
+ assert([[RelayProject read:doc].document isEqual:p.document]);
+ if(const char *path=getenv("RELAY_TEST_PROJECT")){
+  NSDictionary *source=[NSDictionary dictionaryWithContentsOfFile:@(path)];
+  RelayProject *real=[RelayProject read:source];
+  assert(real&&[[RelayProject read:real.document].document isEqual:real.document]);
+  if([source[@"version"] intValue]==2)assert([real.document isEqual:source]);
+  printf("PASS: %lu tracks round-tripped from RELAY_TEST_PROJECT\n",real.tracks.count);
+ }
+}
+
+static void checkDenseEdits(){
+ RelayProject *p=[RelayProject new];
+ [p add:@"test" kind:@"instrument"];
+ NSMutableArray *notes=[NSMutableArray array];
+ for(unsigned i=0;i<Clip::limit;i++)
+  [notes addObject:@{@"tick":@(i),@"duration":@1,@"key":@0,@"velocity":@1}];
+ NSMutableDictionary *clip=[emptyClip() mutableCopy];clip[@"notes"]=notes;
+ assert([p update:0 values:@{@"clip":clip}]);
+ [notes removeAllObjects];
+ assert([p.tracks[0][@"clip"][@"notes"] count]==Clip::limit);
+ auto start=std::chrono::steady_clock::now();
+ for(unsigned i=0;i<500;i++)@autoreleasepool{
+  assert([p update:0 values:@{@"gain":@(i/500.0)}]);
+ }
+ auto elapsed=std::chrono::steady_clock::now()-start;
+ printf("500 dense track gain edits: %.2f ms\n",std::chrono::duration<double,std::milli>(elapsed).count());
+ assert([p.tracks[0][@"clip"][@"notes"] count]==Clip::limit);
+ assert([p update:0 values:@{@"clip":NSNull.null}]);
+ assert(!p.tracks[0][@"clip"]);
+}
+
 int main(){@autoreleasepool{
+ checkDocuments();checkDenseEdits();
  RelayProject *p=[RelayProject new];
  assert([RelayProject read:p.document]);
  auto a=[p add:@"Serum2" kind:@"instrument"];

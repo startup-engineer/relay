@@ -1,5 +1,6 @@
 //! Boundary for Relay's Core Audio host. No allocation or locks during rendering.
 #![deny(unsafe_op_in_unsafe_fn)]
+mod project;
 mod sampler;
 use relay_engine::mixer::{Channel, MAX_FRAMES};
 pub use relay_live_au::*;

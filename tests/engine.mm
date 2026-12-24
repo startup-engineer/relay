@@ -296,8 +296,9 @@ int main(int argc,char **argv){@autoreleasepool{
  @try{engine.addTrack(@"/missing.wav",@"sample");assert(false);}@catch(NSException *e){assert(engine.published==2);}
  {
   auto original=engine.current();
-  auto badTempo=[RelayProject new];badTempo.bpm=0;
-  @try{engine.replaceProject(badTempo);assert(false);}@catch(NSException *e){}
+  auto badTempo=[RelayProject new];
+  @try{badTempo.bpm=0;assert(false);}@catch(NSException *e){}
+  assert(badTempo.bpm==120);
   assert(engine.current()==original&&engine.published==2);
   RenderAccess::Claim callback(renderAccess);
   assert(callback&&!output);

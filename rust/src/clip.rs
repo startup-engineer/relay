@@ -6,6 +6,7 @@ pub use publication::{clip_channel, ClipPublisher, PublishedPlayer};
 pub const MAX_NOTES: usize = 256;
 
 #[derive(Clone, Copy, Debug)]
+#[repr(C)]
 pub struct Note {
     pub tick: u32,
     pub duration: u32,
