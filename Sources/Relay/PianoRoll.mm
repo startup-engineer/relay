@@ -12,6 +12,9 @@ inline void text(NSString *value,int left,int top,unsigned color){
 }
 @interface PianoRoll:Canvas {
  uint64_t token;
+ Playhead *line;
+ CFTimeInterval intervalStart;
+ unsigned refreshCount,lastRoot,lastSlices;
  int low,page,selection,anchor,grab;
  BOOL resizing,dragging;
  NSDictionary *doc,*draft;
@@ -20,6 +23,7 @@ inline void text(NSString *value,int left,int top,unsigned color){
  NSButton *enabled,*loop,*follow;
  NSSlider *velocity;
 }
+@property(nonatomic) double refreshHz;
 -(void)bind;
 -(void)tick;
 @end
@@ -39,6 +43,7 @@ static NSWindow *rollWindow;
 }
 -(instancetype)initWithFrame:(NSRect)frame {
  if(!(self=[super initWithFrame:frame]))return nil;
+ line=playhead(self,Roll::y-5,Roll::h*Roll::rows+5,0xff8874);
  heading=label(self,@"",NSMakeRect(22,18,420,32),20,white);
  timeLabel=label(self,@"",NSMakeRect(445,22,160,24),14,mint);
  for(int i=0;i<3;i++)button(self,(@[@"Play",@"Pause",@"Stop"])[i],NSMakeRect(620+90*i,15,88,32),@selector(loops:),i==0?1:i==1?0:2);
@@ -47,7 +52,7 @@ static NSWindow *rollWindow;
  tempo.toolTip=@"Changing tempo stops and rewinds. Audio loops keep their original speed.";
  bars=[self menuAt:125 width:88 action:@selector(options:)];
  for(int i=1;i<=16;i++)[bars addItemWithTitle:[NSString stringWithFormat:@"%d bar%@",i,i==1?@"":@"s"]];
- snap=[self menuAt:218 width:112 action:nil];
+ snap=[self menuAt:218 width:112 action:@selector(redraw:)];
  [snap addItemsWithTitles:@[@"Grid  1/8",@"Grid  1/16",@"Grid  1/32"]];[snap selectItemAtIndex:1];
  enabled=[self check:@"Enabled" at:344];loop=[self check:@"Loop" at:435];
  follow=[self check:@"Follow" at:507];follow.action=@selector(tick:);follow.state=NSControlStateValueOn;
@@ -80,21 +85,39 @@ static NSWindow *rollWindow;
  [bars selectItemAtIndex:[doc[@"bars"] intValue]-1];
  enabled.state=[doc[@"enabled"] boolValue];loop.state=[doc[@"loop"] boolValue];
  page=std::min(page,[doc[@"bars"] intValue]-1);
- [self tick];
+ self.needsDisplay=YES;[self tick];
 }
 -(void)tick:(id)sender{[self tick];}
--(double)position {
- auto t=BeatClock{rate,double(engine.transport.bpm())}.tick(engine.transport.position());
- int length=[doc[@"bars"] intValue]*Roll::bar;
- return loop.state&&length?fmod(t,length):t;
+-(void)redraw:(id)sender{self.needsDisplay=YES;}
+-(void)updateCursor:(id)sender{
+ if(!self.window.visible)return;
+ auto now=CACurrentMediaTime();
+ if(!intervalStart||now-intervalStart>2){intervalStart=now;refreshCount=0;self.refreshHz=0;}
+ ++refreshCount;
+ if(now-intervalStart>=1){
+  self.refreshHz=refreshCount/(now-intervalStart);intervalStart=now;refreshCount=0;
+ }
+ if(!token){moveLine(line,-1);return;}
+ auto v=engine.current();
+ if(!v||token!=v->port.id){moveLine(line,-1);return;}
+ if(v->sampler&&(lastRoot!=v->slices.root||lastSlices!=v->slices.count)){
+  lastRoot=v->slices.root;lastSlices=v->slices.count;self.needsDisplay=YES;
+ }
+ double pos=displayedFrame()/BeatClock{rate,double(engine.transport.bpm())}.framesPerTick();
+ int count=[doc[@"bars"] intValue];
+ if(loop.state)pos=fmod(pos,count*Roll::bar);
+ if(follow.state&&engine.transport.running()&&!dragging){
+  int next=std::min(int(pos/Roll::bar),count-1);
+  if(page!=next){page=next;self.needsDisplay=YES;}
+ }
+ pos-=page*Roll::bar;
+ moveLine(line,pos>=0&&pos<Roll::bar?Roll::x+pos*Roll::w/Roll::bar:-1);
 }
 -(void)tick {
- auto p=BeatClock{rate,double(engine.transport.bpm())}.position(engine.transport.position());
+ auto p=BeatClock{rate,double(engine.transport.bpm())}.position(uint64_t(displayedFrame()));
  timeLabel.stringValue=[NSString stringWithFormat:@"%@  %llu . %u . %03u",engine.transport.running()?@"▶":@"Ⅱ",p.bar,p.beat,p.tick];
- if(follow.state&&engine.transport.running()&&!dragging)page=std::min(int([self position]/Roll::bar),[doc[@"bars"] intValue]-1);
  pageLabel.stringValue=[NSString stringWithFormat:@"Bar %d / %@",page+1,doc[@"bars"]];
  velocityLabel.stringValue=[NSString stringWithFormat:@"Velocity   %d",velocity.intValue];
- self.needsDisplay=YES;
 }
 -(void)tempo:(id)sender{
  engine.setBpm(unsigned(tempo.indexOfSelectedItem)+30);
@@ -115,9 +138,9 @@ static NSWindow *rollWindow;
  [self commit:[m copy] index:selection];
 }
 -(void)page:(NSButton*)b{
- follow.state=NSControlStateValueOff;page=std::clamp(page+int(b.tag),0,[doc[@"bars"] intValue]-1);[self tick];
+ follow.state=NSControlStateValueOff;page=std::clamp(page+int(b.tag),0,[doc[@"bars"] intValue]-1);self.needsDisplay=YES;[self tick];
 }
--(void)keys:(NSButton*)b{low=std::clamp(low+int(b.tag),0,112);[self tick];}
+-(void)keys:(NSButton*)b{low=std::clamp(low+int(b.tag),0,112);self.needsDisplay=YES;[self tick];}
 -(void)writeNote:(NSDictionary*)note {
  NSMutableDictionary *m=[doc mutableCopy];NSMutableArray *notes=[m[@"notes"] mutableCopy];
  int i=selection;
@@ -162,7 +185,7 @@ static NSWindow *rollWindow;
  }
  NSDictionary *n=doc[@"notes"][selection];velocity.intValue=[n[@"velocity"] intValue];
  grab=anchor-[n[@"tick"] intValue];resizing=[n[@"duration"] intValue]-grab<=35;
- dragging=YES;[self tick];
+ dragging=YES;self.needsDisplay=YES;[self tick];
 }
 -(void)mouseDragged:(NSEvent*)e{
  if(!dragging||selection<0)return;
@@ -220,8 +243,7 @@ static NSWindow *rollWindow;
   fill(NSMakeRect(left,top+h-5,width*[n[@"velocity"] doubleValue]/127,2),0x306760);
   if(width>30)text([n[@"velocity"] stringValue],left+4,top+2,bg);
  }
- double pos=[self position]-page*bar;
- if(pos>=0&&pos<bar)fill(NSMakeRect(x+pos*w/bar,y-5,2,h*rows+5),0xff8874);
+
 }
 @end
 static void showRoll(){
@@ -233,6 +255,7 @@ static void showRoll(){
   rollWindow.appearance=mainWindow.appearance;
   roll=[[PianoRoll alloc]initWithFrame:NSMakeRect(0,0,910,570)];
   rollWindow.contentView=roll;[rollWindow center];
+  animateEditor(roll,@selector(updateCursor:));
  }
  [roll bind];[rollWindow makeKeyAndOrderFront:nil];
 }

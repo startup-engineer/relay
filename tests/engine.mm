@@ -11,6 +11,15 @@ int main(int argc,char **argv){@autoreleasepool{
  }
  assert(Roll::row(Roll::y)==15&&Roll::row(Roll::y+16*Roll::h-1)==0);
  puts("PASS: piano roll grid hit testing and pitch rows");
+ Transport visual;
+ visual.play();visual.advance(512,1000);
+ assert(visual.displayFrame(900,.5)==0&&visual.displayFrame(1257,.5)==128.5);
+ visual.advance(512,2024);
+ assert(visual.displayFrame(2000,.5)==500&&visual.displayFrame(5024,.5)==1024);
+ visual.pause();visual.advance(512,3048);assert(visual.displayFrame(3100,.5)==1024);
+ visual.stop();visual.advance(512,4072);assert(visual.displayFrame(4100,.5)==0);
+ visual.play();visual.advance(64);assert(visual.displayFrame(9000,.5)==64);
+ puts("PASS: display interpolation, output stall, pause, rewind and missing host timestamps");
  Transport clock;
  assert(!clock.advance(64).running);
  clock.play();assert(clock.advance(17).start==0&&clock.position()==17);

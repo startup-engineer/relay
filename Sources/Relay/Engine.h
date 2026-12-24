@@ -48,7 +48,7 @@ OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n
  if(!left||!right||io->mBuffers[0].mDataByteSize<n*sizeof(float)||
     io->mBuffers[1].mDataByteSize<n*sizeof(float))return kAudio_ParamError;
  std::fill_n(left,n,0);std::fill_n(right,n,0);
- const auto timeline=transport.advance(n);
+ const auto timeline=transport.advance(n,ts&&(ts->mFlags&kAudioTimeStampHostTimeValid)?ts->mHostTime:0);
  const auto block=liveBlock(ts,n);
  unsigned count=published.load();bool solo=false;
  // Clip events use channel 16 on AUs and a separate gated voice owner on samplers.

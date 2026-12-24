@@ -1,0 +1,31 @@
+#import <QuartzCore/QuartzCore.h>
+
+// Layer-backed sibling of static editor content. Never intercept note or cut gestures.
+@interface Playhead : NSView
+@end
+@implementation Playhead
+-(NSView*)hitTest:(NSPoint)point{return nil;}
+@end
+
+static Playhead *playhead(NSView *parent,CGFloat y,CGFloat height,unsigned color){
+ Playhead *line=[[Playhead alloc]initWithFrame:NSMakeRect(0,y,2,height)];
+ line.wantsLayer=YES;line.layer.backgroundColor=ink(color).CGColor;
+ line.hidden=YES;[parent addSubview:line];return line;
+}
+static void moveLine(Playhead *line,CGFloat x){
+ if(x<0){if(!line.hidden)line.hidden=YES;return;}
+ if(line.hidden)line.hidden=NO;
+ if(line.frame.origin.x!=x)[line setFrameOrigin:NSMakePoint(x,line.frame.origin.y)];
+}
+static void animateEditor(NSView *view,SEL action){
+ if(@available(macOS 14.0,*)){
+  CADisplayLink *link=[view displayLinkWithTarget:view selector:action];
+  [link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+ }else{
+  NSTimer *timer=[NSTimer timerWithTimeInterval:1./60 target:view selector:action userInfo:nil repeats:YES];
+  [NSRunLoop.mainRunLoop addTimer:timer forMode:NSRunLoopCommonModes];
+ }
+}
+static double displayedFrame(){
+ return engine.transport.displayFrame(mach_absolute_time(),midiClock.framesPerTick);
+}

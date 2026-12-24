@@ -6,7 +6,8 @@ static NSString *noteName(unsigned key){
 
 @interface SliceEditor : Canvas {
  uint64_t trackID;
- unsigned drag;
+ unsigned drag,litMask;
+ Playhead *line;
  SliceMap draft;
  NSTextField *heading,*hint;
  NSPopUpButton *first;
@@ -28,6 +29,7 @@ static SliceEditor *editorPanel;
  if(self.hidden){trackID=0;return;}
  trackID=t->port.id;
  if(!heading){
+  line=playhead(self,50,120,white);
   heading=label(self,@"",NSMakeRect(16,15,355,24),15,white);
   chokeButton=[NSButton checkboxWithTitle:@"Choke" target:self action:@selector(toggleChoke:)];
   chokeButton.frame=NSMakeRect(387,13,91,25);
@@ -56,7 +58,7 @@ static SliceEditor *editorPanel;
  for(unsigned k=0;k+t->slices.count<=128;k++)
   [first addItemWithTitle:[NSString stringWithFormat:@"%@   ·   %u",noteName(k),k]];
  [first selectItemAtIndex:t->slices.root];undo.enabled=!t->history.empty();
- [self tick];
+ self.needsDisplay=YES;[self tick];
 }
 -(void)tick{
  auto t=[self track];if(!t)return;
@@ -65,7 +67,14 @@ static SliceEditor *editorPanel;
  useKey.enabled=key>=0;
  NSString *last=key<0?@"":[NSString stringWithFormat:@"    /    Last key %@ (%d)",noteName(key),key];
  hint.stringValue=[NSString stringWithFormat:@"Play %@–%@   ·   MIDI %u–%u%@",noteName(m.root),noteName(m.root+m.count-1),m.root,m.root+m.count-1,last];
- self.needsDisplay=YES;
+}
+-(void)updateCursor:(id)sender{
+ auto t=[self track];if(!t||self.hidden)return;
+ unsigned mask=t->sampler->activeMask.load();
+ if(mask!=litMask){litMask=mask;self.needsDisplay=YES;}
+ if(!mask&&!t->playing){moveLine(line,-1);return;}
+ double pos=mask?t->sampler->cursor.load():fmod(displayedFrame(),t->length());
+ moveLine(line,16+872*pos/t->length());
 }
 -(void)commit:(const SliceMap&)map{
  auto t=[self track];if(!t)return;
@@ -128,10 +137,7 @@ static SliceEditor *editorPanel;
   [ink(i==drag?white:0xf5bd7c)setFill];NSRectFill(NSMakeRect(x,50,1,120));
   NSRectFill(NSMakeRect(x-3,50,7,6));
  }
- if(active||t->playing){
-  auto pos=active?t->sampler->cursor.load():t->position.load()/2;
-  [ink(white)setFill];NSRectFill(NSMakeRect(16+width*pos/t->length(),50,2,120));
- }
+
 }
 -(double)point:(NSEvent*)e{
  NSPoint p=[self convertPoint:e.locationInWindow fromView:nil];

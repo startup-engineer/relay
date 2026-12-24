@@ -37,6 +37,7 @@ static void changed(NSString *message){
 static void alert(NSString *message){
  NSAlert *a=[NSAlert new];a.messageText=@"Relay";a.informativeText=message;[a runModal];
 }
+#include "Playhead.mm"
 #include "SliceEditor.mm"
 #include "PianoRoll.mm"
 @interface Monitor:Canvas
@@ -101,7 +102,7 @@ static id desktopCommand(NSDictionary *q){
     @"lastSlice":@(s.lastSlice.load()+1),@"triggers":@(s.triggerCount.load()),@"activeMask":@(s.activeMask.load())};
   }
   auto p=BeatClock{rate,double(engine.transport.bpm())}.position(engine.transport.position());
-  return @{@"bpm":@(engine.transport.bpm()),@"bar":@(p.bar),@"beat":@(p.beat),@"tick":@(p.tick),@"sampler":sampler,@"running":@(engine.transport.running()),@"transportFrame":@(engine.transport.position()),@"midiOn":@(box?box->on.load():0),@"midiOff":@(box?box->off.load():0),
+  return @{@"rollRefreshHz":@(roll.refreshHz),@"bpm":@(engine.transport.bpm()),@"bar":@(p.bar),@"beat":@(p.beat),@"tick":@(p.tick),@"sampler":sampler,@"running":@(engine.transport.running()),@"transportFrame":@(engine.transport.position()),@"midiOn":@(box?box->on.load():0),@"midiOff":@(box?box->off.load():0),
    @"midiDrops":@(input.drops.load()),@"held":@(input.held.load()),@"unmatched":@(input.unmatched.load()),@"resets":@(input.resets.load()),@"midiErrors":@(box?box->failures.load():0),@"peak":@(engine.masterPeak.load()),@"tracks":rows,@"selected":engine.project.selected,@"plugin":au&&au->plugin?au->plugin:@"",@"parameters":@(au?au->params.count:0),@"audio":@(output!=nullptr),@"rate":@(rate),@"frames":@(frames.load()),@"midiSources":@(sources),@"pid":@(getpid()),@"dirty":@(dirty)};
  }
  if([op isEqual:@"select"]){
@@ -287,6 +288,7 @@ static void buildWindow(){
  editorPanel=[[SliceEditor alloc]initWithFrame:NSMakeRect(28,387,904,254)];
  editorPanel.wantsLayer=YES;editorPanel.layer.backgroundColor=ink(0x22262e).CGColor;
  editorPanel.layer.cornerRadius=9;[v addSubview:editorPanel];
+ animateEditor(editorPanel,@selector(updateCursor:));
  label(v,@"ACTIVITY",NSMakeRect(30,672,84,22),11,mint);
  activity=label(v,@"Session ready",NSMakeRect(122,668,804,26),14,white);
  [studio refresh];[mainWindow center];[mainWindow makeKeyAndOrderFront:nil];[NSApp activateIgnoringOtherApps:YES];
