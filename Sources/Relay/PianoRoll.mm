@@ -37,7 +37,7 @@ inline void text(NSString *value,int left,int top,unsigned color){
 -(void)tick;
 @end
 static PianoRoll *roll;
-static Keycap *editorSwitch;
+static RelayButton *editorSwitch;
 @implementation PianoRoll
 -(NSButton*)control:(NSString*)title x:(int)x y:(int)y width:(int)w action:(SEL)action {
  auto b=cap(self,title,NSMakeRect(x,y,w,30),action);b.target=self;return b;
@@ -71,7 +71,7 @@ static Keycap *editorSwitch;
  [self control:@"−" x:942 y:4 width:40 action:@selector(keys:)].tag=-12;
  [self control:@"+" x:994 y:4 width:40 action:@selector(keys:)].tag=12;
  velocityLabel=label(self,@"",NSMakeRect(16,258,112,24),13,mint);
- velocity=[Fader sliderWithValue:100 minValue:1 maxValue:127 target:self action:@selector(level:)];
+ velocity=[RelayFader sliderWithValue:100 minValue:1 maxValue:127 target:self action:@selector(level:)];
  velocity.frame=NSMakeRect(133,252,161,26);velocity.continuous=NO;[self addSubview:velocity];
  [self control:@"Delete note" x:303 y:250 width:120 action:@selector(remove:)];
  hint=label(self,@"",NSMakeRect(439,258,450,24),12,dim);

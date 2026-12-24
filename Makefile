@@ -1,9 +1,10 @@
 CXX := xcrun clang++
 FLAGS := -std=c++17 -O2 -fobjc-arc -Wall -framework Cocoa -framework QuartzCore -framework UniformTypeIdentifiers -framework AudioToolbox -framework CoreMIDI -framework CoreAudio
-HOST_SOURCES := $(wildcard Sources/Relay/*.h Sources/Relay/*.mm)
+CONTROLS := Sources/Controls/RelayControls.mm
+HOST_SOURCES := $(CONTROLS) Sources/Controls/RelayControls.h $(wildcard Sources/Relay/*.h Sources/Relay/*.mm)
 build/relay: Sources/Relay/main.mm $(HOST_SOURCES) Makefile
 	@mkdir -p build
-	$(CXX) $(FLAGS) $< -o $@
+	$(CXX) $(FLAGS) $< $(CONTROLS) -o $@
 test-core: build/waveform-test build/clip-test build/sampler-test build/concurrency-test build/midi-test build/relay build/project-test build/engine-test
 	./build/waveform-test
 	./build/clip-test
@@ -24,7 +25,7 @@ build/project-test: tests/project.mm Sources/Relay/Project.h Sources/Relay/Clip.
 	$(CXX) $(FLAGS) $< -o $@
 
 build/engine-test: tests/engine.mm build/relay
-	$(CXX) $(FLAGS) $< -o $@
+	$(CXX) $(FLAGS) $< $(CONTROLS) -o $@
 
 app: build/relay Sources/Relay/Info.plist
 	mkdir -p Relay.app/Contents/MacOS
@@ -61,14 +62,14 @@ build/sampler-test: tests/sampler.cpp Sources/Relay/Sampler.h
 	$(CXX) -std=c++17 -O2 -Wall $< -o $@
 
 build/sample-file-test: tests/sample-file.mm build/relay
-	$(CXX) $(FLAGS) $< -o $@
+	$(CXX) $(FLAGS) $< $(CONTROLS) -o $@
 
 build/clip-test: tests/clip.cpp Sources/Relay/Timeline.h Sources/Relay/Clip.h Sources/Relay/Transport.h Sources/Relay/BeatClock.h Sources/Relay/Sampler.h
 	@mkdir -p build
 	$(CXX) -std=c++17 -O2 -Wall $< -o $@
 
 build/benchmark: tests/benchmark.mm build/relay
-	$(CXX) $(FLAGS) $< -o $@
+	$(CXX) $(FLAGS) $< $(CONTROLS) -o $@
 
 .PHONY: benchmark
 benchmark: build/benchmark

@@ -41,6 +41,11 @@ static bool laneContained(){
 }
 
 int main(int argc,char **argv){@autoreleasepool{
+ for(double gain:{0.,.01,.355,.71,1.})
+  assert(fabs(mixerValue(false,faderPosition(false,gain))-gain)<1e-9);
+ for(double pan:{-1.,-.32,0.,.24,1.})
+  assert(fabs(mixerValue(true,faderPosition(true,pan))-pan)<1e-9);
+ puts("PASS: gain, silence and signed pan fader conversions");
  for(int i=0;i<3;i++){
   int step=Roll::grid(i);
   for(int t=0;t<Roll::bar;t+=step)

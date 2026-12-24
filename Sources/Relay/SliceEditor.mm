@@ -14,7 +14,7 @@ static NSString *noteName(unsigned key){
  WaveView view;
  unsigned focused;
  NSInteger zoomMode;
- Keycap *zoomKeys[3];
+ RelayButton *zoomKeys[3];
  CGFloat cachedScale,cachedWidth;
  NSSlider *amplitude;
  NSTextField *heading,*hint;
@@ -39,7 +39,7 @@ static SliceEditor *editorPanel;
 -(void)showZoom:(NSInteger)mode{
  zoomMode=mode;
  for(int i=0;i<3;i++){
-  zoomKeys[i].lit=i==mode;
+  zoomKeys[i].state=i==mode;
   zoomKeys[i].needsDisplay=YES;
  }
 }
@@ -104,11 +104,11 @@ static SliceEditor *editorPanel;
   hint.alignment=NSTextAlignmentRight;
   NSArray *modes=@[@"Full",@"Slice",@"Attack"];
   for(int i=0;i<3;i++){
-   zoomKeys[i]=cap(self,modes[i],NSMakeRect(836+69*i,11,69,29),@selector(zoom:),i);
+   zoomKeys[i]=keyFace(self,RelayKey::Mode,modes[i],NSMakeRect(855+63*i,10,61,30),@selector(zoom:),i);
    zoomKeys[i].target=self;
   }
   [self showZoom:0];
-  amplitude=[Fader sliderWithValue:1 minValue:.25 maxValue:4 target:self action:@selector(scale:)];
+  amplitude=[RelayFader sliderWithValue:1 minValue:.25 maxValue:4 target:self action:@selector(scale:)];
   amplitude.frame=NSMakeRect(116,251,115,24);amplitude.toolTip=@"Waveform gain (display only)";
   [self addSubview:amplitude];
   label(self,@"DISPLAY GAIN",NSMakeRect(16,258,96,18),10,Layout::muted);

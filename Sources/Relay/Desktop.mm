@@ -20,10 +20,6 @@ static NSTextField *label(NSView *v,NSString *text,NSRect r,int size,unsigned co
  l.font=[NSFont systemFontOfSize:size weight:size>=15?NSFontWeightSemibold:NSFontWeightMedium];
  l.textColor=ink(color);l.lineBreakMode=NSLineBreakByTruncatingMiddle;[v addSubview:l];return l;
 }
-static NSButton *button(NSView *v,NSString *text,NSRect r,SEL action,int tag=-1){
- NSButton *b=[NSButton buttonWithTitle:text target:NSApp.delegate action:action];
- b.frame=r;b.tag=tag;[v addSubview:b];return b;
-}
 static constexpr unsigned mint=0xe1e1d5,white=0xf7f6ee,dim=0xbcbcb1,bg=0x1c1d1a;
 static NSTextField *activity,*master,*titleLabel;
 static NSWindow *mainWindow;
@@ -145,16 +141,13 @@ static id desktopCommand(NSDictionary *q){
   auto t=engine.project.tracks[i];auto &v=*engine.voices[i];BOOL active=engine.selected()==i;
   auto strip=panel(list,NSMakeRect(0,i*row,width,row-1),active?paper:casework);
   strip.layer.cornerRadius=0;
-  Keycap *number=cap(strip,[NSString stringWithFormat:@"%02u",i+1],NSMakeRect(9,7,32,27),@selector(selectRow:),i);
-  number.lit=active;
-  number.accessibilityLabel=[@"Select " stringByAppendingString:t[@"name"]];
-  auto name=label(strip,t[@"name"],NSMakeRect(45,12,97,20),13,graphite);
-  name.toolTip=t[@"name"];
-  NSButton *select=button(strip,@"",NSMakeRect(42,5,98,30),@selector(selectRow:),i);
-  select.bordered=NO;select.transparent=YES;select.accessibilityLabel=number.accessibilityLabel;
-  auto source=cap(strip,v.instrument.unit?@"Editor":v.playing?@"Loop on":@"Loop off",NSMakeRect(9,33,75,23),@selector(play:),i);
+  auto select=keyFace(strip,RelayKey::Track,t[@"name"],NSMakeRect(12,4,124,27),@selector(selectRow:),i);
+  select.trackNumber=[NSString stringWithFormat:@"%02u",i+1];
+  select.state=active;select.toolTip=t[@"name"];
+  select.accessibilityLabel=[@"Select " stringByAppendingString:t[@"name"]];
+  auto source=cap(strip,v.instrument.unit?@"Editor":v.playing?@"Loop on":@"Loop off",NSMakeRect(10,30,75,26),@selector(play:),i);
   source.toolTip=v.instrument.unit?@"Open instrument":@"Toggle full sample playback independently of the sequencer";
-  label(strip,v.instrument.unit?@"AU":@"SAMPLER",NSMakeRect(89,38,95,16),10,muted);
+  label(strip,v.instrument.unit?@"AU":@"SAMPLER",NSMakeRect(89,36,95,16),10,muted);
   Monitor *meter=[[Monitor alloc]initWithFrame:NSMakeRect(13,55,187,18)];
   meter.index=i;meter.toolTip=@"Stereo peak after level and pan, dBFS";[strip addSubview:meter];
   ClipLane *wave=[[ClipLane alloc]initWithFrame:NSMakeRect(sidebar,0,lane,row-1)];
@@ -162,16 +155,18 @@ static id desktopCommand(NSDictionary *q){
   for(int j=0;j<2;j++){
    NSString *key=j?@"pan":@"gain";
    auto value=[t[key] doubleValue];
-   auto slider=[Fader sliderWithValue:value minValue:j?-1:0 maxValue:1 target:self action:@selector(slide:)];
-   slider.frame=NSMakeRect(sidebar+lane+10,10+j*29,99,25);slider.tag=2*i+j;
+   auto slider=[[RelayFader alloc]initWithFrame:NSMakeRect(sidebar+lane+11,16+j*25,99,19) pan:j];
+   slider.doubleValue=faderPosition(j,value);slider.tag=2*i+j;
+   slider.target=self;slider.action=@selector(slide:);
    slider.continuous=YES;slider.toolTip=j?@"Pan":@"Level (dB)";
    slider.accessibilityLabel=slider.toolTip;[strip addSubview:slider];
-   auto readout=label(strip,mixReadout(j,value),NSMakeRect(sidebar+lane+112,15+j*29,43,18),11,graphite);
+   auto readout=label(strip,mixReadout(j,value),NSMakeRect(sidebar+lane+112,19+j*25,46,18),11,graphite);
+   readout.font=[NSFont monospacedSystemFontOfSize:11 weight:NSFontWeightRegular];
    readout.alignment=NSTextAlignmentRight;readout.tag=1000+j;
    NSString *flag=j?@"solo":@"mute";
-   auto b=cap(strip,j?@"S":@"M",NSMakeRect(143+j*29,7,29,27),@selector(toggle:),2*i+j);
+   auto b=keyFace(strip,j?RelayKey::Solo:RelayKey::Mute,j?@"S":@"M",NSMakeRect(139+j*31,5,26,25),@selector(toggle:),2*i+j);
    b.toolTip=j?@"Solo":@"Mute";b.accessibilityLabel=b.toolTip;
-   [b setButtonType:NSButtonTypeToggle];b.state=[t[flag] boolValue];b.lit=b.state;
+   b.state=[t[flag] boolValue];
   }
  }
  scroll.hasVerticalScroller=NSHeight(list.frame)>available;
@@ -210,12 +205,14 @@ static id desktopCommand(NSDictionary *q){
 }
 -(void)slide:(NSSlider*)s{
  auto readout=(NSTextField*)[s.superview viewWithTag:1000+s.tag%2];
- readout.stringValue=mixReadout(s.tag%2,s.doubleValue);
- auto t=engine.project.tracks[s.tag/2];t[s.tag%2?@"pan":@"gain"]=@(s.doubleValue);
- engine.syncMix(*engine.voices[s.tag/2],t);changed([NSString stringWithFormat:@"%@    /    %@  %.2f",t[@"name"],s.tag%2?@"Pan":@"Level",s.doubleValue]);
+ bool pan=s.tag%2;
+ double value=mixerValue(pan,s.doubleValue);
+ readout.stringValue=mixReadout(pan,value);
+ auto t=engine.project.tracks[s.tag/2];t[pan?@"pan":@"gain"]=@(value);
+ engine.syncMix(*engine.voices[s.tag/2],t);
+ changed([NSString stringWithFormat:@"%@    /    %@  %@",t[@"name"],pan?@"Pan":@"Level (dB)",readout.stringValue]);
 }
 -(void)toggle:(NSButton*)b{
- ((Keycap*)b).lit=b.state;b.needsDisplay=YES;
  auto t=engine.project.tracks[b.tag/2];t[b.tag%2?@"solo":@"mute"]=@(b.state==NSControlStateValueOn);
  engine.syncMix(*engine.voices[b.tag/2],t);changed(@"Updated mix");
 }
@@ -296,17 +293,16 @@ static void buildWindow(){
  mainWindow.appearance=[NSAppearance appearanceNamed:NSAppearanceNameAqua];
  Canvas *v=panel(nil,NSMakeRect(0,0,width,height),casework);mainWindow.contentView=v;
  v.layer.cornerRadius=0;
- auto header=panel(v,NSMakeRect(0,0,width,64),paper);header.layer.cornerRadius=0;
+ auto header=[[TransportPanel alloc]initWithFrame:NSMakeRect(0,0,width,64)];[v addSubview:header];
  label(header,@"RELAY",NSMakeRect(18,15,96,32),23,graphite);
  titleLabel=label(header,@"",NSMakeRect(119,22,214,25),14,muted);
- auto lcd=panel(header,NSMakeRect(342,13,132,39),graphite);lcd.layer.cornerRadius=4;
- auto clockLabel=label(lcd,@"001.1.000",NSMakeRect(5,8,122,26),17,0xf1f0e5);
- clockLabel.font=[NSFont monospacedDigitSystemFontOfSize:17 weight:NSFontWeightMedium];
- clockLabel.alignment=NSTextAlignmentCenter;
- NSMutableArray<Keycap*> *transport=[NSMutableArray array];
+ auto clockLabel=[[TransportClock alloc]initWithFrame:NSMakeRect(339,12,132,40)];
+ clockLabel.position=@"001.1.000";[header addSubview:clockLabel];
+ NSMutableArray<RelayButton*> *transport=[NSMutableArray array];
+ constexpr RelayKey roles[]={RelayKey::Play,RelayKey::Pause,RelayKey::Stop};
  for(int i=0;i<3;i++){
-  auto b=cap(header,(@[@"Play",@"Pause",@"Stop"])[i],NSMakeRect(486+52*i,11,50,43),@selector(loops:),i==0?1:i==1?0:2);
-  b.transport=YES;b.toolTip=b.title;[transport addObject:b];
+  auto b=keyFace(header,roles[i],(@[@"Play",@"Pause",@"Stop"])[i],NSMakeRect(488+52*i,13.5,46,37),@selector(loops:),i==0?1:i==1?0:2);
+  b.toolTip=b.title;[transport addObject:b];
  }
  auto speed=label(header,@"",NSMakeRect(658,17,123,32),20,graphite);
  master=label(header,@"",NSMakeRect(780,23,257,24),13,graphite);master.alignment=NSTextAlignmentRight;
@@ -356,11 +352,14 @@ static void buildWindow(){
   [editorPanel tick];
   auto box=input.selected.load()?&engine.current()->port:nullptr;
   auto pos=BeatClock{rate,double(engine.transport.bpm())}.position(engine.transport.position());
-  updateLabel(clockLabel,[NSString stringWithFormat:@"%03llu.%u.%03u",pos.bar,pos.beat,pos.tick]);
+  NSString *position=[NSString stringWithFormat:@"%03llu.%u.%03u",pos.bar,pos.beat,pos.tick];
+  if(![position isEqual:clockLabel.position]){
+   clockLabel.position=position;clockLabel.needsDisplay=YES;
+  }
   updateLabel(speed,[NSString stringWithFormat:@"%u BPM",engine.transport.bpm()]);
-  for(Keycap *b in transport){
+  for(RelayButton *b in transport){
    BOOL lit=b.tag==(engine.transport.running()?1:engine.transport.position()?0:2);
-   if(lit!=b.lit){b.lit=lit;b.needsDisplay=YES;}
+   if(lit!=b.state)b.state=lit;
   }
   updateLabel(counts,box?[NSString stringWithFormat:@"MIDI   %u on   /   %u off",box->on.load(),box->off.load()]:@"No MIDI target");
   updateLabel(master,output?[NSString stringWithFormat:@"MASTER    %.1f dBFS",20*log10(std::max(.00001f,engine.masterPeak.load()))]:@"Audio unavailable   /   Reopen Relay to retry");

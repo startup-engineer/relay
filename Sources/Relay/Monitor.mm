@@ -19,16 +19,10 @@
 }
 -(void)drawRect:(NSRect)rect{
  float peak=std::max(levels[0],levels[1]);
- for(int ch=0;ch<2;ch++){
-  float level=1+std::log10(std::max(.001f,levels[ch]))/3;
-  for(int i=0;i<27;i++){
-   [ink(i>=level*27?0xbebdb5:levels[ch]>=1?0xb94414:0x33342e)setFill];
-   NSRectFill(NSMakeRect(i*5,ch*6+3,4,4));
-  }
- }
+ auto fraction=[](float level){return 1+std::log10(std::max(.001f,level))/3;};
+ RelayStyle::meter(NSMakeRect(0,3,136,10),fraction(levels[0]),fraction(levels[1]));
  NSString *value=peak>0?[NSString stringWithFormat:@"%.1f",20*log10(peak)]:@"−∞";
- [value drawAtPoint:NSMakePoint(141,1) withAttributes:@{
-  NSFontAttributeName:[NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightRegular],
-  NSForegroundColorAttributeName:ink(peak>=1?0xb94414:0x454640)}];
+ RelayStyle::text(value,NSMakeRect(138,0,46,16),11,peak>=1?0xb94414:0x242521,
+                  true,NSFontWeightRegular,NSTextAlignmentRight);
 }
 @end

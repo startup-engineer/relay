@@ -108,7 +108,7 @@ using namespace RelayStyle;
  }
  keyFace(r,transport,on,_role==RelayKey::Solo);
  if(!transport){
-  bool mix=_role!=RelayKey::Action;
+  bool mix=_role==RelayKey::Mute||_role==RelayKey::Solo;
   text(self.title,r,12,on?0xffffff:color,mix,mix?NSFontWeightSemibold:NSFontWeightMedium);
   return;
  }
