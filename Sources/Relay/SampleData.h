@@ -1,11 +1,11 @@
 #pragma once
-#include <array>
+#include "Waveform.h"
 #include <vector>
 
 // Owned by a loader until the main thread transfers the buffers to a track.
 struct SampleData {
  std::vector<float> pcm;
- std::array<float,872> waveform{};
+ Waveform waveform;
 
  // Return the next stereo frame. Decode guarantees at least one frame.
  size_t readLoop(uint64_t start,float *left,float *right,unsigned frames) const {
@@ -44,10 +44,7 @@ static SampleData decodeSample(NSString *path,double sampleRate){
    v.pcm.insert(v.pcm.end(),buf,buf+2*n);
   }
   require(!v.pcm.empty(),@"Empty sample");
-  for(size_t i=0;i<v.waveform.size();i++){
-   size_t start=i*v.pcm.size()/v.waveform.size(),end=(i+1)*v.pcm.size()/v.waveform.size();
-   for(size_t j=start;j<end;j++)v.waveform[i]=std::max(v.waveform[i],fabsf(v.pcm[j]));
-  }
+  v.waveform.build(v.pcm);
   return v;
  }@finally{ExtAudioFileDispose(file);}
 }

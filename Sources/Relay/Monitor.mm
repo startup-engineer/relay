@@ -1,12 +1,14 @@
 // Cache waveform geometry once per binding. Drawing only changes the played region.
 static NSBezierPath *waveformPath(const Track &track,NSRect area,size_t columns,CGFloat gap){
  NSBezierPath *path=[NSBezierPath bezierPath];
- const auto &peaks=track.sample.waveform;
+ const auto &sample=track.sample;
  CGFloat step=area.size.width/columns;
  for(size_t i=0;i<columns;++i){
-  auto start=peaks.begin()+i*peaks.size()/columns;
-  auto end=peaks.begin()+(i+1)*peaks.size()/columns;
-  CGFloat height=std::clamp(*std::max_element(start,end)*area.size.height,1.,area.size.height);
+  size_t start=i*track.length()/columns;
+  auto ranges=sample.waveform.query(sample.pcm,start,std::max(start+1,(i+1)*track.length()/columns));
+  float peak=0;
+  for(auto r:ranges)peak=std::max({peak,-r.low,r.high});
+  CGFloat height=std::clamp(peak*area.size.height,1.,area.size.height);
   [path appendBezierPathWithRect:NSMakeRect(NSMinX(area)+i*step,NSMidY(area)-height/2,step-gap,height)];
  }
  return path;

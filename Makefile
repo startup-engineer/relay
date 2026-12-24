@@ -4,7 +4,8 @@ HOST_SOURCES := $(wildcard Sources/Relay/*.h Sources/Relay/*.mm)
 build/relay: Sources/Relay/main.mm $(HOST_SOURCES) Makefile
 	@mkdir -p build
 	$(CXX) $(FLAGS) $< -o $@
-test-core: build/clip-test build/sampler-test build/concurrency-test build/midi-test build/relay build/project-test build/engine-test
+test-core: build/waveform-test build/clip-test build/sampler-test build/concurrency-test build/midi-test build/relay build/project-test build/engine-test
+	./build/waveform-test
 	./build/clip-test
 	./build/sampler-test
 	./build/concurrency-test
@@ -77,3 +78,7 @@ benchmark: build/benchmark
 compare: build/benchmark
 	@test -n "$(BASELINE)" || (echo "Provide BASELINE=path/to/saved/benchmark"; exit 1)
 	python3 tests/compare.py "$(BASELINE)" $(PLUGINS)
+
+build/waveform-test: tests/waveform.cpp Sources/Relay/Waveform.h
+	@mkdir -p build
+	$(CXX) -std=c++17 -O2 -Wall $< -o $@
