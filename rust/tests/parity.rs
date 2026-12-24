@@ -26,21 +26,25 @@ fn compare_native_timing_and_scheduling() {
             0 => control.play(),
             2 => control.pause(),
             3 => {
-                control.stop();
+                if i % 12 == 3 {
+                    control.stop();
+                }
                 control.play();
             }
             5 => assert!(control.set_tempo(30 + (i % 271) as u16)),
             _ => {}
         }
-        let b = cursor.advance(1 + i % 512, 1000);
+        let host = 1000 + 1024 * u64::from(i);
+        let b = cursor.advance(1 + i % 512, host);
         let row = format!(
-            "{} {} {} {} {} {}",
+            "{} {} {} {} {} {} {}",
             b.start,
             b.running as u8,
             b.rewind as u8,
             b.bpm,
             control.position(),
-            control.display_frame(1050, 0.5)
+            control.display_frame(host + 50, 0.5),
+            control.display_frame(host - 100, 0.5)
         );
         assert_eq!(row, expected.next().unwrap(), "callback {i}");
     }
@@ -238,4 +242,32 @@ fn non_looping_release_at_exact_callback_boundary() {
             offset: 0
         }]
     );
+}
+
+#[test]
+fn pause_drains_last_block_and_resume_preserves_run_bounds() {
+    let (mut control, mut cursor) = transport();
+    control.play();
+    cursor.advance(128, 1000);
+    control.pause();
+    cursor.advance(128, 1128);
+    cursor.advance(128, 1256);
+    assert_eq!(control.position(), 128);
+    assert_eq!(control.display_frame(1040, 1.), 40.);
+    assert_eq!(control.display_frame(1500, 1.), 128.);
+    control.play();
+    cursor.advance(128, 2000);
+    assert_eq!(control.display_frame(1800, 1.), 128.);
+    assert_eq!(control.display_frame(2040, 1.), 168.);
+    cursor.advance(128, 2128);
+    assert_eq!(control.display_frame(1800, 1.), 128.);
+    assert_eq!(control.display_frame(2040, 1.), 168.);
+    assert_eq!(control.display_frame(3000, 1.), 384.);
+    control.stop();
+    cursor.advance(128, 2256);
+    assert_eq!(control.display_frame(2400, 1.), 0.);
+    control.play();
+    cursor.advance(128, 2500);
+    assert_eq!(control.display_frame(2450, 1.), 0.);
+    assert_eq!(control.display_frame(2540, 1.), 40.);
 }

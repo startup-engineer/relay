@@ -14,6 +14,7 @@ struct Shared {
     sequence: AtomicU64,
     host_time: AtomicU64,
     first: AtomicU64,
+    run_start: AtomicU64,
     end: AtomicU64,
 }
 
@@ -23,6 +24,7 @@ pub struct RenderCursor {
     shared: Arc<Shared>,
     epoch: u64,
     cursor: u64,
+    was_running: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -45,6 +47,7 @@ pub fn transport() -> (Controller, RenderCursor) {
             shared,
             epoch: 0,
             cursor: 0,
+            was_running: false,
         },
     )
 }
@@ -88,6 +91,7 @@ impl Controller {
             }
             let host = self.0.host_time.load(SeqCst);
             let first = self.0.first.load(SeqCst);
+            let run_start = self.0.run_start.load(SeqCst);
             let end = self.position();
             if self.0.sequence.load(SeqCst) != stamp {
                 continue;
@@ -96,7 +100,8 @@ impl Controller {
                 return end as f64;
             }
             let delta = i128::from(target) - i128::from(host);
-            return (first as f64 + delta as f64 * frames_per_host_tick).clamp(0.0, end as f64);
+            return (first as f64 + delta as f64 * frames_per_host_tick)
+                .clamp(run_start as f64, end as f64);
         }
         self.position() as f64
     }
@@ -119,10 +124,21 @@ impl RenderCursor {
             rewind,
             bpm: ((request >> 1) & BPM_MASK) as u16,
         };
+        let resumed = block.running && !self.was_running;
+        self.was_running = block.running;
+        // Keep the last playing anchor while buffered audio drains on pause.
+        if !block.running && !rewind {
+            return block;
+        }
         if block.running {
             self.cursor = self.cursor.saturating_add(u64::from(frames));
         }
         shared.sequence.fetch_add(1, SeqCst);
+        // A future presentation timestamp may extrapolate into an earlier
+        // block of this run, but never into a preceding run.
+        if rewind || resumed {
+            shared.run_start.store(block.start, SeqCst);
+        }
         shared.first.store(block.start, SeqCst);
         shared.host_time.store(presentation, SeqCst);
         shared.end.store(self.cursor, SeqCst);

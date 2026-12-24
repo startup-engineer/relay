@@ -7,12 +7,14 @@ int main() {
         switch (i % 6) {
             case 0: t.play(); break;
             case 2: t.pause(); break;
-            case 3: t.stop(); t.play(); break;
+            case 3: if (i%12==3) t.stop(); t.play(); break;
             case 5: t.setTempo(30 + i % 271); break;
         }
-        auto b = t.advance(1 + i % 512, 1000);
+        const uint64_t host=1000+1024*i;
+        auto b = t.advance(1 + i % 512, host);
         std::cout << b.start << ' ' << b.running << ' ' << b.rewind << ' ' << b.bpm
-                  << ' ' << t.position() << ' ' << t.displayFrame(1050, 0.5) << '\n';
+                  << ' ' << t.position() << ' ' << t.displayFrame(host+50, 0.5)
+                  << ' ' << t.displayFrame(host-100, 0.5) << '\n';
     }
     for (double rate : {8000.,44100.,48000.,192000.})
         for (double bpm : {30.,134.,137.,300.}) {
