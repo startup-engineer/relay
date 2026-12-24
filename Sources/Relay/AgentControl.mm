@@ -1,0 +1,229 @@
+// The AppKit main thread owns the revision, current document and operation log.
+// Revisions are scoped to one process so an old client cannot edit a new session.
+static NSString *projectRevision(){
+ static NSString *session=NSUUID.UUID.UUIDString;
+ return [session stringByAppendingFormat:@"-%llu",(unsigned long long)documentRevision];
+}
+static void expect(bool valid,NSString *code,NSString *reason){
+ if(!valid)@throw [NSException exceptionWithName:@"Control" reason:reason userInfo:@{@"code":code}];
+}
+static void checkRevision(uint64_t revision){
+ expect(revision==documentRevision,@"conflict",@"The project changed during the operation. Read project again.");
+}
+static NSDictionary *controlError(NSException *e){
+ return @{@"error":e.reason?:@"Request failed",@"code":e.userInfo[@"code"]?:@"invalid_request"};
+}
+static void checkFields(NSDictionary *q,NSArray<NSString*> *extra){
+ for(NSString *field in q)
+  require([@[@"op",@"key",@"revision",@"track"] containsObject:field]||[extra containsObject:field],
+          [@"Unexpected field: " stringByAppendingString:field]);
+}
+#include "TrackControl.mm"
+
+static NSString *textField(NSDictionary *q,NSString *field){
+ NSString *s=q[field];
+ require([s isKindOfClass:NSString.class]&&s.length&&[s rangeOfString:@"\0"].location==NSNotFound,
+         [@"Invalid or missing " stringByAppendingString:field]);
+ return s;
+}
+static unsigned trackIndex(NSDictionary *q){
+ NSString *key=textField(q,@"track");
+ NSUInteger i=[[engine.project.tracks valueForKey:@"id"] indexOfObject:key];
+ expect(i!=NSNotFound,@"not_found",@"Unknown track");
+ return unsigned(i);
+}
+static NSDictionary *readTrack(unsigned i,bool includeParameters){
+ auto &v=*engine.voices[i];
+ NSDictionary *row=engine.project.tracks[i];
+ NSMutableDictionary *r=[[row dictionaryWithValuesForKeys:@[@"id",@"name",@"kind",@"source",@"gain",@"pan",@"mute",@"solo"]] mutableCopy];
+ [r addEntriesFromDictionary:@{@"index":@(i),@"revision":projectRevision(),
+   @"clip":row[@"clip"]?:emptyClip(),@"clipRevision":v.revision,@"clipTriggers":@(v.player.triggers.load()),
+   @"peak":@(v.mix.peak.load()),@"midiOn":@(v.port.on.load()),@"midiOff":@(v.port.off.load()),
+   @"midiErrors":@(v.port.failures.load()),@"renderError":@(v.error.load())}];
+ if(v.sampler){
+  NSMutableArray *cuts=[NSMutableArray array],*mapping=[NSMutableArray array];
+  for(unsigned j=0;j<=v.slices.count;++j){
+   [cuts addObject:@(v.slices.edge[j])];
+   if(j<v.slices.count)[mapping addObject:@{@"slice":@(j),@"key":@(v.slices.root+j)}];
+  }
+  auto &s=*v.sampler;
+  [r addEntriesFromDictionary:@{@"loop":@(v.playing.load()),@"cuts":cuts,@"rootKey":@(v.slices.root),
+   @"mapping":mapping,@"frames":@(v.length()),@"choke":@(s.choke.load()),@"activeMask":@(s.activeMask.load()),
+   @"voices":@(s.activeVoices.load()),@"triggers":@(s.triggerCount.load()),@"lastKey":@(s.lastKey.load()),
+   @"lastSlice":@(s.lastSlice.load()),@"cursor":@(s.cursor.load())}];
+ }else{
+  auto &au=v.instrument;
+  r[@"parameterCount"]=@(au.params.count);
+  NSMutableDictionary *overrides=[NSMutableDictionary dictionary];
+  for(NSString *key in au.edits){
+   @try{float x=au.get(key.intValue);if(std::isfinite(x))overrides[key]=@(x);}
+   @catch(NSException *e){overrides[key]=NSNull.null;}
+  }
+  r[@"overrides"]=overrides;
+  r[@"editorOpen"]=@(v.window.visible);
+  if(includeParameters){
+   NSMutableArray *values=[NSMutableArray array];
+   for(NSDictionary *p in au.params){
+    NSMutableDictionary *entry=[p mutableCopy];
+    @try{
+     float x=au.get([p[@"id"] unsignedIntValue]);
+     if(std::isfinite(x))entry[@"value"]=@(x);
+    }@catch(NSException *e){entry[@"error"]=e.reason?:@"Unreadable";}
+    [values addObject:entry];
+   }
+   r[@"parameters"]=values;
+  }
+ }
+ return r;
+}
+static NSDictionary *readProject(){
+ NSMutableArray *rows=[NSMutableArray array];
+ for(unsigned i=0;i<engine.published;i++)[rows addObject:readTrack(i,false)];
+ NSDictionary *status=legacyCommand(@{@"op":@"status"});
+ return @{@"transport":[status dictionaryWithValuesForKeys:@[@"transportMode",@"transportFrame",@"bar",@"beat",@"tick",@"running"]],
+          @"revision":projectRevision(),@"path":currentPath?:@"",@"selected":engine.project.selected,
+          @"tracks":rows,@"dirty":@(dirty),@"needsSave":@(needsSavePrompt()),@"bpm":@(engine.project.bpm),
+          @"ppq":@(BeatClock::ppq),@"rate":@(rate),@"version":@2};
+}
+
+// Keep compact receipts, never snapshots of samples, projects or plug-in state.
+static NSMutableArray<NSDictionary*> *operations;
+
+static NSDictionary *scheduleOperation(NSString *op,void (^start)(MediaCompletion)){
+ if(!operations)operations=[NSMutableArray array];
+ if(operations.count>=64)[operations removeObjectAtIndex:0];
+ NSString *token=NSUUID.UUID.UUIDString;
+ NSDictionary *receipt=@{@"operation":token,@"command":op,@"status":@"pending"};
+ [operations addObject:receipt];
+ const auto revision=documentRevision;
+ MediaCompletion finish=^(NSException *error){
+  NSMutableDictionary *r=[receipt mutableCopy];
+  r[@"status"]=error?@"failed":@"succeeded";
+  r[@"revision"]=projectRevision();
+  if(error)[r addEntriesFromDictionary:controlError(error)];
+  else{r[@"selected"]=engine.project.selected;r[@"path"]=currentPath?:@"";}
+  operations[operations.count-1]=[r copy];
+ };
+ dispatch_async(dispatch_get_main_queue(),^{
+  @try{checkRevision(revision);start(finish);}
+  @catch(NSException *e){finish(e);}
+ });
+ return receipt;
+}
+
+// Stage in the destination directory. Only publish a finished file after checking
+// the document again. Save As uses an exclusive rename even if a file appeared
+// while the worker was writing.
+static void saveFromAgent(NSString *path,bool create,MediaCompletion finish){
+ NSData *data=engine.projectData(),*previous=savedBytes;
+ const auto revision=documentRevision;
+ NSString *temp=[path.stringByDeletingLastPathComponent stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+ agentSaving=true;updateDeviceControls();
+ dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+  NSError *error=nil;
+  BOOL staged=[data writeToFile:temp options:NSDataWritingWithoutOverwriting error:&error];
+  struct stat before{};
+  BOOL matches=create||(!lstat(path.fileSystemRepresentation,&before)&&S_ISREG(before.st_mode)
+                         &&[previous isEqualToData:[NSData dataWithContentsOfFile:path]]);
+  dispatch_async(dispatch_get_main_queue(),^{
+   agentSaving=false;updateDeviceControls();
+   @try{
+    expect(staged,@"io",error.localizedDescription?:@"Cannot stage project");
+    checkRevision(revision);
+    if(!create){
+     struct stat now{};
+     expect(matches&&!lstat(path.fileSystemRepresentation,&now)&&before.st_dev==now.st_dev&&
+        before.st_ino==now.st_ino&&before.st_ctimespec.tv_sec==now.st_ctimespec.tv_sec&&
+        before.st_ctimespec.tv_nsec==now.st_ctimespec.tv_nsec,@"file_changed",
+        @"Project changed on disk. Use Save As with a new path.");
+    }
+    int result=renamex_np(temp.fileSystemRepresentation,path.fileSystemRepresentation,create?RENAME_EXCL:0);
+    if(result)expect(false,errno==EEXIST?@"exists":@"io",@(strerror(errno)));
+    ++documentRevision;markSaved(path,data);
+    titleLabel.stringValue=path.lastPathComponent.stringByDeletingPathExtension;
+    activity.stringValue=[@"Saved   /   " stringByAppendingString:path];
+    finish(nil);
+   }@catch(NSException *e){
+    if(staged)[NSFileManager.defaultManager removeItemAtPath:temp error:nil];
+    finish(e);
+   }
+  });
+ });
+}
+
+static NSDictionary *fileCommand(NSDictionary *q){
+ NSString *op=q[@"op"];
+ expect(canStartImport()&&!mainWindow.attachedSheet,@"busy",@"File selection or loading is in progress");
+ if([op isEqual:@"track-add"]){
+  checkFields(q,@[@"source",@"kind"]);
+  NSString *kind=textField(q,@"kind"),*source=textField(q,@"source");
+  bool sample=[kind isEqual:@"sample"];
+  require(sample?source.isAbsolutePath:[kind isEqual:@"instrument"],@"Use sample with an absolute path or instrument with a component basename");
+  require(engine.published<32,@"Maximum 32 tracks");
+  return scheduleOperation(op,^(MediaCompletion done){
+   if(sample)[studio importSample:source completion:done];
+   else{[studio importInstrument:source];done(nil);}
+  });
+ }
+ bool opening=[op isEqual:@"project-open"],creating=[op isEqual:@"project-new"];
+ bool saveAs=[op isEqual:@"project-save-as"];
+ if(opening||creating){
+  checkFields(q,opening?@[@"path",@"discard"]:@[@"discard"]);
+  require(!q[@"discard"]||clipFlag(q[@"discard"]),@"discard must be boolean");
+  expect(!needsSavePrompt()||[q[@"discard"] boolValue],@"unsaved",@"Save the current project before replacing it or explicitly discard changes.");
+ }else checkFields(q,saveAs?@[@"path"]:@[]);
+ NSString *path=creating?nil:(opening||saveAs?textField(q,@"path"):currentPath);
+ if(!creating)require(path.isAbsolutePath&&[path.pathExtension.lowercaseString isEqual:@"relayproject"],@"Provide an absolute .relayproject path. Untitled projects need Save As.");
+ return scheduleOperation(op,^(MediaCompletion done){
+  if(opening||creating)[studio importProject:path completion:done];
+  else saveFromAgent(path,saveAs,done);
+ });
+}
+
+static id dispatchDesktop(NSDictionary *q){
+ NSString *op=textField(q,@"op");
+ NSArray *files=@[@"project-new",@"project-open",@"project-save",@"project-save-as",@"track-add"];
+ NSArray *edits=@[@"track-rename",@"track-remove",@"track-move",@"track-mix",@"sampler-set",@"sampler-preview"];
+ NSArray *legacy=@[@"status",@"tracks",@"play",@"pause",@"stop",@"tempo",@"panic",@"select",@"clip",@"clip-set",@"clip-double",
+                   @"list",@"get",@"set",@"save",@"restore",@"capture",@"quit"];
+ if([op isEqual:@"commands"]){
+  NSMutableArray *names=[@[@"commands",@"project",@"track",@"operation"] mutableCopy];
+  [names addObjectsFromArray:files];[names addObjectsFromArray:edits];[names addObjectsFromArray:legacy];
+  return @{@"commands":names,@"async":files,@"requiresRevision":[files arrayByAddingObjectsFromArray:edits],
+           @"clipRevision":@[@"clip-set",@"clip-double"],@"version":@1,
+           @"fields":@{@"project-open":@[@"path",@"discard?"],@"project-new":@[@"discard?"],@"project-save-as":@[@"path"],
+             @"track-add":@[@"kind",@"source"],@"track-rename":@[@"track",@"name"],@"track-move":@[@"track",@"index"],
+             @"track":@[@"track"],@"track-remove":@[@"track"],@"sampler-preview":@[@"track",@"slice"],
+             @"track-mix":@[@"track",@"gain?",@"pan?",@"mute?",@"solo?",@"loop?"],
+             @"sampler-set":@[@"track",@"cuts?",@"divisions?",@"rootKey?",@"choke?"],@"operation":@[@"operation"]}};
+ }
+ if([op isEqual:@"operation"]){
+  NSString *token=textField(q,@"operation");
+  for(NSDictionary *r in operations)if([r[@"operation"] isEqual:token])return r;
+  expect(false,@"not_found",@"Unknown or expired operation");
+ }
+ if([op isEqual:@"project"])return readProject();
+ if([op isEqual:@"track"])return readTrack(trackIndex(q),true);
+ if([legacy containsObject:op]){
+  if(q[@"track"]&&[@[@"set",@"get",@"list",@"save",@"restore"] containsObject:op])
+   expect([engine.project.selected isEqual:q[@"track"]],@"conflict",@"Selected instrument changed");
+  if([op isEqual:@"clip-set"]||[op isEqual:@"clip-double"])
+   expect([engine.voices[trackIndex(q)]->revision isEqual:q[@"revision"]],@"conflict",@"Read clip again before editing");
+  if([op isEqual:@"set"])require([q[@"value"] isKindOfClass:NSNumber.class]&&!clipFlag(q[@"value"]),@"Expected a numeric value");
+  if([op isEqual:@"set"]||[op isEqual:@"get"])
+   require(integerIn(q[@"id"],0,UINT32_MAX),@"Invalid parameter ID");
+  if(q[@"revision"]&&![op hasPrefix:@"clip"])
+   expect([projectRevision() isEqual:q[@"revision"]],@"conflict",@"Read project again before editing");
+  return legacyCommand(q);
+ }
+ expect([files containsObject:op]||[edits containsObject:op],@"unknown_command",@"Unknown command. Use commands for discovery.");
+ expect([projectRevision() isEqual:q[@"revision"]],@"conflict",@"Missing or stale revision. Read project again before editing.");
+ expect(![operations.lastObject[@"status"] isEqual:@"pending"],@"busy",@"Wait for the active file operation");
+ if([files containsObject:op])return fileCommand(q);
+ editTrack(q,trackIndex(q));
+ return readProject();
+}
+static id desktopCommand(NSDictionary *q){
+ @try{return dispatchDesktop(q);}
+ @catch(NSException *e){return controlError(e);}
+}

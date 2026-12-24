@@ -26,6 +26,7 @@ static NSWindow *mainWindow;
 static NSPopUpButton *picker;
 static NSString *currentPath,*savedSelection;
 static BOOL dirty;
+static NSData *savedBytes;
 static uint64_t documentRevision;
 static void changed(NSString *message){
  ++documentRevision;dirty=YES;mainWindow.documentEdited=YES;activity.stringValue=message;
@@ -38,7 +39,7 @@ static void updateLabel(NSTextField *field,NSString *text){
 }
 #include "DesktopStats.h"
 static DesktopStats uiStats;
-static bool startingDevices=false;
+static bool startingDevices=false,agentSaving=false;
 static NSButton *instrumentButton,*sampleButton,*openButton,*newButton;
 static bool canStartImport();
 static void updateDeviceControls();
@@ -46,7 +47,7 @@ static void updateDeviceControls();
 #include "FileChooser.mm"
 
 static bool canStartImport(){
- return !startingDevices&&!fileChooser&&!loadingSamples;
+ return !startingDevices&&!fileChooser&&!loadingSamples&&!agentSaving;
 }
 static void updateDeviceControls(){
  newButton.enabled=openButton.enabled=sampleButton.enabled=canStartImport();
@@ -65,6 +66,9 @@ static void updateDeviceControls(){
  double nextMeterUpdate;
 }
 -(void)refresh;
+-(void)importSample:(NSString*)path completion:(MediaCompletion)done;
+-(void)importInstrument:(NSString*)source;
+-(void)importProject:(NSString*)path completion:(MediaCompletion)done;
 -(void)focusRow:(NSInteger)index;
 -(BOOL)saveAs:(id)sender;
 -(BOOL)save:(id)sender;
@@ -76,7 +80,9 @@ static void stopNotes(){
  activity.stringValue=@"Panic   /   Released MIDI notes and sustain";
 }
 #include "SequenceControl.mm"
-static id desktopCommand(NSDictionary *q){
+static NSString *projectRevision();
+static id desktopCommand(NSDictionary *q);
+static id legacyCommand(NSDictionary *q){
  NSString *op=q[@"op"];
  auto track=engine.current();
  auto au=track?&track->instrument:nullptr;
@@ -108,7 +114,7 @@ static id desktopCommand(NSDictionary *q){
   NSDictionary *render=@{@"loadPercent":@(renderStats.loadPermille.load()/10.),
    @"peakPercent":@(renderStats.peakPermille.load()/10.),@"bufferFrames":@(renderStats.blockSize.load()),
    @"overruns":@(renderStats.overruns.load()),@"errors":@(renderStats.failures.load())};
-  return @{@"recentTimelineGaps":uiStats.recent?:@[],@"startingDevices":@(startingDevices),
+  return @{@"revision":projectRevision(),@"path":currentPath?:@"",@"recentTimelineGaps":uiStats.recent?:@[],@"startingDevices":@(startingDevices),
    @"loadMs":uiStats.timings(),@"timelineGapsOver50ms":@(uiStats.gaps),@"lastTimelineGapMs":@(uiStats.lastGap),
    @"choosingFile":@(fileChooser!=nil),@"loadingSamples":@(loadingSamples),@"render":render,@"rollRefreshHz":@(roll.refreshHz),@"bpm":@(engine.transport.bpm()),@"bar":@(p.bar),@"beat":@(p.beat),@"tick":@(p.tick),@"sampler":sampler,@"transportMode":state,@"running":@(mode==Transport::Mode::Playing),@"transportFrame":@(frame),@"midiOn":@(box?box->on.load():0),@"midiOff":@(box?box->off.load():0),
    @"midiDrops":@(input.drops.load()),@"held":@(input.held.load()),@"unmatched":@(input.unmatched.load()),@"resets":@(input.resets.load()),@"midiErrors":@(box?box->failures.load():0),@"peak":@(engine.masterPeak.load()),@"tracks":rows,@"selected":engine.project.selected,@"plugin":au&&au->plugin?au->plugin:@"",@"parameters":@(au?au->params.count:0),@"audio":@(output!=nullptr),@"rate":@(rate),@"frames":@(frames.load()),@"midiSources":@(sources),@"pid":@(getpid()),@"dirty":@(dirty)};
@@ -122,7 +128,7 @@ static id desktopCommand(NSDictionary *q){
  if([op isEqual:@"capture"])return capture([q[@"seconds"] doubleValue]);
  require(au&&au->unit,@"Select an instrument track first");
  if([op isEqual:@"save"]||[op isEqual:@"restore"]){
-  require([q[@"slot"] length]<=14,@"Use up to 14 characters for desktop snapshots");
+  require([q[@"slot"] isKindOfClass:NSString.class]&&[q[@"slot"] length]&&[q[@"slot"] length]<=14,@"Use up to 14 characters for desktop snapshots");
   NSMutableDictionary *request=[q mutableCopy];
   request[@"slot"]=[NSString stringWithFormat:@"D%@X%@",[engine.project.selected stringByReplacingOccurrencesOfString:@"-" withString:@""],q[@"slot"]];
   id r=au->command(request);
@@ -152,12 +158,14 @@ static void installProject(PreparedProject &media,uint64_t expectedRevision){
  engine.replaceProject(media.project,&media.samples);
  ++documentRevision;
 }
-static void markSaved(NSString *path){
+static void markSaved(NSString *path,NSData *bytes=nil){
+ savedBytes=bytes;
  currentPath=path;
  savedSelection=engine.project.selected;
  dirty=NO;
  mainWindow.documentEdited=NO;
 }
+#include "AgentControl.mm"
 @implementation Studio
 -(void)sequence:(id)sender{presentEditor(sender!=editorSwitch||roll.hidden);}
 -(void)panic:(id)sender{stopNotes();}
@@ -200,6 +208,7 @@ static void markSaved(NSString *path){
  [strip showSelection:YES];
  [strip scrollRectToVisible:strip.bounds];
  if(index==old)return;
+ ++documentRevision;
  engine.project.selected=engine.project.tracks[index][@"id"];
  engine.focusTrack();
  [editorPanel bindSelection];presentEditor(false);
@@ -211,9 +220,8 @@ static void markSaved(NSString *path){
   @try{if(!v.window)v.window=v.instrument.editor();else [v.window makeKeyAndOrderFront:nil];}
   @catch(NSException *e){alert(e.reason);}
  }else{
-  v.playing=!v.playing;
-  if(v.playing)requestTransport(RelayKey::Play);
-  b.title=v.playing?@"Loop on":@"Loop off";b.accessibilityLabel=b.title;
+  setSampleLoop(v,!v.playing);
+  [scroll.rows[b.tag] syncMix];
   changed(v.playing?@"Full loop enabled":@"Full loop disabled   /   Keyboard chops remain active");
  }
 }
@@ -240,26 +248,34 @@ static void markSaved(NSString *path){
  auto t=engine.project.tracks[b.tag/2];t[b.tag%2?@"solo":@"mute"]=@(b.state==NSControlStateValueOn);
  engine.syncMix(*engine.voices[b.tag/2],t);changed(@"Updated mix");
 }
+-(void)importSample:(NSString*)path completion:(MediaCompletion)done{
+ const double sampleRate=rate;
+ const auto revision=documentRevision;
+ loadMedia<SampleData>(@"Loading sample…",^(SampleData &sample){
+  sample=decodeSample(path,sampleRate);
+ },^(SampleData &sample){
+  if(done)checkRevision(revision);
+  engine.addTrack(path,@"sample",&sample);
+  changed([@"Added   /   " stringByAppendingString:path.lastPathComponent]);[self refresh];
+ },done);
+}
 -(void)addSample:(id)sender{
- chooseFile(@"sample",^(NSString *path){
-  const double sampleRate=rate;
-  loadMedia<SampleData>(@"Loading sample…",^(SampleData &sample){
-   sample=decodeSample(path,sampleRate);
-  },^(SampleData &sample){
-   engine.addTrack(path,@"sample",&sample);
-   changed([@"Added   /   " stringByAppendingString:path.lastPathComponent]);[self refresh];
-  });
- });
+ chooseFile(@"sample",^(NSString *path){[self importSample:path completion:nil];});
+}
+-(void)importInstrument:(NSString*)source{
+ engine.addTrack(source,@"instrument");
+ changed([@"Added   /   " stringByAppendingString:source.lastPathComponent]);[self refresh];
 }
 -(void)addInstrument:(id)sender{
  NSString *source=picker.titleOfSelectedItem;
  if(!source)return;
- @try{engine.addTrack(source,@"instrument");changed([@"Added   /   " stringByAppendingString:source.lastPathComponent]);[self refresh];}
+ @try{[self importInstrument:source];}
  @catch(NSException *e){alert(e.reason);}
 }
 -(BOOL)write:(NSString*)path{
  @try{
-  engine.saveProject(path);++documentRevision;markSaved(path);
+  if(agentSaving){alert(@"A project save is in progress.");return NO;}
+  NSData *data=engine.saveProject(path);++documentRevision;markSaved(path,data);
   titleLabel.stringValue=path.lastPathComponent.stringByDeletingPathExtension;
   activity.stringValue=[@"Saved   /   " stringByAppendingString:path];return YES;
  }@catch(NSException *e){alert(e.reason);return NO;}
@@ -278,7 +294,10 @@ static void markSaved(NSString *path){
  NSInteger choice=[a runModal];return choice==NSAlertThirdButtonReturn||(choice==NSAlertFirstButtonReturn&&[self save:nil]);
 }
 -(void)loadProject:(NSString*)path{
- if(!canStartImport()||![self canLeave])return;
+ if(!canStartImport()||agentSaving||![self canLeave])return;
+ [self importProject:path completion:nil];
+}
+-(void)importProject:(NSString*)path completion:(MediaCompletion)done{
  const auto revision=documentRevision;
  const double sampleRate=rate;
  const CGFloat scale=std::max(1.,mainWindow.backingScaleFactor);
@@ -291,15 +310,16 @@ static void markSaved(NSString *path){
  },^(ProjectOpen &job){
   double start=CACurrentMediaTime();
   uiStats.mark(@"install",start);
+  checkRevision(revision);
   installProject(job.media,revision);
   double installed=CACurrentMediaTime();
-  markSaved(path);
+  markSaved(path,job.media.bytes);
   activity.stringValue=path?:@"New session";
   [self refreshWithPages:job.pages scale:scale];
-  double done=CACurrentMediaTime();
+  double refreshed=CACurrentMediaTime();
   uiStats.refreshed({job.media.readMs,job.media.decodeMs,job.pageMs,
-                     (installed-start)*1000,(done-installed)*1000},done);
- });
+                     (installed-start)*1000,(refreshed-installed)*1000},refreshed);
+ },done);
 }
 -(void)newProject:(id)sender{[self loadProject:nil];}
 -(void)openProject:(id)sender{

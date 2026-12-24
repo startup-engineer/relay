@@ -1,0 +1,105 @@
+// Desktop actions and agent edits share the same loop and transport behavior.
+static void setSampleLoop(Track &track,bool enabled){
+ track.playing=enabled;
+ if(enabled)requestTransport(RelayKey::Play);
+}
+
+static bool trackNumberIn(id value,double low,double high){
+ if(![value isKindOfClass:NSNumber.class]||clipFlag(value))return false;
+ double n=[value doubleValue];
+ return n>=low&&n<=high;
+}
+
+static void editMix(NSDictionary *q,unsigned i){
+ checkFields(q,@[@"gain",@"pan",@"mute",@"solo",@"loop"]);
+ auto &track=*engine.voices[i];
+ require(q[@"gain"]||q[@"pan"]||q[@"mute"]||q[@"solo"]||q[@"loop"],@"Provide a mixer change");
+ if(q[@"gain"])require(trackNumberIn(q[@"gain"],0,1),@"Gain must be 0–1");
+ if(q[@"pan"])require(trackNumberIn(q[@"pan"],-1,1),@"Pan must be −1 to 1");
+ for(NSString *key in @[@"mute",@"solo",@"loop"])
+  if(q[key])require(clipFlag(q[key]),@"Mute, solo and loop require booleans");
+ if(q[@"loop"])require(track.sampler!=nullptr,@"Loop requires a sampler track");
+
+ auto row=engine.project.tracks[i];
+ for(NSString *key in @[@"gain",@"pan",@"mute",@"solo"])
+  if(q[key])row[key]=q[key];
+ engine.syncMix(track,row);
+ if(q[@"loop"])setSampleLoop(track,[q[@"loop"] boolValue]);
+}
+
+static void editSampler(NSDictionary *q,Track &track){
+ checkFields(q,@[@"cuts",@"rootKey",@"divisions",@"choke"]);
+ require(track.sampler!=nullptr,@"Select a sampler track");
+ if(q[@"choke"])require(clipFlag(q[@"choke"]),@"Choke requires a boolean");
+ require(q[@"cuts"]||q[@"rootKey"]||q[@"divisions"]||q[@"choke"],@"Provide a sampler change");
+ require(!(q[@"cuts"]&&q[@"divisions"]),@"Use cuts or divisions separately");
+
+ // Validate the complete mapping before publishing it or changing choke.
+ auto map=track.slices;
+ if(q[@"rootKey"]){
+  require(integerIn(q[@"rootKey"],0,127),@"Root key must be 0–127");
+  map.root=[q[@"rootKey"] unsignedIntValue];
+ }
+ if(q[@"divisions"]){
+  require(integerIn(q[@"divisions"],1,SliceMap::limit)&&map.divide([q[@"divisions"] unsignedIntValue]),
+          @"Use 1–32 divisions within the keyboard range");
+ }
+ if(NSArray *cuts=q[@"cuts"]){
+  require([cuts isKindOfClass:NSArray.class]&&cuts.count>=2&&cuts.count<=SliceMap::limit+1,
+          @"Provide 2–33 boundaries including 0 and 1");
+  map.count=unsigned(cuts.count-1);
+  for(unsigned j=0;j<=map.count;j++){
+   require(trackNumberIn(cuts[j],0,1),@"Cut positions must be normalized numbers");
+   map.edge[j]=[cuts[j] doubleValue];
+  }
+ }
+ if(q[@"cuts"]||q[@"rootKey"]||q[@"divisions"])
+  require(commitSlices(track,map),@"Invalid slice boundaries or keyboard range");
+ if(q[@"choke"])track.sampler->choke=[q[@"choke"] boolValue];
+}
+
+// The caller resolves the stable ID and checks the document revision.
+static void editTrack(NSDictionary *q,unsigned i){
+ require(i<engine.published,@"Unknown track");
+ NSString *op=q[@"op"];
+ if([op isEqual:@"sampler-preview"]){
+  checkFields(q,@[@"slice"]);
+  auto &track=*engine.voices[i];
+  require(track.sampler&&integerIn(q[@"slice"],0,track.slices.count-1),@"Invalid sampler slice");
+  track.sampler->preview([q[@"slice"] unsignedIntValue]);
+  return;
+ }
+ auto selected=engine.current();
+ bool notes=roll&&!roll.hidden&&selected&&selected->sampler;
+ if([op isEqual:@"track-mix"]){
+  editMix(q,i);
+  [scroll.rows[i] syncMix];
+ }else if([op isEqual:@"sampler-set"]||[op isEqual:@"track-rename"]){
+  if([op isEqual:@"sampler-set"])editSampler(q,*engine.voices[i]);
+  else{
+   checkFields(q,@[@"name"]);
+   NSString *name=q[@"name"];
+   require([name isKindOfClass:NSString.class]&&
+           [name stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length,
+           @"Provide a nonempty track name");
+   engine.project.tracks[i][@"name"]=[name copy];
+   [scroll.rows[i] showName:name];
+  }
+  if(selected==engine.voices[i].get()){
+   [editorPanel bindSelection];
+   presentEditor(notes);
+  }
+ }else{
+  if([op isEqual:@"track-remove"]){
+   checkFields(q,@[]);
+   engine.removeTrack(i);
+  }else if([op isEqual:@"track-move"]){
+   checkFields(q,@[@"index"]);
+   require(integerIn(q[@"index"],0,engine.published-1),@"Invalid track position");
+   engine.moveTrack(i,[q[@"index"] unsignedIntValue]);
+  }else require(false,@"Unknown track operation");
+  [studio refresh];
+  if(notes)presentEditor(true);
+ }
+ changed(@"Agent   /   Updated track");
+}

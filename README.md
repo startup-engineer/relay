@@ -2,6 +2,8 @@
 
 Local macOS audio host for a producer and a programmatic collaborator. Phase 1 uses Objective-C++, Audio Units v2, Core Audio, Core MIDI and a local JSON control client. Requires Xcode command-line tools, Python 3 and installed licensed plug-ins. No hosted service, bundled plug-ins, microphone recording or network listener.
 
+See the [complete desktop CLI and JSON interface](CONTROL.md) for project, track, mixer, sampler and async commands. Run `./relay commands` against a compatible desktop build.
+
 ## Relay desktop
 
 Double-click Relay.app in the checkout. Keep the bundle here so the local control client and app share .local/session. Pin the app to the Dock for quick access. Developers can build it with `make app` after closing Relay. The app and CLI share one host lock.

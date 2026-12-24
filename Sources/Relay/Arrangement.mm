@@ -225,14 +225,17 @@ static NSDictionary *initialPages(RelayProject *next,const SampleBatch &batch,do
 // Built once per track-list change. Keep references to the views that
 // change during playback instead of rediscovering them by class or tag.
 @interface TrackStrip:Canvas {
- RelayButton *_selectKey;
- BOOL _prepared;
+ RelayButton *_selectKey,*_source,*_flags[2];
+ RelayFader *_faders[2];
+ NSTextField *_readouts[2];
 }
 @property(nonatomic,readonly) Monitor *meter;
 @property(nonatomic,strong) ClipLane *wave;
 -(instancetype)initWithIndex:(unsigned)i;
 -(void)showSelection:(BOOL)selected;
 -(void)prepareControls;
+-(void)syncMix;
+-(void)showName:(NSString*)name;
 @end
 @implementation TrackStrip
 -(instancetype)initWithIndex:(unsigned)i{
@@ -242,8 +245,7 @@ static NSDictionary *initialPages(RelayProject *next,const SampleBatch &batch,do
  auto t=engine.project.tracks[i];
  _selectKey=keyFace(self,RelayKey::Track,t[@"name"],NSMakeRect(12,4,124,27),@selector(selectRow:),i);
  _selectKey.trackNumber=[NSString stringWithFormat:@"%02u",i+1];
- _selectKey.toolTip=t[@"name"];
- _selectKey.accessibilityLabel=[@"Select " stringByAppendingString:t[@"name"]];
+ [self showName:t[@"name"]];
  _meter=[[Monitor alloc]initWithFrame:NSMakeRect(13,55,187,18)];
  _meter.wantsLayer=YES;_meter.index=i;_meter.toolTip=@"Stereo peak after level and pan, dBFS";[self addSubview:_meter];
  _wave=[[ClipLane alloc]initWithFrame:NSMakeRect(sidebar,0,lane,row)];
@@ -254,30 +256,45 @@ static NSDictionary *initialPages(RelayProject *next,const SampleBatch &batch,do
 // Keep each lane and selection key addressable for keyboard navigation.
 // Materialize the heavier mixer controls once, on first exposure.
 -(void)prepareControls{
- if(_prepared||_wave.index>=engine.published)return;
- _prepared=YES;
+ if(_source||_wave.index>=engine.published)return;
  using namespace Layout;
  unsigned i=_wave.index;
- auto t=engine.project.tracks[i];
  auto &v=*engine.voices[i];
- auto source=cap(self,v.instrument.unit?@"Editor":v.playing?@"Loop on":@"Loop off",NSMakeRect(10,30,75,26),@selector(play:),i);
- source.toolTip=v.instrument.unit?@"Open instrument":@"Toggle full sample playback independently of the sequencer";
+ _source=cap(self,@"",NSMakeRect(10,30,75,26),@selector(play:),i);
+ _source.toolTip=v.instrument.unit?@"Open instrument":@"Toggle full sample playback independently of the sequencer";
  label(self,v.instrument.unit?@"AU":@"SAMPLER",NSMakeRect(89,36,95,16),10,muted);
  for(int j=0;j<2;j++){
-  NSString *key=j?@"pan":@"gain";
-  auto value=[t[key] doubleValue];
   auto slider=[[RelayFader alloc]initWithFrame:NSMakeRect(sidebar+lane+11,16+j*25,99,19) pan:j];
-  slider.doubleValue=faderPosition(j,value);slider.tag=2*i+j;
+  _faders[j]=slider;slider.tag=2*i+j;
   slider.target=NSApp.delegate;slider.action=@selector(slide:);
   slider.continuous=YES;slider.toolTip=j?@"Pan":@"Level (dB)";
   slider.accessibilityLabel=slider.toolTip;[self addSubview:slider];
-  auto readout=label(self,mixReadout(j,value),NSMakeRect(sidebar+lane+112,19+j*25,46,18),11,graphite);
+  auto readout=label(self,@"",NSMakeRect(sidebar+lane+112,19+j*25,46,18),11,graphite);
   readout.font=[NSFont monospacedSystemFontOfSize:11 weight:NSFontWeightRegular];
   readout.alignment=NSTextAlignmentRight;readout.tag=1000+j;
-  NSString *flag=j?@"solo":@"mute";
+  _readouts[j]=readout;
   auto b=keyFace(self,j?RelayKey::Solo:RelayKey::Mute,j?@"S":@"M",NSMakeRect(139+j*31,5,26,25),@selector(toggle:),2*i+j);
   b.toolTip=j?@"Solo":@"Mute";b.accessibilityLabel=b.toolTip;
-  b.state=[t[flag] boolValue];
+  _flags[j]=b;
+ }
+ [self syncMix];
+}
+-(void)showName:(NSString*)name{
+ _selectKey.title=name;
+ _selectKey.toolTip=name;
+ _selectKey.accessibilityLabel=[@"Select " stringByAppendingString:name];
+}
+-(void)syncMix{
+ if(!_source)return; // An unexposed strip reads current values on first display.
+ auto &v=*engine.voices[_wave.index];
+ auto t=engine.project.tracks[_wave.index];
+ _source.title=v.instrument.unit?@"Editor":v.playing?@"Loop on":@"Loop off";
+ _source.accessibilityLabel=_source.title;
+ for(int j=0;j<2;j++){
+  double value=[t[j?@"pan":@"gain"] doubleValue];
+  _faders[j].doubleValue=faderPosition(j,value);
+  _readouts[j].stringValue=mixReadout(j,value);
+  _flags[j].state=[t[j?@"solo":@"mute"] boolValue];
  }
 }
 -(void)showSelection:(BOOL)selected{

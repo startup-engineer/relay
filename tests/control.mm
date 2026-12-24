@@ -1,0 +1,261 @@
+// Exercise the same main-thread commands as IPC without starting a host or devices.
+#define main hostEntry
+#include "../Sources/Relay/main.mm"
+#undef main
+#include <cassert>
+
+static void writeSilence(NSString *path){
+ AudioStreamBasicDescription fmt={48000,kAudioFormatLinearPCM,
+   kAudioFormatFlagIsSignedInteger|kAudioFormatFlagIsPacked,4,1,4,2,16,0};
+ AudioFileID file=nullptr;
+ check(AudioFileCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path],kAudioFileWAVEType,&fmt,0,&file),@"Create fixture");
+ std::vector<int16_t> samples(48000*2);
+ UInt32 bytes=UInt32(samples.size()*sizeof(int16_t));
+ check(AudioFileWriteBytes(file,false,0,&bytes,samples.data()),@"Write fixture");
+ check(AudioFileClose(file),@"Close fixture");
+}
+
+static NSDictionary *request(NSDictionary *q){
+ NSDictionary *r=desktopCommand(q);
+ assert([r isKindOfClass:NSDictionary.class]&&[NSJSONSerialization isValidJSONObject:r]);
+ return r;
+}
+static NSDictionary *success(NSDictionary *q){
+ NSDictionary *r=request(q);
+ if(r[@"error"])NSLog(@"Unexpected failure for %@: %@",q,r);
+ assert(!r[@"error"]);
+ return r;
+}
+static void checkError(NSDictionary *r){
+ assert([r[@"error"] isKindOfClass:NSString.class]&&[r[@"error"] length]);
+ assert([r[@"code"] isKindOfClass:NSString.class]&&[r[@"code"] length]);
+}
+static NSDictionary *projectState(){
+ NSDictionary *r=success(@{@"op":@"project"});
+ assert([r[@"revision"] isKindOfClass:NSString.class]&&[r[@"revision"] length]);
+ assert([r[@"tracks"] isKindOfClass:NSArray.class]);
+ return r;
+}
+static NSString *revision(){return projectState()[@"revision"];}
+static NSDictionary *trackState(NSString *key){
+ return success(@{@"op":@"track",@"track":key});
+}
+static NSDictionary *beginOperation(NSDictionary *q){
+ NSDictionary *r=success(q);
+ assert(r[@"operation"]&&[r[@"status"] isEqual:@"pending"]);
+ return r;
+}
+// Poll on the main run loop so background decode and installation can complete.
+static NSDictionary *finishOperation(NSDictionary *r,bool expected=true){
+ NSDictionary *poll=@{@"op":@"operation",@"operation":r[@"operation"]};
+ NSDate *deadline=[NSDate dateWithTimeIntervalSinceNow:10];
+ do{
+  assert([deadline timeIntervalSinceNow]>0);
+  [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.005]];
+  r=request(poll);
+ }while([r[@"status"] isEqual:@"pending"]);
+ if(expected){
+  if(![r[@"status"] isEqual:@"succeeded"])NSLog(@"Unexpected operation failure: %@",r);
+  assert([r[@"status"] isEqual:@"succeeded"]&&!r[@"error"]);
+ }else{
+  assert([r[@"status"] isEqual:@"failed"]);
+  checkError(r);
+ }
+ assert([request(poll)[@"status"] isEqual:r[@"status"]]);
+ return r;
+}
+static void rejected(NSDictionary *q,NSString *code=nil){
+ NSString *before=revision();
+ NSDictionary *r=request(q);
+ if(r[@"operation"]&&[r[@"status"] isEqual:@"pending"])r=finishOperation(r,false);
+ else checkError(r);
+ if(code)assert([r[@"code"] isEqual:code]);
+ assert([revision() isEqual:before]);
+}
+static NSDictionary *addSample(NSString *path){
+ return @{@"op":@"track-add",@"kind":@"sample",@"source":path,@"revision":revision()};
+}
+
+static void checkConflicts(NSString *dir,NSString *sample){
+ rejected(@{},@"invalid_request");
+ rejected(@{@"op":NSNull.null},@"invalid_request");
+ rejected(@{@"op":@"unsupported"},@"unknown_command");
+ rejected(@{@"op":@"track",@"track":@"missing"},@"not_found");
+ rejected(@{@"op":@"project-open",@"revision":revision(),@"path":@42},@"invalid_request");
+ rejected(@{@"op":@"operation",@"operation":@"missing"},@"not_found");
+ rejected(@{@"op":@"track-add",@"kind":@"sample",@"source":sample});
+ NSString *bad=[dir stringByAppendingPathComponent:@"corrupt.wav"];
+ assert([@"invalid audio" writeToFile:bad atomically:YES encoding:NSUTF8StringEncoding error:nil]);
+ rejected(addSample(bad));
+ rejected(@{@"op":@"track-add",@"kind":@"instrument",@"source":@"",@"revision":revision()});
+ rejected(@{@"op":@"project-save",@"revision":revision()});
+ assert([projectState()[@"tracks"] count]==0);
+
+ NSDictionary *pending=beginOperation(addSample(sample));
+ assert([request(@{@"op":@"operation",@"operation":pending[@"operation"]})[@"status"] isEqual:@"pending"]);
+ rejected(addSample(sample),@"busy");
+ // FIFO on the main queue puts this after worker launch and before installation.
+ __block NSString *edited=nil;
+ dispatch_async(dispatch_get_main_queue(),^{
+  assert(loadingSamples);
+  changed(@"Simulate a local edit before import completes");
+  edited=revision();
+ });
+ assert([finishOperation(pending,false)[@"code"] isEqual:@"conflict"]);
+ assert([revision() isEqual:edited]&&[projectState()[@"tracks"] count]==0);
+ puts("PASS: invalid requests, decode failure, overlapping import and UI edit during import");
+}
+
+static void checkSampler(NSString *key){
+ NSString *before=revision();
+ success(@{@"op":@"track-rename",@"track":key,@"revision":before,@"name":@"Test slices"});
+ rejected(@{@"op":@"track-remove",@"track":key,@"revision":before},@"conflict");
+ rejected(@{@"op":@"track-rename",@"track":key,@"revision":revision(),@"name":@"  "},@"invalid_request");
+ rejected(@{@"op":@"track-mix",@"track":key,@"revision":revision(),@"gain":@YES},@"invalid_request");
+ rejected(@{@"op":@"track-mix",@"track":key,@"revision":revision(),@"solo":@1},@"invalid_request");
+ rejected(@{@"op":@"sampler-set",@"track":key,@"revision":revision(),@"cuts":NSNull.null},@"invalid_request");
+ rejected(@{@"op":@"sampler-set",@"track":key,@"revision":revision(),@"divisions":@2,@"cuts":@[@0,@1]},@"invalid_request");
+ assert([trackState(key)[@"name"] isEqual:@"Test slices"]);
+ success(@{@"op":@"track-mix",@"track":key,@"revision":revision(),@"gain":@0.25,
+   @"pan":@(-0.5),@"mute":@YES,@"solo":@YES,@"loop":@YES});
+ NSDictionary *mix=trackState(key);
+ assert([mix[@"gain"] floatValue]==0.25f&&[mix[@"pan"] floatValue]==-0.5f);
+ assert([mix[@"mute"] boolValue]&&[mix[@"solo"] boolValue]&&[mix[@"loop"] boolValue]);
+ rejected(@{@"op":@"track-mix",@"track":key,@"revision":revision(),@"gain":@0.75,@"pan":@2});
+ assert([trackState(key)[@"gain"] floatValue]==0.25f);
+ success(@{@"op":@"sampler-set",@"track":key,@"revision":revision(),@"divisions":@4});
+ assert([trackState(key)[@"cuts"] count]==5);
+ NSArray *cuts=@[@0,@0.125,@0.75,@1];
+ success(@{@"op":@"sampler-set",@"track":key,@"revision":revision(),
+   @"cuts":cuts,@"rootKey":@48,@"choke":@YES});
+ rejected(@{@"op":@"sampler-set",@"track":key,@"revision":revision(),
+   @"cuts":@[@0,@0.7,@0.5,@1],@"choke":@NO});
+ rejected(@{@"op":@"sampler-set",@"track":key,@"revision":revision(),@"rootKey":@127});
+ NSDictionary *edited=trackState(key);
+ assert([edited[@"cuts"] isEqual:cuts]&&[edited[@"rootKey"] intValue]==48&&[edited[@"choke"] boolValue]);
+ NSString *viewRevision=revision();
+ success(@{@"op":@"sampler-preview",@"track":key,@"revision":revision(),@"slice":@0});
+ assert([revision() isEqual:viewRevision]);
+ rejected(@{@"op":@"sampler-preview",@"track":key,@"revision":revision(),@"slice":@3});
+ puts("PASS: stale edits, mixer validation, custom cuts, key range and preview bounds");
+}
+
+// Drive the actual Python client through the same mailbox in this process.
+// No session timer, audio device, incremental host startup or live lock.
+static void checkClient(NSString *dir){
+ int fd=open(local(@"host.lock").fileSystemRepresentation,O_RDWR|O_CREAT|O_CLOEXEC,0600);
+ assert(fd>=0&&!flock(fd,LOCK_EX|LOCK_NB));
+ auto call=[](NSArray *args){
+  NSTask *task=[NSTask new];
+  task.executableURL=[NSURL fileURLWithPath:[NSFileManager.defaultManager.currentDirectoryPath stringByAppendingPathComponent:@"relay"]];
+  NSMutableDictionary *env=[NSProcessInfo.processInfo.environment mutableCopy];env[@"RELAY_HOME"]=root;
+  task.environment=env;task.arguments=args;
+  NSPipe *pipe=[NSPipe pipe];task.standardOutput=pipe;
+  assert([task launchAndReturnError:nil]);
+  NSDate *limit=[NSDate dateWithTimeIntervalSinceNow:8];
+  while(task.running){
+   assert(limit.timeIntervalSinceNow>0);
+   processRequest(desktopCommand);
+   [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.005]];
+  }
+  NSData *data=pipe.fileHandleForReading.readDataToEndOfFile;
+  NSDictionary *r=[NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+  assert(!task.terminationStatus&&r&&!r[@"error"]);
+  return r;
+ };
+ auto state=call(@[@"project"]);
+ assert([state[@"revision"] isEqual:revision()]);
+ auto receipt=call(@[@"project-save-as",state[@"revision"],[dir stringByAppendingPathComponent:@"client.relayproject"]]);
+ assert([receipt[@"status"] isEqual:@"pending"]);
+ assert([call(@[@"wait",receipt[@"operation"]])[@"status"] isEqual:@"succeeded"]);
+ close(fd);
+ puts("PASS: real relay CLI through isolated desktop mailbox, async Save As and wait");
+}
+
+static void checkProject(NSString *dir,NSString *sample){
+ NSString *path=[dir stringByAppendingPathComponent:@"round trip.relayproject"];
+ finishOperation(beginOperation(addSample(sample)));
+ NSString *first=projectState()[@"selected"];
+ assert([trackState(first)[@"source"] isEqual:sample]&&[trackState(first)[@"kind"] isEqual:@"sample"]);
+ checkSampler(first);
+ finishOperation(beginOperation(addSample(sample)));
+ NSString *second=projectState()[@"selected"];
+ assert(![first isEqual:second]);
+ success(@{@"op":@"track-move",@"track":second,@"revision":revision(),@"index":@0});
+ assert([projectState()[@"selected"] isEqual:second]);
+ NSArray *rows=projectState()[@"tracks"];
+ assert(rows.count==2&&[rows[0][@"id"] isEqual:second]&&[rows[1][@"id"] isEqual:first]);
+ rejected(@{@"op":@"track-move",@"track":first,@"revision":revision(),@"index":@2});
+ finishOperation(beginOperation(@{@"op":@"project-save-as",@"revision":revision(),@"path":path}));
+ assert([projectState()[@"path"] isEqual:path]&&![projectState()[@"dirty"] boolValue]);
+ NSData *saved=[NSData dataWithContentsOfFile:path];
+ assert(saved.length);
+ success(@{@"op":@"track-remove",@"track":second,@"revision":revision()});
+ assert([projectState()[@"dirty"] boolValue]&&[projectState()[@"tracks"] count]==1);
+ rejected(@{@"op":@"project-new",@"revision":revision()},@"unsaved");
+ rejected(@{@"op":@"project-open",@"revision":revision(),@"path":path},@"unsaved");
+ rejected(@{@"op":@"project-save-as",@"revision":revision(),@"path":path},@"exists");
+ assert([saved isEqual:[NSData dataWithContentsOfFile:path]]);
+ finishOperation(beginOperation(@{@"op":@"project-save",@"revision":revision()}));
+ NSString *old=revision();
+ assert(![projectState()[@"dirty"] boolValue]);
+ finishOperation(beginOperation(@{@"op":@"project-new",@"revision":old}));
+ assert([projectState()[@"tracks"] count]==0);
+ finishOperation(beginOperation(@{@"op":@"project-open",@"revision":revision(),@"path":path}));
+ NSDictionary *state=projectState();
+ assert([state[@"tracks"] count]==1&&[state[@"selected"] isEqual:first]&&![state[@"dirty"] boolValue]);
+ rejected(@{@"op":@"track-remove",@"track":first,@"revision":old});
+ NSDictionary *restored=trackState(first);
+ assert([restored[@"name"] isEqual:@"Test slices"]&&[restored[@"gain"] floatValue]==0.25f);
+ assert([restored[@"loop"] boolValue]&&[restored[@"rootKey"] intValue]==48&&[restored[@"choke"] boolValue]);
+ NSArray *cuts=@[@0,@0.125,@0.75,@1];
+ assert([restored[@"cuts"] isEqual:cuts]);
+ // A collaborator replacing the file on disk must not lose their change.
+ NSData *external=[@"another writer" dataUsingEncoding:NSUTF8StringEncoding];
+ assert([external writeToFile:path atomically:YES]);
+ success(@{@"op":@"track-rename",@"revision":revision(),@"track":first,@"name":@"unsaved"});
+ rejected(@{@"op":@"project-save",@"revision":revision()},@"file_changed");
+ assert([external isEqual:[NSData dataWithContentsOfFile:path]]&&[projectState()[@"dirty"] boolValue]);
+ puts("PASS: track identity, move/remove, dirty guards, overwrite protection and sampler recall");
+}
+
+// Use the exact mailbox handler in a private directory, without a host or timer.
+static void checkWire(NSString *dir){
+ root=dir;
+ auto exchange=[](NSData *payload){
+  assert([payload writeToFile:local(@"request.json") atomically:YES]);
+  processRequest(desktopCommand);
+  assert(![NSFileManager.defaultManager fileExistsAtPath:local(@"request.json")]);
+  return (NSDictionary*)[NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfFile:local(@"response.json")] options:0 error:nil];
+ };
+ auto invalid=exchange([@"{" dataUsingEncoding:NSUTF8StringEncoding]);
+ checkError(invalid[@"result"]);
+ auto reply=exchange(json(@{@"key":@"correlation",@"op":@"project"}));
+ assert([reply[@"key"] isEqual:@"correlation"]&&[reply[@"result"][@"revision"] isEqual:revision()]);
+ auto stale=exchange(json(@{@"key":@"other",@"op":@"project-new",@"revision":@"outdated"}));
+ assert([stale[@"key"] isEqual:@"other"]&&[stale[@"result"][@"code"] isEqual:@"conflict"]);
+ puts("PASS: isolated request.json, response correlation, invalid JSON and stale writes");
+}
+
+int main(){@autoreleasepool{
+ [NSApplication sharedApplication];
+ engine.project=[RelayProject new];studio=[Studio new];NSApp.delegate=studio;
+ [studio buildWindow];
+ NSFileManager *files=NSFileManager.defaultManager;
+ NSString *dir=[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+ assert([files createDirectoryAtPath:dir withIntermediateDirectories:NO attributes:nil error:nil]);
+ @try{
+  NSString *sample=[dir stringByAppendingPathComponent:@"silent fixture.wav"];
+  writeSilence(sample);
+  checkWire(dir);
+  checkClient(dir);
+  finishOperation(beginOperation(@{@"op":@"project-new",@"revision":revision()}));
+  assert(success(@{@"op":@"commands"})[@"commands"]);
+  assert([projectState()[@"bpm"] intValue]==120);
+  checkConflicts(dir,sample);
+  checkProject(dir,sample);
+ }@finally{
+  engine.shutdown();
+  assert([files removeItemAtPath:dir error:nil]);
+ }
+}}

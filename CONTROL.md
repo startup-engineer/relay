@@ -1,0 +1,111 @@
+# Relay desktop control, version 1
+
+Use the running desktop from the active checkout. Run `./relay status` and `./relay commands` first. A running binary from before this change needs a future rebuild and relaunch to serve these commands. The client alone cannot upgrade the host. Never start a second host against a live session.
+
+## Request cycle
+
+1. Run `./relay project` and retain its opaque `revision` and stable track IDs. Read `./relay track TRACK` for the current AU parameter catalog and values.
+2. Send a change using that revision. For example, `./relay track-mix "$track" "$rev" '{"gain":0.35,"pan":-0.1}'`. Track edits return the current project. Use its new revision for the next change.
+3. File commands and track creation return a receipt. Pass its `operation` to `./relay wait ID` or poll `./relay operation ID`. Check completion before relying on the new state. Re-read the project after completion and verify the intended values.
+4. A conflict requires another read and a decision about how to reconcile changes. Blind retries can erase someone else's work. A successful state read verifies controls only. Audition and check a capture separately.
+
+Here is a complete client example for adding an authorized local sample to a session you intend to edit. It saves a new file and leaves the previous project file intact. Run from the checkout with SAMPLE and NEW_PROJECT set in the environment. Use a fresh destination ending in .relayproject.
+
+```python
+import json, os, subprocess
+
+def relay(*args):
+    p = subprocess.run(["./relay", *args], capture_output=True, text=True)
+    r = json.loads(p.stdout)
+    if p.returncode:
+        raise RuntimeError(r)
+    return r
+
+def complete(*args):
+    ticket = relay(*args)
+    return relay("wait", ticket["operation"])
+
+state = relay("project")
+added = complete("track-add", state["revision"], "sample", os.environ["SAMPLE"])
+track = added["selected"]
+state = relay("sampler-set", track, added["revision"], '{"divisions":16,"choke":true}')
+state = relay("track-rename", track, state["revision"], "Chops")
+saved = complete("project-save-as", state["revision"], os.environ["NEW_PROJECT"])
+assert relay("track", track)["name"] == "Chops"
+print(saved["path"])
+```
+
+## Desktop commands
+
+Prefix each entry with `./relay`. TRACK is an ID, REV a project revision, CLIP_REV a separate clip revision. JSON arguments accept an inline object, a filename or `-` for stdin. The CLI resolves paths relative to the caller. Direct JSON requests use absolute paths.
+
+| Command | Wire fields after op | Effect |
+|---|---|---|
+| commands | none | Supported operations, revision requirements, fields and async names |
+| project | none | Document version, revision, path, dirty, needsSave, selected, bpm, ppq, rate, transport and ordered tracks |
+| track TRACK | track | Single row with project revision and detailed AU parameters if present |
+| project-new REV [--discard] | revision, optional discard | Create untitled session |
+| project-open REV PATH [--discard] | revision, path, optional discard | Stage a trusted project and samples, then replace the graph |
+| project-save REV | revision | Save to the current path if its previous contents still match |
+| project-save-as REV PATH | revision, path | Create a new file exclusively and adopt its path |
+| operation ID | operation | Read one receipt |
+| wait ID | client polls operation | Wait for success or failure |
+| track-add REV sample PATH | revision, kind, source | Load WAV, AIFF or CAF, up to two minutes, at the device rate |
+| track-add REV instrument NAME | revision, kind, source | Load an installed AUv2 music device by component basename, e.g. Serum2 |
+| track-remove TRACK REV | track, revision | Remove a track including its unsaved state |
+| track-rename TRACK REV NAME | track, revision, name | Nonblank display name |
+| track-move TRACK REV INDEX | track, revision, index | Move to zero-based final position, retaining object identity and selection |
+| track-mix TRACK REV JSON | track, revision and patch fields | Set one or more of gain (linear 0–1), pan (−1–1), mute, solo and loop (booleans). Enabling a sampler loop starts transport |
+| sampler-set TRACK REV JSON | track, revision and patch fields | Set cuts or divisions, rootKey and/or choke |
+| sampler-preview TRACK REV SLICE | track, revision, slice | Queue a zero-based slice audition. Rapid pending requests coalesce |
+| request JSON | complete request excluding key | Send raw JSON through the same client locking and error handling |
+
+A patch is flat on the wire. `{"op":"sampler-set","track":"…","revision":"…","cuts":[0,0.25,0.6,1],"rootKey":48,"choke":true}` sets three regions. Cuts increase strictly from 0 to 1 and each region needs a sample frame. Use divisions from 1 to 32 for equal regions. Mapping is contiguous by slice from rootKey, within MIDI keys 0–127. Choke applies to that sampler. Loop controls the full source independently of its clip. Muting does not stop transport.
+
+Project rows include ID, index, kind, name, source, gain, pan, mute, solo, clip and clipRevision, peak and MIDI, render and trigger counters. Samplers add decoded frame count, loop, cuts, mapping, rootKey, choke, cursor, active voices and mask, triggers, lastKey and lastSlice (zero-based, −1 before a trigger). The legacy status sampler uses a one-based lastSlice. Instruments include override values, editor visibility and parameter count. The single-track response reads each exposed parameter with metadata, current value or read error. Opaque AU binary state is preserved in project files and snapshots. Project files reference sample paths and installed plug-ins. Keep those sources available. Limit 32 tracks.
+
+## Existing interface
+
+| Command | Wire fields | Behavior |
+|---|---|---|
+| status, tracks | none | Transport, selected track, audio, MIDI, diagnostics and abbreviated rows |
+| select TRACK | track | Focus a track and route keyboard input to it |
+| play, pause, stop, panic | none | Start, pause, rewind or release notes and sustain |
+| tempo BPM | bpm | Integer 30–300, stops and rewinds |
+| clip TRACK | track | Clip object, separate revision, PPQ and trigger info |
+| clip-set TRACK CLIP_REV JSON | track, revision, clip | Replace one clip after validation |
+| clip-double TRACK CLIP_REV | track, revision | Duplicate the existing clip within limits |
+| list [filter] | none | Selected AU catalog, optional local substring filter |
+| get ID, set ID VALUE | id, value for set | Read or edit an exposed AU parameter in its native range |
+| save SLOT, restore SLOT | slot | Selected AU snapshot, alphanumeric name up to 14 characters on desktop |
+| capture SECONDS | seconds | Write up to 28 seconds of recent live master audio to .local/session/recent.wav, replacing the previous capture |
+| quit | none | Ask Relay to close. Unsaved changes may prompt |
+| plugins | client only | List installed system component basenames |
+| open NAME, offline NAME, probe NAME | client only | Standalone host or probe commands. Use project-open for desktop projects. Do not run these during a live session |
+| --help | client only | Print all CLI signatures |
+
+A clip contains bars (1–16), boolean enabled and loop, and notes (up to 256). Each note contains integer tick, duration, key and velocity. Ticks start at zero with 960 per quarter and four quarters per bar. Duration must be positive, keys 0–127, velocities 1–127. Keep notes inside the clip and avoid same-key overlap. See the [sequencer notes](README.md#timeline-and-sequencer).
+
+## Safety and concurrency
+
+New mutations require a process-scoped revision. UI edits, selection changes, saves and document replacements advance it. Playback and metering do not. Existing clip commands use their own per-track token. Other existing commands still work without a token. Raw requests for those commands can include the project revision. For selected-AU operations, also include track to reject an unexpected focus change. Snapshot before parameter edits. Native plug-in editors can change state without informing Relay, so projects with AUs may report needsSave even immediately after saving. Confirm the saved state before using explicit discard. New and Open reject unsaved work unless discard is true. Save As refuses existing destinations. Save compares the current file with the original bytes and checks identity and change time before replacement. External editors do not participate in a shared lock, so avoid simultaneous writes to the same path.
+
+One asynchronous operation runs at a time. A pending receipt contains operation, command and status. Completion adds revision and either selected and path on success or code and error on failure. Status is pending, succeeded or failed. The last 64 receipts live in memory until process exit. Project and sample decoding run on workers. Graph publication, UI changes and AU instantiation and snapshots use the control thread. A slow third-party AU can delay polling. No automatic cancellation or rollback of external plug-in behavior is available.
+
+## File protocol
+
+Use the checkout's .local/session or the client's RELAY_HOME for fixtures. Hold an exclusive advisory lock on client.lock for the exchange. The running process owns host.lock. Write a single JSON object with a unique string key and an op to a temporary sibling, then atomically rename it to request.json. Relay consumes the file and writes response.json atomically. Match key before reading result. Release client.lock between polls. The following exchange submits a save and then checks its receipt.
+
+```json
+{"key":"unique-client-request-id","op":"project-save-as","revision":"session-token","path":"/absolute/new.relayproject"}
+```
+```json
+{"key":"unique-client-request-id","result":{"operation":"job-id","command":"project-save-as","status":"pending"}}
+```
+```json
+{"key":"another-unique-id","op":"operation","operation":"job-id"}
+```
+
+The CLI prints result and exits nonzero on errors. Failures have string error and code. Common codes include invalid_request, unknown_command, not_found, conflict, busy, unsaved, exists, file_changed, io and request_failed. Client errors include invalid_arguments, no_host, timeout, io_error and build_failed. A timeout does not cancel an accepted action. Read back state before retrying.
+
+Run `make test RELAY_NO_HOST=1` for the in-process integration suite and isolated CLI fixtures without starting a second host. The normal `make test` also runs standalone AU restart checks when appropriate.

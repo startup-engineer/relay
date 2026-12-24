@@ -4,6 +4,15 @@ static NSString *noteName(unsigned key){
  return [NSString stringWithFormat:@"%@%d",names[key%12],int(key/12)-1];
 }
 
+// UI gestures and external edits share one undo history per sampler.
+static bool commitSlices(Track &track,const SliceMap &map){
+ auto before=track.slices;
+ if(!track.edit(map))return false;
+ if(track.history.size()>=64)track.history.erase(track.history.begin());
+ track.history.push_back(before);
+ return true;
+}
+
 @interface SliceEditor : Canvas {
  uint64_t trackID;
  unsigned drag,litMask;
@@ -153,12 +162,9 @@ static SliceEditor *editorPanel;
 }
 -(void)commit:(const SliceMap&)map{
  auto t=[self track];if(!t)return;
- auto before=t->slices;
- if(!t->edit(map)){
+ if(!commitSlices(*t,map)){
   activity.stringValue=@"Choose a lower first key or leave more space between cuts.";NSBeep();[self bindSelection];return;
  }
- if(t->history.size()>=64)t->history.erase(t->history.begin());
- t->history.push_back(before);
  changed([NSString stringWithFormat:@"Sampler   /   %u %@ mapped from %@",map.count,map.count==1?@"chop":@"chops",noteName(map.root)]);
  [self bindSelection];
 }

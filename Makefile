@@ -15,8 +15,17 @@ test-core: build/paint-test build/waveform-test build/clip-test build/sampler-te
 	python3 tests/engine.py
 	./build/project-test
 
-test: test-core
+test: test-core build/control-test
+	./build/control-test
+	python3 tests/cli.py
+ifeq ($(RELAY_NO_HOST),1)
+	@echo "Skipping standalone AU host tests (RELAY_NO_HOST=1)"
+else
 	python3 tests/check.py
+endif
+
+build/control-test: tests/control.mm build/relay
+	$(CXX) $(FLAGS) $< $(CONTROLS) -o $@
 
 .PHONY: test-all test-desktop test-rust
 test-all: test test-desktop test-rust

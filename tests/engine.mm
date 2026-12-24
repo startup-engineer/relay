@@ -281,7 +281,7 @@ int main(int argc,char **argv){@autoreleasepool{
  NSDictionary *request=@{@"op":@"clip-double",@"track":key,@"revision":state[@"revision"]};
  NSDictionary *doubled=desktopCommand(request);
  assert([doubled[@"clip"][@"notes"] count]==2&&[doubled[@"clip"][@"notes"][1][@"tick"] intValue]==3840);
- @try{desktopCommand(request);assert(false);}@catch(NSException *e){}
+ assert(desktopCommand(request)[@"error"]);
  engine.project.selected=engine.project.tracks[0][@"id"];engine.focusTrack();
  NSDictionary *updated=desktopCommand(@{@"op":@"clip-set",@"track":key,@"revision":doubled[@"revision"],@"clip":emptyClip()});
  assert([updated[@"clip"][@"notes"] count]==0&&engine.selected()==0&&!engine.project.tracks[0][@"clip"]);

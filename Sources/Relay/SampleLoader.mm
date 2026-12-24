@@ -2,12 +2,15 @@
 // The worker never reads the live document or touches AppKit views.
 struct PreparedProject {
  RelayProject *project=nil;
+ NSData *bytes=nil;
  SampleBatch samples;
  double readMs=0,decodeMs=0;
 
  void read(NSString *path,double sampleRate){
   double start=CACurrentMediaTime();
-  project=path?[RelayProject read:[NSDictionary dictionaryWithContentsOfFile:path]]:[RelayProject new];
+  bytes=path?[NSData dataWithContentsOfFile:path]:nil;
+  NSDictionary *doc=bytes?[NSPropertyListSerialization propertyListWithData:bytes options:0 format:nil error:nil]:nil;
+  project=path?[RelayProject read:doc]:[RelayProject new];
   require(project!=nil,@"Invalid project");
   double decoded=CACurrentMediaTime();
   samples=loadSamples(project.tracks,sampleRate);
@@ -17,30 +20,33 @@ struct PreparedProject {
 };
 
 static bool loadingSamples=false;
+using MediaCompletion=void (^)(NSException *);
 
 // The worker owns the result exclusively until the main-queue handoff.
 template<class Result>
-static void loadMedia(NSString *message,void (^prepare)(Result &),void (^install)(Result &)){
- if(!canStartImport())return;
+static void loadMedia(NSString *message,void (^prepare)(Result &),void (^install)(Result &),MediaCompletion done=nil){
+ if(!canStartImport()){if(done)done([NSException exceptionWithName:@"busy" reason:@"Import busy" userInfo:nil]);return;}
  loadingSamples=true;
  updateDeviceControls();
  activity.stringValue=message;
  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
   @autoreleasepool{
    auto result=std::make_shared<Result>();
-   NSString *error=nil;
+   NSException *error=nil;
    @try{prepare(*result);}
-   @catch(NSException *e){error=e.reason?:@"Could not load media";}
+   @catch(NSException *e){error=e;}
    dispatch_async(dispatch_get_main_queue(),^{
     loadingSamples=false;
     updateDeviceControls();
     @try{
-     if(error)require(false,error);
+     if(error)@throw error;
      install(*result);
     }@catch(NSException *e){
      activity.stringValue=@"Could not finish loading";
-     alert(e.reason);
+     if(done)done(e);else alert(e.reason);
+     return;
     }
+    if(done)done(nil);
    });
   }
  });

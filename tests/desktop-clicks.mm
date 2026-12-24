@@ -277,6 +277,21 @@ int main(){@autoreleasepool{
  }
  std::sort(times.begin(),times.end());
  printf("PASS: 500 play/pause pairs, stable scroll and zoom, loop, mute, solo and 64 track selections. Handler pair p95 %.1f us\n",times[474]);
+ // Programmatic edits should update the existing strip without disrupting focus.
+ auto strip=scroll.rows[1];
+ auto selected=engine.selected();
+ auto viewport=scroll.documentVisibleRect;
+ editTrack(@{@"op":@"track-mix",@"gain":@0.5,@"pan":@-0.25,@"mute":@NO,@"solo":@NO,@"loop":@YES},1);
+ assert([loop.title isEqual:@"Loop on"]);
+ assert(!findKey(strip,RelayKey::Mute,2).state&&!findKey(strip,RelayKey::Solo,3).state);
+ assert([[(NSTextField*)[strip viewWithTag:1000] stringValue] isEqual:mixReadout(false,0.5)]);
+ assert([[(NSTextField*)[strip viewWithTag:1001] stringValue] isEqual:mixReadout(true,-0.25)]);
+ editTrack(@{@"op":@"track-rename",@"name":@"Test"},1);
+ assert([findKey(strip,RelayKey::Track,1).title isEqual:@"Test"]);
+ editTrack(@{@"op":@"sampler-set",@"divisions":@4},1);
+ assert(engine.voices[1]->history.size()==1);
+ assert(scroll.rows[1]==strip&&engine.selected()==selected&&NSEqualRects(viewport,scroll.documentVisibleRect));
+ puts("PASS: remote mixer, rename and sampler edits preserve scroll, focus and strip identity");
  scrollPlayback();
  engine.removeTrack(0);
  [studio refresh];

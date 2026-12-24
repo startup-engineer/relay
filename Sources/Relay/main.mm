@@ -153,17 +153,26 @@ static id capture(double seconds){
  UInt32 n=(UInt32)data.length;auto err=AudioFileWriteBytes(f,false,0,&n,data.bytes);AudioFileClose(f);check(err,@"Write WAV");
  require(n==data.length,@"Short WAV");return @{@"file":path,@"frames":@(count)};
 }
+static void processRequest(id (*handle)(NSDictionary*)){
+ NSString *file=local(@"request.json");
+ NSData *data=[NSData dataWithContentsOfFile:file];
+ if(!data||![NSFileManager.defaultManager removeItemAtPath:file error:nil])return;
+ NSDictionary *q=[NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+ NSString *key=@"";
+ NSData *reply;
+ @try{
+  require([q isKindOfClass:NSDictionary.class],@"Expected a JSON object");
+  if([q[@"key"] isKindOfClass:NSString.class])key=q[@"key"];
+  require([q[@"op"] isKindOfClass:NSString.class],@"Missing op");
+  reply=json(@{@"key":key,@"result":handle(q)});
+ }@catch(NSException *e){
+  reply=json(@{@"key":key,@"result":@{@"error":e.reason?:@"Failed",@"code":@"request_failed"}});
+ }
+ [reply writeToFile:local(@"response.json") atomically:YES];
+}
 static void serve(id (*handle)(NSDictionary*)){
  [NSTimer scheduledTimerWithTimeInterval:0.05 repeats:YES block:^(NSTimer *timer){
-  NSString *file=local(@"request.json");NSData *data=[NSData dataWithContentsOfFile:file];
-  if(!data)return;
-  [NSFileManager.defaultManager removeItemAtPath:file error:nil];
-  NSDictionary *q=[NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-  if(![q isKindOfClass:NSDictionary.class])return;
-  id result;
-  @try{result=handle(q);}@catch(NSException *e){result=@{@"error":e.reason?:@"Failed"};}
-  [json(@{@"key":q[@"key"]?:@"",@"result":result}) writeToFile:local(@"response.json") atomically:YES];
-
+  processRequest(handle);
  }];
 }
 static void run(){

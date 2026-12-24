@@ -227,7 +227,7 @@ void addTrack(NSString *source,NSString *kind,SampleData *prepared=nullptr){
  unsigned i=published;voices[i]=std::move(v);
  [project.tracks addObject:t];project.selected=t[@"id"];published=i+1;focusTrack();
 }
-void saveProject(NSString *path){
+NSData *projectData(){
   for(unsigned i=0;i<published;i++){
    Track &v=*voices[i];
    if(v.sampler){
@@ -246,7 +246,14 @@ void saveProject(NSString *path){
   }
   NSError *err=nil;
   NSData *data=[NSPropertyListSerialization dataWithPropertyList:project.document format:NSPropertyListBinaryFormat_v1_0 options:0 error:&err];
-  require(data&&[data writeToFile:path options:NSDataWritingAtomic error:&err],err.localizedDescription?:@"Save failed");
+  require(data!=nil,err.localizedDescription?:@"Cannot encode project");
+  return data;
+}
+NSData *saveProject(NSString *path){
+  NSData *data=projectData();
+  NSError *err=nil;
+  require([data writeToFile:path options:NSDataWritingAtomic error:&err],err.localizedDescription?:@"Save failed");
+  return data;
 
 }
 void replaceProject(RelayProject *next,SampleBatch *samples=nullptr){
@@ -276,6 +283,20 @@ void shutdown(){
  published=0;
  project=[RelayProject new];
  for(auto &voice:voices)voice.reset();
+}
+// Move document rows and their existing render objects together. The selected
+// track ID, MIDI endpoints, active voices and AU editors all retain identity.
+void moveTrack(unsigned from,unsigned to){
+ require(from<published&&to<published,@"Unknown track position");
+ if(from==to)return;
+ publishGraph([&]{
+  while(from!=to){
+   unsigned next=from<to?from+1:from-1;
+   [project.tracks exchangeObjectAtIndex:from withObjectAtIndex:next];
+   std::swap(voices[from],voices[next]);
+   from=next;
+  }
+ });
 }
 void removeTrack(NSInteger i){
   require(i>=0&&i<published.load(),@"Unknown track");
