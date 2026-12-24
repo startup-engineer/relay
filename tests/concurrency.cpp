@@ -1,10 +1,26 @@
 #include "../Sources/Relay/Capture.h"
+#include "../Sources/Relay/RenderAccess.h"
 #include "../Sources/Relay/Midi.h"
 #include <cassert>
 #include <thread>
 #include <cstdio>
 
 int main(){
+    RenderAccess access;
+    {
+        RenderAccess::Claim control(access);
+        assert(control);
+        std::thread callback([&]{
+            for(int i=0;i<10000;i++){
+                RenderAccess::Claim render(access);
+                assert(!render);
+            }
+        });
+        callback.join();
+        assert(!RenderAccess::Claim(access));
+    }
+    assert(RenderAccess::Claim(access));
+    puts("PASS: render access remains exclusive across 10000 concurrent callback attempts");
     CaptureRing ring;
     ring.configure(256);
     float left[64]{},right[64]{},out[128];

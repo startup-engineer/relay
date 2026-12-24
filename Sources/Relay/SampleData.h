@@ -51,10 +51,23 @@ static SampleData decodeSample(NSString *path,double sampleRate){
 
 static SampleBatch loadSamples(NSArray<NSDictionary *> *tracks,double sampleRate){
  SampleBatch samples(tracks.count);
- for(NSUInteger i=0;i<tracks.count;i++){
-  NSDictionary *track=tracks[i];
-  if([track[@"kind"] isEqual:@"sample"])
-   samples[i]=decodeSample(track[@"source"],sampleRate);
- }
+ // Limit simultaneous file opens and decoders. Each worker writes to
+ // disjoint preallocated slots, preserving project order on success or error.
+ const size_t workers=std::min<size_t>(4,tracks.count);
+ if(!workers)return samples;
+ std::vector<NSString *> errors(tracks.count);
+ auto slots=samples.data();
+ auto failures=errors.data();
+ dispatch_apply(workers,dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^(size_t worker){
+  @autoreleasepool{
+   for(size_t i=worker;i<tracks.count;i+=workers){
+    NSDictionary *track=tracks[i];
+    if(![track[@"kind"] isEqual:@"sample"])continue;
+    @try{slots[i]=decodeSample(track[@"source"],sampleRate);}
+    @catch(NSException *e){failures[i]=e.reason?:@"Could not decode sample";break;}
+   }
+  }
+ });
+ for(NSString *error:errors)if(error)require(false,error);
  return samples;
 }

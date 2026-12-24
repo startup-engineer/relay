@@ -35,6 +35,8 @@ static NSString *local(NSString *);
 static id capture(double);
 #include "Capture.h"
 #include "RenderStats.h"
+#include "RenderAccess.h"
+static RenderAccess renderAccess;
 static RenderStats renderStats;
 static CaptureRing ring;
 static auto &frames=ring.frames;
@@ -81,6 +83,16 @@ static OSStatus renderBlock(AudioUnitRenderActionFlags *flags,const AudioTimeSta
 }
 static OSStatus render(void*,AudioUnitRenderActionFlags *flags,const AudioTimeStamp *ts,UInt32,UInt32 n,AudioBufferList *io){
  auto start=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+ RenderAccess::Claim claim(renderAccess);
+ if(!claim){
+  // The main thread owns the project and capture ring for this boundary.
+  for(UInt32 i=0;i<io->mNumberBuffers;i++){
+   auto &b=io->mBuffers[i];
+   if(b.mData)memset(b.mData,0,std::min<size_t>(b.mDataByteSize,n*sizeof(float)));
+  }
+  if(flags)*flags|=kAudioUnitRenderAction_OutputIsSilence;
+  return noErr;
+ }
  auto result=renderBlock(flags,ts,n,io);
  renderStats.record(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)-start,n,rate,result!=noErr);
  return result;

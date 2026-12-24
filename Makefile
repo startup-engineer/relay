@@ -48,7 +48,7 @@ build/midi-test: tests/midi.cpp Sources/Relay/Midi.h Sources/Relay/Scheduler.h
 	@mkdir -p build
 	$(CXX) -std=c++17 -O2 -Wall $< -o $@
 
-build/concurrency-test: tests/concurrency.cpp Sources/Relay/Capture.h Sources/Relay/Midi.h Sources/Relay/Scheduler.h
+build/concurrency-test: tests/concurrency.cpp Sources/Relay/RenderAccess.h Sources/Relay/Capture.h Sources/Relay/Midi.h Sources/Relay/Scheduler.h
 	@mkdir -p build
 	$(CXX) -std=c++17 -O2 -Wall $< -o $@
 

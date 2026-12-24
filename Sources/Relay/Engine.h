@@ -34,7 +34,7 @@ struct Track {
  }
 };
 // A single engine owns the active document and its matching render objects.
-// Additions publish fully prepared tracks. Removal and replacement stop output first.
+// Additions publish fully prepared tracks. Destructive changes require exclusive render access.
 struct Engine {
  Transport transport;
  RelayProject *project=nil;
@@ -222,12 +222,22 @@ void replaceProject(RelayProject *next,SampleBatch *samples=nullptr){
  require(!samples||samples->size()==next.tracks.count,@"Incomplete sample batch");
  std::unique_ptr<Track> staged[32];
  for(unsigned i=0;i<next.tracks.count;i++)staged[i]=prepareTrack(next.tracks[i],samples?&(*samples)[i]:nullptr);
- if(output)check(AudioOutputUnitStop(output),@"Stop playback");
- input.selected=0;input.clear();transport.stop();
- published=0;
- for(int i=0;i<32;i++)voices[i]=std::move(staged[i]);
- project=next;setBpm(next.bpm);published=next.tracks.count;focusTrack();ring.reset();
- if(output)check(AudioOutputUnitStart(output),@"Restart playback");
+ // Keep ARC releases, editor teardown and sample deallocation outside
+ // the handoff. The old graph remains owned by staged until we return.
+ RelayProject *oldProject __attribute__((objc_precise_lifetime))=project;
+ {
+  RenderAccess::Claim claim(renderAccess);
+  // A callback already using the old graph must finish before retirement.
+  // Fall back to Core Audio's lifecycle barrier only on that collision.
+  bool restart=output&&!claim;
+  if(restart)check(AudioOutputUnitStop(output),@"Stop playback");
+  input.selected=0;input.clear();transport.stop();
+  published=0;
+  for(int i=0;i<32;i++)voices[i].swap(staged[i]);
+  project=next;setBpm(next.bpm);published=next.tracks.count;focusTrack();ring.reset();
+  if(restart)check(AudioOutputUnitStart(output),@"Restart playback");
+ }
+ (void)oldProject;
 }
 // Main thread only, after disconnecting MIDI and disposing the output unit.
 void shutdown(){

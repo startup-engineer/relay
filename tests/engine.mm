@@ -203,6 +203,18 @@ int main(int argc,char **argv){@autoreleasepool{
  engine.voices[0]->sample.pcm[0]=.25;engine.voices[1]->sample.pcm[0]=.5;
  float left[256],right[256];
  struct {UInt32 count;AudioBuffer ch[2];} buf={2,{{1,sizeof(left),left},{1,sizeof(right),right}}};
+ {
+  RenderAccess::Claim handoff(renderAccess);
+  assert(handoff);
+  auto frame=engine.transport.position();
+  std::fill_n(left,256,1.f);std::fill_n(right,256,1.f);
+  AudioUnitRenderActionFlags flags=0;
+  assert(!render(nullptr,&flags,nullptr,0,64,(AudioBufferList*)&buf));
+  assert(flags&kAudioUnitRenderAction_OutputIsSilence);
+  for(unsigned i=0;i<256;i++)assert(left[i]==(i<64?0:1)&&right[i]==left[i]);
+  assert(engine.transport.position()==frame);
+ }
+ puts("PASS: callback returns bounded silence during exclusive project handoff");
  assert(!mixTracks(nullptr,nullptr,256,(AudioBufferList*)&buf));
  assert(fabs(left[0]-.45)<.0001&&right[0]==0);
  // A loop-only track must wake for a preview then return to the loop.
