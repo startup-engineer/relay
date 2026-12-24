@@ -1,0 +1,82 @@
+// Offline only. No output device, keyboard, session files or recorded material.
+#define main hostEntry
+#include "../Sources/Relay/main.mm"
+#undef main
+#include <cassert>
+#include <chrono>
+
+namespace {
+constexpr unsigned trials=3000;
+using Clock=std::chrono::steady_clock;
+
+void measure(const char *name,unsigned n,unsigned voices=0){
+    float left[256],right[256];
+    struct {UInt32 count; AudioBuffer channels[2];} buffer={
+        2,{{1,n*4,left},{1,n*4,right}}
+    };
+    AudioTimeStamp ts{};
+    ts.mFlags=kAudioTimeStampSampleTimeValid;
+    std::vector<double> times(trials);
+    engine.transport.stop();
+    engine.transport.play();
+    for(unsigned block=0;block<trials+100;++block){
+        if(voices && block%(40000/n)==0){
+            for(auto &track:engine.voices){
+                track->sampler->stop();
+                for(unsigned v=0;v<voices;++v)track->sampler->midi(144,48,1,0);
+            }
+        }
+        ts.mSampleTime=frames.load();
+        auto start=Clock::now();
+        OSStatus error=render(nullptr,nullptr,&ts,0,n,(AudioBufferList*)&buffer);
+        double us=std::chrono::duration<double,std::micro>(Clock::now()-start).count();
+        assert(!error);
+        if(block>=100)times[block-100]=us;
+        for(unsigned i=0;i<engine.published;++i){
+            auto &track=*engine.voices[i];
+            assert(!track.error);
+            if(track.sampler)assert(track.sampler->activeVoices==voices);
+        }
+    }
+    std::sort(times.begin(),times.end());
+    double budget=n*1e6/rate;
+    printf("%s,%u,%.2f,%.2f,%.2f,%.2f,%td\n",name,n,times[trials/2],
+           times[trials*99/100],times.back(),budget,
+           times.end()-std::upper_bound(times.begin(),times.end(),budget));
+}
+
+void samples(){
+    for(auto &track:engine.voices){
+        track=std::make_unique<Track>(engine.nextID++);
+        track->sampler=std::make_unique<Sampler>();
+        track->pcm.resize(2*48000);
+    }
+    engine.published=32;
+    for(unsigned n:{64u,128u,256u}){
+        for(auto &t:engine.voices){t->playing=false;t->sampler->stop();}
+        measure("idle",n);
+        for(auto &t:engine.voices)t->playing=true;
+        measure("loops",n);
+        for(auto &t:engine.voices)t->playing=false;
+        measure("mono",n,1);
+        measure("four",n,4);
+        measure("full",n,16);
+    }
+}
+}
+
+int main(int argc,char **argv){@autoreleasepool{
+    desktop=true;
+    engine.project=[RelayProject new];
+    ring.configure(48000*30);
+    puts("workload,frames,median_us,p99_us,max_us,budget_us,misses");
+    if(argc==1)samples();
+    else @try{
+        for(int i=1;i<argc;++i)engine.addTrack(@(argv[i]),@"instrument");
+        for(unsigned n:{64u,128u,256u})measure("idle-AUs",n);
+        engine.replaceProject([RelayProject new]); // Dispose AUs before plugin globals exit.
+    }@catch(NSException *e){
+        fprintf(stderr,"%s\n",e.reason.UTF8String);
+        return 1;
+    }
+}}

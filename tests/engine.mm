@@ -11,6 +11,14 @@ int main(int argc,char **argv){@autoreleasepool{
  }
  assert(Roll::row(Roll::y)==15&&Roll::row(Roll::y+16*Roll::h-1)==0);
  puts("PASS: piano roll grid hit testing and pitch rows");
+ RenderStats stats;
+ stats.record(0,0,48000,true);
+ stats.record(1000000,48,48000,false);
+ stats.record(2000000,48,48000,false);
+ stats.record(22000000,11904,48000,false);
+ assert(stats.overruns==1&&stats.failures==1&&stats.peakPermille==2000);
+ assert(stats.loadPermille==100&&stats.blockSize==11904);
+ puts("PASS: weighted render load, failed callbacks and strict overrun threshold");
  Transport visual;
  visual.play();visual.advance(512,1000);
  assert(visual.displayFrame(900,.5)==0&&visual.displayFrame(1257,.5)==128.5);

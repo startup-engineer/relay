@@ -34,6 +34,8 @@ static bool desktop,quitting;
 static NSString *local(NSString *);
 static id capture(double);
 #include "Capture.h"
+#include "RenderStats.h"
+static RenderStats renderStats;
 static CaptureRing ring;
 static auto &frames=ring.frames;
 static int sources;
@@ -65,7 +67,7 @@ int main(int argc,char **argv){@autoreleasepool{
 
 static MIDIClientRef midi;
 static MIDIPortRef inputPort;
-static OSStatus render(void*,AudioUnitRenderActionFlags *flags,const AudioTimeStamp *ts,UInt32,UInt32 n,AudioBufferList *io){
+static OSStatus renderBlock(AudioUnitRenderActionFlags *flags,const AudioTimeStamp *ts,UInt32 n,AudioBufferList *io){
  if(!desktop)input.render(liveBlock(ts,n),1,[](unsigned) -> MidiEndpoint& {return standalonePort;},
   [](unsigned,unsigned s,unsigned d,unsigned v,unsigned offset){
    return MusicDeviceMIDIEvent(standalone.unit,s,d,v,offset);
@@ -76,6 +78,12 @@ static OSStatus render(void*,AudioUnitRenderActionFlags *flags,const AudioTimeSt
  auto l=(float*)io->mBuffers[0].mData,r=(float*)io->mBuffers[1].mData;
  if(!l||!r)return noErr;
  ring.append(l,r,n);return noErr;
+}
+static OSStatus render(void*,AudioUnitRenderActionFlags *flags,const AudioTimeStamp *ts,UInt32,UInt32 n,AudioBufferList *io){
+ auto start=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+ auto result=renderBlock(flags,ts,n,io);
+ renderStats.record(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)-start,n,rate,result!=noErr);
+ return result;
 }
 static void connectAudio(){
  if(!desktop)require(standalone.desc.componentType==kAudioUnitType_MusicDevice,@"Live playback currently requires an instrument");

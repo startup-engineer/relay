@@ -1,6 +1,7 @@
 CXX := xcrun clang++
 FLAGS := -std=c++17 -O2 -fobjc-arc -Wall -framework Cocoa -framework QuartzCore -framework UniformTypeIdentifiers -framework AudioToolbox -framework CoreMIDI -framework CoreAudio
-build/relay: Sources/Relay/main.mm Sources/Relay/SliceEditor.mm Sources/Relay/PianoRoll.mm Sources/Relay/Playhead.mm Sources/Relay/SequenceControl.mm Sources/Relay/Sampler.h Sources/Relay/Capture.h Sources/Relay/Scheduler.h Sources/Relay/Instrument.h Sources/Relay/Midi.h Sources/Relay/Engine.h Sources/Relay/Project.h Sources/Relay/Clip.h Sources/Relay/ClipDocument.h Sources/Relay/Transport.h Sources/Relay/BeatClock.h Sources/Relay/Desktop.mm Makefile
+HOST_SOURCES := $(wildcard Sources/Relay/*.h Sources/Relay/*.mm)
+build/relay: Sources/Relay/main.mm $(HOST_SOURCES) Makefile
 	@mkdir -p build
 	$(CXX) $(FLAGS) $< -o $@
 test: build/clip-test build/sampler-test build/concurrency-test build/midi-test build/relay build/project-test build/engine-test
@@ -62,3 +63,10 @@ build/sample-file-test: tests/sample-file.mm build/relay
 build/clip-test: tests/clip.cpp Sources/Relay/Clip.h Sources/Relay/Transport.h Sources/Relay/BeatClock.h Sources/Relay/Sampler.h
 	@mkdir -p build
 	$(CXX) -std=c++17 -O2 -Wall $< -o $@
+
+build/benchmark: tests/benchmark.mm build/relay
+	$(CXX) $(FLAGS) $< -o $@
+
+.PHONY: benchmark
+benchmark: build/benchmark
+	./build/benchmark
