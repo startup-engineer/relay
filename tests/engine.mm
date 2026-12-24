@@ -294,6 +294,18 @@ int main(int argc,char **argv){@autoreleasepool{
  puts("PASS: sampler choke leaves separate loop playing and recalls per track");
  puts("PASS: sampler keyboard routing while stopped and chop project recall");
  @try{engine.addTrack(@"/missing.wav",@"sample");assert(false);}@catch(NSException *e){assert(engine.published==2);}
+ {
+  auto original=engine.current();
+  auto badTempo=[RelayProject new];badTempo.bpm=0;
+  @try{engine.replaceProject(badTempo);assert(false);}@catch(NSException *e){}
+  assert(engine.current()==original&&engine.published==2);
+  RenderAccess::Claim callback(renderAccess);
+  assert(callback&&!output);
+  @try{engine.removeTrack(0);assert(false);}@catch(NSException *e){}
+  @try{engine.replaceProject([RelayProject new]);assert(false);}@catch(NSException *e){}
+  assert(engine.current()==original&&engine.published==2&&engine.project.tracks.count==2);
+ }
+ puts("PASS: failed graph publication preserves active tracks and selection");
  engine.removeTrack(0);
  assert(engine.published==1&&engine.current()==engine.voices[0].get());
  assert([engine.project.selected isEqual:key]);

@@ -34,6 +34,20 @@ struct Track {
  }
 };
 // A single engine owns the active document and its matching render objects.
+// Control thread only. Prepare resources first, publish while exclusive,
+// and destroy retired tracks after the callback can use the new graph.
+// If a callback is already in flight, Core Audio provides the lifecycle
+// barrier. Never wait or take a lock on the render thread.
+template<class Publish>
+static void publishGraph(Publish publish){
+ RenderAccess::Claim claim(renderAccess);
+ if(claim){publish();return;}
+ require(output!=nullptr,@"Audio engine is busy");
+ check(AudioOutputUnitStop(output),@"Stop playback");
+ @try{publish();}
+ @finally{check(AudioOutputUnitStart(output),@"Restart playback");}
+}
+
 // Additions publish fully prepared tracks. Destructive changes require exclusive render access.
 struct Engine {
  Transport transport;
@@ -218,25 +232,24 @@ void saveProject(NSString *path){
 
 }
 void replaceProject(RelayProject *next,SampleBatch *samples=nullptr){
- require(next!=nil,@"Invalid project");
+ require(next&&next.tracks.count<=std::size(voices)&&Transport::validTempo(next.bpm),@"Invalid project");
  require(!samples||samples->size()==next.tracks.count,@"Incomplete sample batch");
- std::unique_ptr<Track> staged[32];
- for(unsigned i=0;i<next.tracks.count;i++)staged[i]=prepareTrack(next.tracks[i],samples?&(*samples)[i]:nullptr);
- // Keep ARC releases, editor teardown and sample deallocation outside
- // the handoff. The old graph remains owned by staged until we return.
+ decltype(voices) staged;
+ for(unsigned i=0;i<next.tracks.count;i++)
+  staged[i]=prepareTrack(next.tracks[i],samples?&(*samples)[i]:nullptr);
+ // Retain the old document until its tracks have left the render graph.
  RelayProject *oldProject __attribute__((objc_precise_lifetime))=project;
- {
-  RenderAccess::Claim claim(renderAccess);
-  // A callback already using the old graph must finish before retirement.
-  // Fall back to Core Audio's lifecycle barrier only on that collision.
-  bool restart=output&&!claim;
-  if(restart)check(AudioOutputUnitStop(output),@"Stop playback");
-  input.selected=0;input.clear();transport.stop();
-  published=0;
-  for(int i=0;i<32;i++)voices[i].swap(staged[i]);
-  project=next;setBpm(next.bpm);published=next.tracks.count;focusTrack();ring.reset();
-  if(restart)check(AudioOutputUnitStart(output),@"Restart playback");
- }
+ publishGraph([&]{
+  input.selected=0;
+  input.clear();
+  transport.stop();
+  std::swap(voices,staged);
+  project=next;
+  setBpm(next.bpm);
+  published=next.tracks.count;
+  focusTrack();
+  ring.reset();
+ });
  (void)oldProject;
 }
 // Main thread only, after disconnecting MIDI and disposing the output unit.
@@ -248,14 +261,17 @@ void shutdown(){
 }
 void removeTrack(NSInteger i){
   require(i>=0&&i<published.load(),@"Unknown track");
-  if(output)check(AudioOutputUnitStop(output),@"Pause");
-  if(i==selected())input.selected=0;
-  [project.tracks removeObjectAtIndex:i];
-  --published;
-  for(unsigned j=i;j<published;j++)voices[j]=std::move(voices[j+1]);
-  voices[published].reset();if(selected()==NSNotFound)project.selected=project.tracks.firstObject[@"id"]?:@"";
-  focusTrack();
-  if(output)check(AudioOutputUnitStart(output),@"Restart");
+  std::unique_ptr<Track> retired;
+  publishGraph([&]{
+   if(i==selected())input.selected=0;
+   retired=std::move(voices[i]);
+   [project.tracks removeObjectAtIndex:i];
+   const unsigned count=project.tracks.count;
+   for(unsigned j=i;j<count;j++)voices[j]=std::move(voices[j+1]);
+   published=count;
+   if(selected()==NSNotFound)project.selected=project.tracks.firstObject[@"id"]?:@"";
+   focusTrack();
+  });
 }
 };
 static Engine engine;

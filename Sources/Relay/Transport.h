@@ -30,8 +30,9 @@ private:
     std::atomic<uint64_t> sequence{0},hostTime{0},firstFrame{0};
 public:
     unsigned bpm() const {return tempo(request.load());}
+    static bool validTempo(unsigned value){return value>=30&&value<=300;}
     bool setTempo(unsigned value) {
-        if(value<30||value>300)return false;
+        if(!validTempo(value))return false;
         if(value!=bpm())rewindTo(value);
         return true;
     }
