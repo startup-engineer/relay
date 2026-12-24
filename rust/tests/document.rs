@@ -1,0 +1,105 @@
+use relay_engine::{
+    clip::Note,
+    mixer::TRACKS,
+    project::{Device, Error, Pattern, Project, Track},
+};
+
+fn sample(id: usize) -> Track {
+    Track {
+        id: id.to_string(),
+        name: "音".into(),
+        source: "fixture.wav".into(),
+        gain: 0.123456789,
+        pan: -1.,
+        solo: false,
+        mute: false,
+        clip: None,
+        device: Device::Sample {
+            root: 126,
+            cuts: vec![0., 0.25, 1.],
+            looping: false,
+            choke: true,
+        },
+    }
+}
+
+#[test]
+fn identity_selection_and_limits() {
+    let mut p = Project::default();
+    assert_eq!(p.selected(), None);
+    assert_eq!(p.bpm(), 120);
+    for i in 0..TRACKS {
+        p.append(sample(i)).unwrap();
+    }
+    assert_eq!(p.append(sample(TRACKS)), Err(Error::Capacity));
+    p.select(0).unwrap();
+    p.move_track(0, TRACKS - 1).unwrap();
+    assert_eq!(p.selected(), Some(TRACKS - 1));
+    p.remove(0).unwrap();
+    assert_eq!(p.selected(), Some(TRACKS - 2));
+    p.remove(TRACKS - 2).unwrap();
+    assert_eq!(p.selected(), Some(0));
+    assert_eq!(p.tracks()[0].id, "2");
+    while !p.tracks().is_empty() {
+        p.remove(0).unwrap();
+    }
+    assert_eq!(p.selected(), None);
+}
+
+#[test]
+fn failed_edits_preserve_document() {
+    let mut p = Project::default();
+    p.set_tempo(136).unwrap();
+    p.append(sample(1)).unwrap();
+    assert_eq!(p.append(sample(1)), Err(Error::Identity));
+    assert_eq!(p.set_tempo(301), Err(Error::Tempo));
+    assert_eq!(p.move_track(0, 1), Err(Error::Index));
+    assert_eq!(p.select(1), Err(Error::Index));
+    assert_eq!(p.remove(1), Err(Error::Index));
+    let mut t = sample(1);
+    t.name = "rejected".into();
+    t.pan = f64::NAN;
+    assert_eq!(p.replace(0, t), Err(Error::Mix));
+    assert_eq!(p.replace(0, sample(2)), Err(Error::Identity));
+    let mut t = sample(1);
+    t.device = Device::Instrument;
+    assert_eq!(p.replace(0, t), Err(Error::Identity));
+    assert_eq!(p.selected(), Some(0));
+    assert_eq!(p.bpm(), 136);
+    assert_eq!(p.tracks()[0].name, "音");
+    assert_eq!(p.tracks()[0].gain, 0.123456789);
+}
+
+#[test]
+fn validate_cuts_and_patterns() {
+    let mut p = Project::default();
+    for cuts in [
+        vec![],
+        vec![0., 0., 1.],
+        vec![0., f64::NAN, 1.],
+        vec![0., 0.1, 0.2, 1.],
+    ] {
+        let mut t = sample(1);
+        if let Device::Sample { cuts: edges, .. } = &mut t.device {
+            *edges = cuts;
+        }
+        assert_eq!(p.append(t), Err(Error::Mapping));
+    }
+    let mut t = sample(1);
+    let note = Note {
+        tick: 0,
+        duration: 1,
+        key: 60,
+        velocity: 1,
+    };
+    t.clip = Some(Pattern {
+        bars: 1,
+        looping: true,
+        enabled: true,
+        notes: vec![note, note],
+    });
+    assert_eq!(p.append(t.clone()), Err(Error::Clip));
+    t.clip.as_mut().unwrap().notes.pop();
+    p.append(t).unwrap();
+    assert_eq!(p.tracks()[0].clip.as_ref().unwrap().notes.len(), 1);
+}

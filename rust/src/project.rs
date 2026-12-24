@@ -1,0 +1,161 @@
+//! Editable document, independent of devices, decoded media and the audio callback.
+//! Track IDs are opaque and survive reordering. Only validated edits are published.
+use crate::{
+    clip::{Clip, Note},
+    mixer::TRACKS,
+    sampler::MAX_SLICES,
+};
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Error {
+    Tempo,
+    Capacity,
+    Identity,
+    Index,
+    Mix,
+    Mapping,
+    Clip,
+}
+
+#[derive(Clone, Debug)]
+pub struct Pattern {
+    pub bars: u8,
+    pub looping: bool,
+    pub enabled: bool,
+    pub notes: Vec<Note>,
+}
+
+#[derive(Clone, Debug)]
+pub enum Device {
+    Instrument,
+    Sample {
+        root: u8,
+        cuts: Vec<f64>,
+        looping: bool,
+        choke: bool,
+    },
+}
+
+/// Retain document precision. Conversion to f32 belongs at render publication.
+#[derive(Clone, Debug)]
+pub struct Track {
+    pub id: String,
+    pub name: String,
+    pub source: String,
+    pub device: Device,
+    pub gain: f64,
+    pub pan: f64,
+    pub mute: bool,
+    pub solo: bool,
+    pub clip: Option<Pattern>,
+}
+
+impl Track {
+    fn validate(&self) -> Result<(), Error> {
+        if self.id.is_empty() || self.name.is_empty() || self.source.is_empty() {
+            return Err(Error::Identity);
+        }
+        if !(0.0..=1.0).contains(&self.gain) || !(-1.0..=1.0).contains(&self.pan) {
+            return Err(Error::Mix);
+        }
+        // Actual frame boundaries depend on the device rate and decoded media.
+        if let Device::Sample { root, cuts, .. } = &self.device {
+            if !(2..=MAX_SLICES + 1).contains(&cuts.len())
+                || usize::from(*root) + cuts.len() - 1 > 128
+                || cuts.first() != Some(&0.0)
+                || cuts.last() != Some(&1.0)
+                || !cuts.windows(2).all(|pair| pair[0] < pair[1])
+            {
+                return Err(Error::Mapping);
+            }
+        }
+        if let Some(c) = &self.clip {
+            Clip::compile(c.bars, c.looping, c.enabled, &c.notes).map_err(|_| Error::Clip)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Project {
+    bpm: u16,
+    tracks: Vec<Track>,
+    selected: Option<String>,
+}
+
+impl Default for Project {
+    fn default() -> Self {
+        Self {
+            bpm: 120,
+            tracks: Vec::new(),
+            selected: None,
+        }
+    }
+}
+
+impl Project {
+    pub fn bpm(&self) -> u16 {
+        self.bpm
+    }
+    pub fn tracks(&self) -> &[Track] {
+        &self.tracks
+    }
+    pub fn selected(&self) -> Option<usize> {
+        let id = self.selected.as_ref()?;
+        self.tracks.iter().position(|t| &t.id == id)
+    }
+    pub fn set_tempo(&mut self, bpm: u16) -> Result<(), Error> {
+        if !(30..=300).contains(&bpm) {
+            return Err(Error::Tempo);
+        }
+        self.bpm = bpm;
+        Ok(())
+    }
+    pub fn select(&mut self, index: usize) -> Result<(), Error> {
+        self.selected = Some(self.tracks.get(index).ok_or(Error::Index)?.id.clone());
+        Ok(())
+    }
+    pub fn append(&mut self, track: Track) -> Result<(), Error> {
+        if self.tracks.len() >= TRACKS {
+            return Err(Error::Capacity);
+        }
+        track.validate()?;
+        if self.tracks.iter().any(|t| t.id == track.id) {
+            return Err(Error::Identity);
+        }
+        self.selected = Some(track.id.clone());
+        self.tracks.push(track);
+        Ok(())
+    }
+    /// An edit cannot retarget an existing render object to different media.
+    pub fn replace(&mut self, index: usize, track: Track) -> Result<(), Error> {
+        let old = self.tracks.get_mut(index).ok_or(Error::Index)?;
+        if old.id != track.id
+            || old.source != track.source
+            || std::mem::discriminant(&old.device) != std::mem::discriminant(&track.device)
+        {
+            return Err(Error::Identity);
+        }
+        track.validate()?;
+        *old = track;
+        Ok(())
+    }
+    pub fn move_track(&mut self, from: usize, to: usize) -> Result<(), Error> {
+        if from >= self.tracks.len() || to >= self.tracks.len() {
+            return Err(Error::Index);
+        }
+        let track = self.tracks.remove(from);
+        self.tracks.insert(to, track);
+        Ok(())
+    }
+    pub fn remove(&mut self, index: usize) -> Result<(), Error> {
+        if index >= self.tracks.len() {
+            return Err(Error::Index);
+        }
+        let old = self.tracks.remove(index);
+        if self.selected.as_ref() == Some(&old.id) {
+            self.selected = self.tracks.first().map(|t| t.id.clone());
+        }
+        Ok(())
+    }
+}

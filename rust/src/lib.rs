@@ -2,6 +2,7 @@
 
 pub mod clip;
 pub mod mixer;
+pub mod project;
 pub mod sampler;
 pub mod session;
 mod transport;
