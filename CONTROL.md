@@ -144,3 +144,39 @@ All coordinates use AppKit points. Rectangles are [x,y,width,height]. Window use
 (bottom left), arrangement and track frames use content coordinates (top left). Visible includes partial
 rows. Tick and span refer to the horizontal viewport, not the transport. Times use 960 PPQ in 4/4.
 Presentation is local to this host session and never serialized in the project.
+
+### Interruptible transitions
+
+```sh
+./relay ui zoom --bars 5:9 --track 'Two Step' --align center --duration 450
+./relay ui reveal Mallets --align bottom --beats 2 --ease linear
+./relay ui waveform range --start 0 --count 12000 --duration 300
+./relay ui cancel
+```
+
+Fit, pan, reveal, zoom and waveform take optional `duration` (0–30000 milliseconds,
+default 0) **or** `beats` (1/64–64 beats), and `ease` (smooth or linear).
+Wall time advances independently of playback. Beats require playback and use the
+displayed transport frame and tempo at request time. Pause holds the transition.
+Stop or rewind cancels it. AppKit samples progress on display callbacks, so
+presentation timing is unsuitable for audio scheduling.
+
+Immediate navigation returns UI state. Timed navigation returns a pending operation.
+Use `./relay wait ID` before sending the next sequential command. `operation ID`
+reports pending, succeeded or cancelled. Cancellation returns a nonzero CLI exit.
+The last 64 completed visual receipts are separate from project operations.
+`ui state` includes the active operation IDs in `motions`. A second arrangement
+command supersedes the first. Combine a track and time range in one zoom request
+for simultaneous movement. Sampler framing and mixer strips can run concurrently.
+Manual interaction takes over, and `ui cancel` ends animations and follow.
+Rebuilding the track list clears active transitions.
+
+An ordinary revision-checked `track-mix` patch can also include the same timing
+fields, e.g. `{"gain":0.6,"pan":0.2,"duration":350}`. The actual change and
+numeric readouts are immediate. Only the on-screen knob position interpolates,
+and only for controls already created. Cancelling snaps the knob to its real
+value. The response remains project state. This does not perform audio automation.
+
+`status.uiStages.motion` measures display-callback interpolation and view updates.
+Lane drawing is reported by the separate `lanePaint` stage. Neither metric is a
+measurement of physical display scanout.

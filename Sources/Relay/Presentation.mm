@@ -2,10 +2,10 @@
 // on the main thread. Revealing a strip never selects a MIDI destination.
 static NSDictionary *uiFields(){
  static NSDictionary *fields=@{
-  @"state":@[],@"fit":@[],@"follow":@[@"mode"],
-  @"reveal":@[@"track",@"align"],@"zoom":@[@"tick",@"span",@"track",@"align"],
-  @"pan":@[@"tick",@"track",@"align"],@"editor":@[@"mode"],
-  @"waveform":@[@"mode",@"start",@"count"],@"plugin":@[@"track",@"mode"]};
+  @"state":@[],@"cancel":@[],@"fit":@[@"duration",@"beats",@"ease"],@"follow":@[@"mode"],
+  @"reveal":@[@"track",@"align",@"duration",@"beats",@"ease"],@"zoom":@[@"tick",@"span",@"track",@"align",@"duration",@"beats",@"ease"],
+  @"pan":@[@"tick",@"track",@"align",@"duration",@"beats",@"ease"],@"editor":@[@"mode"],
+  @"waveform":@[@"mode",@"start",@"count",@"duration",@"beats",@"ease"],@"plugin":@[@"track",@"mode"]};
  return fields;
 }
 static unsigned uiTrack(NSString *target){
@@ -37,7 +37,7 @@ static NSDictionary *uiState(){
     @"visible":@(NSIntersectsRect(visible,row.frame)),@"plugin":@(engine.voices[i]->window.visible)}];
  }
  WaveView wave=[editorPanel visibleFrames];
- return @{@"revision":projectRevision(),@"selected":engine.project.selected?:@"",
+ return @{@"motions":activeMotions(),@"revision":projectRevision(),@"selected":engine.project.selected?:@"",
    @"window":uiRect(mainWindow.frame),@"arrangement":uiRect(scroll.frame),
    @"scrollY":@(visible.origin.y),@"tracks":rows,
    @"tick":@(ruler.first),@"span":@(ruler.duration),@"follow":@(ruler.following),
@@ -57,7 +57,7 @@ static double revealOffset(NSDictionary *q){
  double y=NSMinY(scroll.rows[i].frame)-extra*([align isEqual:@"top"]?0:[align isEqual:@"bottom"]?1:.5);
  return std::clamp(y,0.,std::max(0.,NSHeight(scroll.documentView.bounds)-NSHeight(scroll.contentView.bounds)));
 }
-static void navigate(NSString *action,NSDictionary *q){
+static NSString *navigate(NSString *action,NSDictionary *q,Timing timing){
  bool reveal=q[@"track"]||[action isEqual:@"reveal"];
  require(!q[@"align"]||reveal,@"Alignment requires a track");
  double y=reveal?revealOffset(q):scroll.documentVisibleRect.origin.y;
@@ -71,8 +71,16 @@ static void navigate(NSString *action,NSDictionary *q){
    view.duration=[q[@"span"] doubleValue];
   }
  }
- if(![action isEqual:@"reveal"]){ruler.following=NO;[ruler setViewport:view];}
- if(reveal)scrollTracks(y);
+ bool horizontal=![action isEqual:@"reveal"];
+ Timeline start{ruler.first,ruler.duration};
+ double top=scroll.documentVisibleRect.origin.y;
+ if(horizontal)ruler.following=NO;
+ return transition(ruler,timing,^(double t){
+  interpolatingScale=t<1&&start.duration!=view.duration;
+  if(horizontal)[ruler setViewport:Timeline{interpolate(start.first,view.first,t),
+                                           round(interpolate(start.duration,view.duration,t))}];
+  if(reveal)scrollTracks(interpolate(top,y,t));
+ },^{interpolatingScale=false;});
 }
 static NSDictionary *uiCommand(NSDictionary *q){
  expect(mainWindow&&scroll&&ruler,@"unavailable",@"No desktop window");
@@ -83,30 +91,45 @@ static NSDictionary *uiCommand(NSDictionary *q){
                                 [@"Unexpected UI field: " stringByAppendingString:key]);
  if(q[@"revision"])expect([q[@"revision"] isEqual:projectRevision()],@"conflict",@"Read ui state again");
  if([action isEqual:@"state"])return uiState();
+ Timing timing=transitionTiming(q);
+ NSString *operation=nil;
  NSString *mode=q[@"mode"];
- if([action isEqual:@"editor"]){
+ if([action isEqual:@"cancel"]){
+  cancelMotion();ruler.following=NO;
+ }else if([action isEqual:@"editor"]){
   require(engine.current(),@"Select a track first");
   require([@[@"sampler",@"sequencer",@"closed"] containsObject:mode],@"Use sampler, sequencer or closed");
   if([mode isEqual:@"sampler"])require(engine.current()->sampler!=nullptr,@"Selected track has no sampler");
+  cancelMotion(ruler);cancelMotion(editorPanel);
   presentEditor([mode isEqual:@"sequencer"],[mode isEqual:@"closed"]);
  }else if([action isEqual:@"waveform"]){
   require(!editorPanel.hidden&&[editorPanel track],@"Open the selected sampler first");
+  WaveView from=[editorPanel visibleFrames],to;
+  NSInteger preset=-1;
   if([mode isEqual:@"range"]){
    unsigned total=engine.current()->length();
    require(integerIn(q[@"start"],0,total)&&integerIn(q[@"count"],1,total-[q[@"start"] unsignedIntValue]),@"Invalid frame range");
-   [editorPanel showFrames:WaveView{[q[@"start"] unsignedIntValue],[q[@"count"] unsignedIntValue]}];
+   to={[q[@"start"] unsignedIntValue],[q[@"count"] unsignedIntValue]};
   }else{
    NSUInteger index=[@[@"full",@"slice",@"attack"] indexOfObject:mode];
    require(index!=NSNotFound&&!q[@"start"]&&!q[@"count"],@"Use full, slice, attack or range");
-   [editorPanel showZoom:index];[editorPanel zoom:nil];
+   preset=index;to=[editorPanel framesForZoom:index];
   }
+  operation=transition(editorPanel,timing,^(double t){
+   unsigned start=unsigned(round(interpolate(from.start,to.start,t)));
+   unsigned end=unsigned(round(interpolate(from.start+from.count,to.start+to.count,t)));
+   [editorPanel showFrames:WaveView{start,std::max(1u,end-start)}];
+   if(t>=1&&preset>=0)[editorPanel showZoom:preset];
+  });
  }else if([action isEqual:@"plugin"]){
   require([@[@"open",@"close"] containsObject:mode],@"Use open or close");
   showPlugin(*engine.voices[uiTrack(textField(q,@"track"))],[mode isEqual:@"open"]);
  }else if([action isEqual:@"follow"]){
   require([@[@"on",@"off"] containsObject:mode],@"Use on or off");
+  cancelMotion(ruler);
   ruler.following=[mode isEqual:@"on"];
   [ruler showTick:displayedFrame()/BeatClock{rate,double(engine.transport.bpm())}.framesPerTick() force:YES];
- }else navigate(action,q);
+ }else operation=navigate(action,q,timing);
+ if(operation)return motionReceipt(operation);
  return uiState();
 }

@@ -67,9 +67,9 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
  NSRect band=bounds;
  // An unsequenced sampler still has a source. Show it once, outside
  // transport time, so it cannot be mistaken for a repeating clip.
- if(sampler&&!audio&&!notes.count&&first==0){
-  type(@"SOURCE   /   LOOP OFF",15,9,muted);
-  auto preview=stereoPath(sample,{0,frames},NSMakeRect(15,26,204,h-36),scale,1);
+ if(sampler&&!audio&&!notes.count&&x(0)>-230){
+  type(@"SOURCE   /   LOOP OFF",15+x(0),9,muted);
+  auto preview=stereoPath(sample,{0,frames},NSMakeRect(15+x(0),26,204,h-36),scale,1);
   [preview drawWithColor:ink(0x85857c)];
  }
  if(audio){
@@ -150,6 +150,9 @@ static NSDictionary *initialPages(RelayProject *next,const TrackGraph &graph,dou
 
 // The horizontal origin is always an absolute transport tick. Never stretch an
 // audio loop to a bar boundary; its period is the decoded frame count.
+// An intermediate zoom level is used once. Draw its exact visible interval
+// directly, retaining the pan cache for the settled view.
+static bool interpolatingScale=false;
 @interface ClipLane:Canvas {
  // Adjacent tiles share the same content key. Their origins stay aligned
  // to absolute time while the viewport slides over them.
@@ -223,6 +226,10 @@ static NSDictionary *initialPages(RelayProject *next,const TrackGraph &graph,dou
  auto timing=uiStats.measure(DesktopStats::LanePaint);
  NSRectClip(self.bounds);
  CGFloat scale=std::max(1.,self.window.backingScaleFactor);
+ if(interpolatingScale){
+  [self paintPage:scale at:_first];
+  return;
+ }
  if(![self contentIsCurrent]||imageScale!=scale||!NSEqualSizes(imageSize,self.bounds.size)){
   [self clearImages];
   imageDuration=_duration;imageSize=self.bounds.size;imageQuiet=_quiet;
@@ -280,6 +287,7 @@ static NSDictionary *initialPages(RelayProject *next,const TrackGraph &graph,dou
 -(void)showSelection:(BOOL)selected;
 -(void)prepareControls;
 -(void)syncMix;
+-(void)animateMix:(Timing)timing;
 -(void)showName:(NSString*)name;
 @end
 @implementation TrackStrip
@@ -328,6 +336,23 @@ static NSDictionary *initialPages(RelayProject *next,const TrackGraph &graph,dou
  _selectKey.title=name;
  _selectKey.toolTip=name;
  _selectKey.accessibilityLabel=[@"Select " stringByAppendingString:name];
+}
+-(void)animateMix:(Timing)timing{
+ if(!_source)return;
+ double gain=_faders[0].doubleValue+_faders[0].visualOffset;
+ double pan=_faders[1].doubleValue+_faders[1].visualOffset;
+ cancelMotion(self);
+ [self syncMix];
+ if(!timing.length)return;
+ double toGain=_faders[0].doubleValue,toPan=_faders[1].doubleValue;
+ // Only the knob drawing interpolates. AppKit, readouts and audio already
+ // contain the actual mix value, even if a user interrupts this transition.
+ auto display=^(double t){
+  self->_faders[0].visualOffset=interpolate(gain-toGain,0,t);
+  self->_faders[1].visualOffset=interpolate(pan-toPan,0,t);
+ };
+ display(0);
+ transition(self,timing,display,^{display(1);});
 }
 -(void)syncMix{
  if(!_source)return; // An unexposed strip reads current values on first display.
@@ -434,6 +459,7 @@ static TrackList *scroll;
  if(gestureAxis==Axis::horizontal){
   [ruler panPoints:-dx];
  }else if(dy){
+  cancelMotion(ruler);
   NSClipView *clip=self.contentView;
   NSRect next=NSOffsetRect(clip.bounds,0,-dy);
   [clip scrollToPoint:[clip constrainBoundsRect:next].origin];
@@ -455,18 +481,18 @@ static TrackList *scroll;
 }
 -(void)setFirst:(double)tick{[self setViewport:Timeline{std::max(0.,tick),_duration}];}
 -(void)panPoints:(CGFloat)dx{
- self.following=NO;
+ cancelMotion(self);self.following=NO;
  self.first=_first+dx*_duration/Layout::lane;
 }
 -(double)maximumDuration{return std::max(256.*BeatClock::bar,arrangementLength());}
 -(void)zoomControl:(NSButton*)button{
- self.following=NO;
+ cancelMotion(self);self.following=NO;
  if(!button.tag){[self setViewport:Timeline{0,arrangementLength()}];return;}
  Timeline view{_first,_duration};
  [self setViewport:view.zoom(button.tag>0?2.:.5,.5,[self maximumDuration])];
 }
 -(void)zoomGesture:(NSEvent*)event amount:(double)amount{
- self.following=NO;
+ cancelMotion(self);self.following=NO;
  if(event.phase==NSEventPhaseBegan)gestureZoom=0;
  gestureZoom+=amount;
  // Step the raster scale so tiny gesture deltas do not rebuild every waveform.
@@ -484,7 +510,7 @@ static TrackList *scroll;
  dragX=point.x;dragY=point.y;
  anchor=(dragX-Layout::sidebar)/Layout::lane;
  dragging=anchor>=0&&anchor<1;
- if(dragging)self.following=NO;
+ if(dragging){cancelMotion(self);self.following=NO;}
  dragStart={_first,_duration};
  if(dragging&&event.clickCount==2){
   dragging=NO;

@@ -11,6 +11,7 @@ enum class RelayKey {Play, Pause, Stop, Mute, Solo, Mode, Toggle, Action, Track}
 @end
 
 @interface RelayFader : NSSlider
+@property(nonatomic) double visualOffset;
 -(instancetype)initWithFrame:(NSRect)frame pan:(BOOL)pan;
 @end
 

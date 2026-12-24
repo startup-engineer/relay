@@ -51,6 +51,9 @@ with tempfile.TemporaryDirectory() as tmp:
     clip = {"notes": []}
     (home / "patch.json").write_text('{"gain":0.6}')
     for args, fields in [
+        (["ui", "pan", "--tick", "960", "--duration", "400", "--ease", "linear"],
+         {"action": "pan", "tick": 960, "duration": 400, "ease": "linear"}),
+        (["ui", "fit", "--beats", "2"], {"action": "fit", "beats": 2}),
         (["ui", "state"], {"action": "state"}),
         (["ui", "reveal", "Two Step", "--align", "top"], {"action": "reveal", "track": "Two Step", "align": "top"}),
         (["ui", "zoom", "--bars", "5:9"], {"action": "zoom", "tick": 15360, "span": 15360}),
@@ -90,5 +93,6 @@ with tempfile.TemporaryDirectory() as tmp:
     success = {"operation": "job", "status": "succeeded"}
     assert check(["wait", "job"], [(query, pending), (query, success)]) == success
     check(["wait", "job"], [(query, {**stale, "status": "failed"})], error="stale_revision")
+    check(["wait", "job"], [(query, {"status": "cancelled"})], error="cancelled")
     host.close()
     print("PASS: isolated CLI protocol, revisions, paths, patches, waits and structured errors")

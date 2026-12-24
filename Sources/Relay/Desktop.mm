@@ -55,6 +55,7 @@ static void updateDeviceControls(){
 #include "Hardware.mm"
 #include "Monitor.mm"
 #include "Playhead.mm"
+#include "Motion.mm"
 #include "Arrangement.mm"
 #include "SliceEditor.mm"
 #include "PianoRoll.mm"
@@ -180,6 +181,7 @@ static void markSaved(NSString *path,NSData *bytes=nil){
 -(void)refresh{[self refreshWithPages:nil scale:1];}
 -(void)refreshWithPages:(NSDictionary*)pages scale:(CGFloat)scale{
  auto timing=uiStats.measure(DesktopStats::Refresh);
+ cancelMotion();
  scroll.rows=nil; // Ignore bounds notifications until the new document is positioned.
  if(pages){ruler.following=NO;[ruler setViewport:Timeline{}];}
  [header syncMode];
@@ -212,6 +214,7 @@ static void markSaved(NSString *path,NSData *bytes=nil){
 -(void)selectRow:(id)sender{[self focusRow:[sender tag]];}
 -(void)focusRow:(NSInteger)index{
  if(index<0||index>=engine.voices.size())return;
+ cancelMotion(ruler);cancelMotion(editorPanel);
  auto old=engine.selected();
  if(old!=NSNotFound&&old!=index)[scroll.rows[old] showSelection:NO];
  TrackStrip *strip=scroll.rows[index];
@@ -374,6 +377,15 @@ static void markSaved(NSString *path,NSData *bytes=nil){
 @end
 @implementation RelayProjectWindow
 -(void)sendEvent:(NSEvent*)event{
+ if(!motions.empty()&&(event.type==NSEventTypeLeftMouseDown||event.type==NSEventTypeLeftMouseDragged||
+                       event.type==NSEventTypeScrollWheel||event.type==NSEventTypeMagnify)){
+  auto point=[self.contentView convertPoint:event.locationInWindow fromView:nil];
+  if(NSPointInRect(point,scroll.frame)||NSPointInRect(point,ruler.frame)){
+   cancelMotion(ruler);
+   if(event.type==NSEventTypeLeftMouseDown)
+    for(TrackStrip *strip in scroll.rows)cancelMotion(strip);
+  }else if(!editorPanel.hidden&&NSPointInRect(point,editorPanel.frame))cancelMotion(editorPanel);
+ }
  if(event.type==NSEventTypeKeyDown &&
     [event.charactersIgnoringModifiers isEqualToString:@" "] &&
     !(event.modifierFlags & (NSEventModifierFlagCommand|NSEventModifierFlagOption|
@@ -471,9 +483,11 @@ static void discoverInstruments(NSPopUpButton *menu){
  bool visible=mainWindow.occlusionState&NSWindowOcclusionStateVisible;
  uiStats.display(now,visible);
  if(visible)[self presentFrame:displayedFrame() atTime:now];
+ else if(!motions.empty())advanceMotions(now,displayedFrame());
 }
 // Every visible cursor sees the same transport sample, including at a wrap.
 -(void)presentFrame:(double)frame atTime:(double)now{
+  if(!motions.empty())advanceMotions(now,frame);
   BeatClock clock{rate,double(engine.transport.bpm())};
   double tick=frame/clock.framesPerTick();
   [ruler showTick:tick force:NO];

@@ -237,6 +237,51 @@ static void presentationControls(){
  puts("PASS: presentation commands preserve transport, revision and MIDI routing");
 }
 
+static void presentationMotion(){
+ auto rev=documentRevision;
+ auto port=input.selected.load();
+ auto original=scroll.documentVisibleRect;
+ auto track=engine.project.tracks[0];
+ NSDictionary *zoom=@{@"op":@"ui",@"action":@"zoom",@"tick":@15360,@"span":@7680,
+                       @"track":track[@"id"],@"align":@"top",@"duration":@1000,@"ease":@"linear"};
+ NSString *token=desktopCommand(zoom)[@"operation"];
+ assert(token&&motions.size()==1);
+ double start=motions.front().start;
+ NSDictionary *wave=@{@"op":@"ui",@"action":@"waveform",@"mode":@"attack",@"duration":@500};
+ NSString *other=desktopCommand(wave)[@"operation"];
+ assert(other&&motions.size()==2);
+ advanceMotions(start+.5,0);
+ assert(interpolatingScale&&ruler.first==7680&&ruler.duration==19200);
+ assert([desktopCommand(@{@"op":@"operation",@"operation":token})[@"status"] isEqual:@"pending"]);
+ advanceMotions(start+1,0);
+ assert(!interpolatingScale&&motions.empty()&&ruler.first==15360&&ruler.duration==7680);
+ assert([editorPanel visibleFrames].count==800);
+ assert([motionReceipt(token)[@"status"] isEqual:@"succeeded"]);
+ token=desktopCommand(zoom)[@"operation"];
+ desktopCommand(@{@"op":@"ui",@"action":@"fit"});
+ assert([motionReceipt(token)[@"status"] isEqual:@"cancelled"]);
+ token=desktopCommand(zoom)[@"operation"];
+ assert([desktopCommand(@{@"op":@"ui",@"action":@"fit",@"duration":@(-1)})[@"error"] length]);
+ assert(motions.size()==1);
+ [ruler panPoints:5];
+ assert([motionReceipt(token)[@"status"] isEqual:@"cancelled"]);
+ engine.transport.play();
+ NSDictionary *beat=@{@"op":@"ui",@"action":@"pan",@"tick":@6000,@"beats":@2};
+ token=desktopCommand(beat)[@"operation"];
+ assert(token&&motions.size()==1);
+ double first=ruler.first;
+ double middle=motions[0].start+motions[0].timing.length/2;
+ engine.transport.pause();
+ advanceMotions(start+10,middle);advanceMotions(start+20,middle);
+ assert(std::abs(ruler.first-(first+6000)/2)<.01);
+ engine.transport.stop();advanceMotions(start+21,0);
+ assert([motionReceipt(token)[@"status"] isEqual:@"cancelled"]);
+ assert(input.selected.load()==port&&documentRevision==rev);
+ desktopCommand(@{@"op":@"ui",@"action":@"waveform",@"mode":@"full"});
+ [ruler setViewport:Timeline{}];scrollTracks(original.origin.y);
+ puts("PASS: coordinated UI motion, independent waveform, supersession, manual override, beat pause and rewind");
+}
+
 int main(){@autoreleasepool{
  [NSApplication sharedApplication];
  engine.project=[RelayProject new];studio=[Studio new];NSApp.delegate=studio;
@@ -247,7 +292,7 @@ int main(){@autoreleasepool{
   engine.addTrack(@"offline.wav",@"sample",&silence);
  }
  [studio buildWindow];
- presentationControls();
+ presentationControls();presentationMotion();
  auto file=projectMenu(studio);
  auto save=[file itemWithTitle:@"Save"],saveAs=[file itemWithTitle:@"Save As…"];
  assert(save.action==@selector(save:)&&saveAs.action==@selector(saveAs:));
@@ -392,6 +437,19 @@ int main(){@autoreleasepool{
  assert(scroll.rows[1]==strip&&engine.selected()==selected&&NSEqualRects(viewport,scroll.documentVisibleRect));
  puts("PASS: remote mixer, rename and sampler edits preserve scroll, focus and strip identity");
  scrollPlayback();
+ NSString *mixID=engine.project.tracks[1][@"id"];
+ NSDictionary *mix=desktopCommand(@{@"op":@"track-mix",@"track":mixID,@"revision":projectRevision(),
+                                     @"gain":@0.1,@"pan":@0.5,@"duration":@500});
+ assert(!mix[@"error"]&&motions.size()==1);
+ auto fader=(RelayFader*)[scroll.rows[1] viewWithTag:2];
+ assert(fader&&fader.visualOffset!=0&&std::abs(fader.doubleValue+20)<.001);
+ auto actual=engine.voices[1]->mix.gain.load();
+ assert(std::abs(actual-.1)<.001);
+ advanceMotions(motions[0].start+.25,0);
+ assert(fader.visualOffset!=0&&engine.voices[1]->mix.gain.load()==actual);
+ desktopCommand(@{@"op":@"ui",@"action":@"cancel"});
+ assert(!fader.visualOffset&&motions.empty()&&engine.voices[1]->mix.gain.load()==actual);
+ puts("PASS: knob interpolation never changes audio gain or control values");
  engine.removeTrack(0);
  [studio refresh];
  assert(scroll.rows.count==7);

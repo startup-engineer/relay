@@ -10,8 +10,21 @@ static bool trackNumberIn(id value,double low,double high){
  return n>=low&&n<=high;
 }
 
+static Timing transitionTiming(NSDictionary *q){
+ NSNumber *ms=q[@"duration"],*beats=q[@"beats"];
+ NSString *ease=q[@"ease"]?:@"smooth";
+ require([@[@"smooth",@"linear"] containsObject:ease],@"Use smooth or linear easing");
+ require(!(ms&&beats),@"Choose milliseconds or beats");
+ if(ms)require(trackNumberIn(ms,0,30000),@"Use 0–30000 ms");
+ if(beats){
+  require(trackNumberIn(beats,1./64,64),@"Use 1/64–64 beats");
+  expect(engine.transport.running(),@"stopped",@"Start playback for beat timing");
+ }
+ return {beats?beats.doubleValue*60*rate/engine.transport.bpm():ms.doubleValue/1000,
+         beats!=nil,bool([ease isEqual:@"linear"])};
+}
 static void editMix(NSDictionary *q,unsigned i){
- checkFields(q,@[@"gain",@"pan",@"mute",@"solo",@"loop"]);
+ checkFields(q,@[@"gain",@"pan",@"mute",@"solo",@"loop",@"duration",@"beats",@"ease"]);
  auto &track=*engine.voices[i];
  require(q[@"gain"]||q[@"pan"]||q[@"mute"]||q[@"solo"]||q[@"loop"],@"Provide a mixer change");
  if(q[@"gain"])require(trackNumberIn(q[@"gain"],0,1),@"Gain must be 0–1");
@@ -72,8 +85,9 @@ static void editTrack(NSDictionary *q,unsigned i){
  auto selected=engine.current();
  bool notes=roll&&!roll.hidden&&selected&&selected->sampler;
  if([op isEqual:@"track-mix"]){
+  Timing timing=transitionTiming(q);
   editMix(q,i);
-  [scroll.rows[i] syncMix];
+  [scroll.rows[i] animateMix:timing];
  }else if([op isEqual:@"sampler-set"]||[op isEqual:@"track-rename"]){
   if([op isEqual:@"sampler-set"])editSampler(q,i);
   else{

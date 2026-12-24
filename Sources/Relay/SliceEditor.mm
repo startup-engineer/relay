@@ -54,15 +54,17 @@ static SliceEditor *editorPanel;
   zoomKeys[i].needsDisplay=YES;
  }
 }
--(void)zoom:(NSButton*)sender{
- if(sender)[self showZoom:sender.tag];
- auto t=[self track];if(!t)return;
+-(WaveView)framesForZoom:(NSInteger)mode{
+ auto t=[self track];if(!t)return {};
  unsigned a=t->slices.boundary(focused,t->length());
  unsigned b=t->slices.boundary(focused+1,t->length());
- view={0,t->length()};
- if(zoomMode==1)view={a,b-a};
- if(zoomMode==2)view={a,std::min(b-a,800u)};
- [self scale:nil];
+ if(mode==1)return {a,b-a};
+ if(mode==2)return {a,std::min(b-a,800u)};
+ return {0,t->length()};
+}
+-(void)zoom:(NSButton*)sender{
+ if(sender)[self showZoom:sender.tag];
+ view=[self framesForZoom:zoomMode];[self scale:nil];
 }
 -(WaveView)visibleFrames{return view;}
 -(void)showFrames:(WaveView)frames{
@@ -126,6 +128,7 @@ static SliceEditor *editorPanel;
  [self updateKeyCount:128];
 }
 -(void)bindSelection{
+ cancelMotion(self);
  auto t=engine.current();
  drag=0;
  self.hidden=!t||!t->sampler;

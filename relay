@@ -55,11 +55,14 @@ def ui_command(args):
             raise ValueError(message)
 
     parser = Parser(prog="relay ui", allow_abbrev=False)
-    parser.add_argument("action", choices="state fit reveal zoom pan follow editor waveform plugin".split())
+    parser.add_argument("action", choices="state fit reveal zoom pan follow editor waveform plugin cancel".split())
     parser.add_argument("target", nargs="?")
     parser.add_argument("--align", choices=("top", "center", "bottom"))
     parser.add_argument("--track")
     parser.add_argument("--revision")
+    parser.add_argument("--duration", type=int, help="Transition milliseconds")
+    parser.add_argument("--beats", type=float, help="Transition length in playing beats")
+    parser.add_argument("--ease", choices=("linear", "smooth"))
     parser.add_argument("--tick", type=int)
     parser.add_argument("--bars", help="One-based START:END, end exclusive")
     parser.add_argument("--start", type=int)
@@ -192,8 +195,10 @@ def run(op, args):
             result = exchange(q)
     if op == "list" and args and isinstance(result, list):
         result = [p for p in result if args[0].lower() in p["name"].lower()]
-    failed = isinstance(result, dict) and ("error" in result or result.get("status") == "failed")
+    failed = isinstance(result, dict) and ("error" in result or result.get("status") in ("failed", "cancelled"))
     if failed:
+        if result.get("status") == "cancelled":
+            result.update(code="cancelled", error="Presentation interrupted")
         result.setdefault("code", "host_error")
         result.setdefault("error", "Operation failed")
     print(json.dumps(result, indent=2))
