@@ -17,7 +17,7 @@ static RelayButton *findKey(NSView *parent,RelayKey role,int tag=-1){
 }
 static void press(RelayButton *key){
  assert(key);
- if(key.role!=RelayKey::Action)key.state=!key.state;
+ if(key.role!=RelayKey::Action)[key setNextState];
  assert([NSApp sendAction:key.action to:key.target from:key]);
 }
 int main(){@autoreleasepool{
@@ -34,6 +34,27 @@ int main(){@autoreleasepool{
  auto play=findKey(mainWindow.contentView,RelayKey::Play);
  auto pause=findKey(mainWindow.contentView,RelayKey::Pause);
  auto stop=findKey(mainWindow.contentView,RelayKey::Stop);
+ auto expect=[&](RelayButton *selected){
+  assert(play.state+pause.state+stop.state==1&&selected.state);
+ };
+ expect(stop);
+ [pause performClick:nil];expect(stop);
+ [play performClick:nil];expect(play);
+ [play performClick:nil];expect(play);
+ engine.transport.advance(512);
+ [stop performClick:nil];expect(stop);
+ // Force the race window: audio has not yet observed the rewind.
+ [header syncMode];expect(stop);
+ NSDictionary *status=desktopCommand(@{@"op":@"status"});
+ assert([status[@"transportMode"] isEqual:@"stopped"]&&[status[@"transportFrame"] intValue]==0);
+ desktopCommand(@{@"op":@"play"});expect(play);
+ assert(engine.transport.advance(512).rewind);
+ desktopCommand(@{@"op":@"pause"});expect(pause);
+ desktopCommand(@{@"op":@"tempo",@"bpm":@130});expect(stop);
+ desktopCommand(@{@"op":@"play"});expect(play);
+ desktopCommand(@{@"op":@"stop"});expect(stop);
+ engine.transport.advance(512);expect(stop);
+ puts("PASS: one transport key selected across AppKit, controller and pending rewinds");
  [scroll.contentView scrollToPoint:NSMakePoint(0,52)];
  auto before=scroll.documentVisibleRect;
  assert(before.origin.y>0);
@@ -54,7 +75,7 @@ int main(){@autoreleasepool{
  }}
  press(stop);engine.transport.advance(512);assert(!engine.transport.position());
  auto loop=findKey(rows,RelayKey::Action,1);
- press(loop);assert(engine.voices[1]->playing&&[loop.title isEqual:@"Loop on"]);
+ press(loop);expect(play);assert(engine.voices[1]->playing&&[loop.title isEqual:@"Loop on"]);
  press(loop);assert(!engine.voices[1]->playing);
  press(findKey(rows,RelayKey::Mute,2));assert(engine.voices[1]->mix.mute);
  press(findKey(rows,RelayKey::Solo,3));assert(engine.voices[1]->mix.solo);

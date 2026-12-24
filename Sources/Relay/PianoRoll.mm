@@ -125,12 +125,12 @@ static RelayButton *editorSwitch;
 }
 -(void)tick {
  auto p=BeatClock{rate,double(engine.transport.bpm())}.position(uint64_t(displayedFrame()));
- updateLabel(timeLabel,[NSString stringWithFormat:@"%@  %llu . %u . %03u",engine.transport.running()?@"▶":@"Ⅱ",p.bar,p.beat,p.tick]);
+ updateLabel(timeLabel,[NSString stringWithFormat:@"%@  %llu . %u . %03u",engine.transport.running()?@"▶":engine.transport.mode()==Transport::Mode::Paused?@"Ⅱ":@"■",p.bar,p.beat,p.tick]);
  updateLabel(pageLabel,[NSString stringWithFormat:@"Bar %d / %@",page+1,doc[@"bars"]]);
  updateLabel(velocityLabel,[NSString stringWithFormat:@"Velocity   %d",velocity.intValue]);
 }
 -(void)tempo:(id)sender{
- engine.setBpm(unsigned(tempo.indexOfSelectedItem)+30);
+ changeTempo(unsigned(tempo.indexOfSelectedItem)+30);
  changed(@"Tempo updated   /   Audio loops retain their recorded speed");[self tick];
 }
 -(void)commit:(NSDictionary*)value index:(int)index {

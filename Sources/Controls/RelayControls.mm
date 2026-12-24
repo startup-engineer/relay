@@ -79,7 +79,23 @@ static void keyFace(NSRect r,bool large,bool pressed,bool solo){
 }
 using namespace RelayStyle;
 
+static bool isTransport(RelayKey role){
+ return role==RelayKey::Play||role==RelayKey::Pause||role==RelayKey::Stop;
+}
+
+// The transport is a group of commands. Only the transport model selects
+// a key. Retain native keyboard and accessibility actions without toggling.
+@interface RelayKeyCell:NSButtonCell
+@end
+@implementation RelayKeyCell
+-(NSInteger)nextState{
+ RelayButton *button=(RelayButton*)self.controlView;
+ return button&&isTransport(button.role)?self.state:[super nextState];
+}
+@end
+
 @implementation RelayButton
++(Class)cellClass{return RelayKeyCell.class;}
 -(instancetype)initWithFace:(NSRect)face role:(RelayKey)role title:(NSString*)title{
  if(!(self=[super initWithFrame:NSInsetRect(face,-2,-4)]))return nil;
  _role=role;
@@ -96,8 +112,8 @@ using namespace RelayStyle;
 }
 -(void)drawRect:(NSRect)dirty{
  auto r=NSInsetRect(self.bounds,2,4);
- bool on=self.highlighted||(_role!=RelayKey::Action&&self.state==NSControlStateValueOn);
- bool transport=_role==RelayKey::Play||_role==RelayKey::Pause||_role==RelayKey::Stop;
+ bool transport=isTransport(_role);
+ bool on=(!transport&&self.highlighted)||(_role!=RelayKey::Action&&self.state==NSControlStateValueOn);
  unsigned color=self.enabled?0x242521:0x88887e;
  if(_role==RelayKey::Track){
   NSRect badge=NSMakeRect(r.origin.x,NSMidY(r)-10.5,25,21);

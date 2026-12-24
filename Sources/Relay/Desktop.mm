@@ -85,13 +85,11 @@ static id desktopCommand(NSDictionary *q){
  if([op isEqual:@"clip"]||[op isEqual:@"clip-set"]||[op isEqual:@"clip-double"])return clipCommand(q);
  if([op isEqual:@"tempo"]){
   require(integerIn(q[@"bpm"],30,300),@"Use an integer tempo from 30 to 300");
-  engine.setBpm([q[@"bpm"] unsignedIntValue]);changed(@"Agent   /   Tempo updated");[roll bind];
+  changeTempo([q[@"bpm"] unsignedIntValue]);changed(@"Agent   /   Tempo updated");[roll bind];
   return desktopCommand(@{@"op":@"status"});
  }
  if([op isEqual:@"play"]||[op isEqual:@"pause"]||[op isEqual:@"stop"]){
-  if([op isEqual:@"play"])engine.transport.play();
-  else if([op isEqual:@"pause"])engine.transport.pause();
-  else engine.transport.stop();
+  requestTransport([op isEqual:@"play"]?RelayKey::Play:[op isEqual:@"pause"]?RelayKey::Pause:RelayKey::Stop);
   return desktopCommand(@{@"op":@"status"});
  }
  if([op isEqual:@"panic"]){stopNotes();return @{@"ok":@YES};}
@@ -105,12 +103,15 @@ static id desktopCommand(NSDictionary *q){
    sampler=@{@"choke":@(s.choke.load()),@"activeVoices":@(s.activeVoices.load()),@"firstKey":@(track->slices.root),@"slices":@(track->slices.count),@"lastKey":@(s.lastKey.load()),
     @"lastSlice":@(s.lastSlice.load()+1),@"triggers":@(s.triggerCount.load()),@"activeMask":@(s.activeMask.load())};
   }
-  auto p=BeatClock{rate,double(engine.transport.bpm())}.position(engine.transport.position());
+  auto frame=engine.transport.position();
+  auto p=BeatClock{rate,double(engine.transport.bpm())}.position(frame);
+  auto mode=engine.transport.mode();
+  NSString *state=mode==Transport::Mode::Playing?@"playing":mode==Transport::Mode::Paused?@"paused":@"stopped";
   NSDictionary *render=@{@"loadPercent":@(renderStats.loadPermille.load()/10.),
    @"peakPercent":@(renderStats.peakPermille.load()/10.),@"bufferFrames":@(renderStats.blockSize.load()),
    @"overruns":@(renderStats.overruns.load()),@"errors":@(renderStats.failures.load())};
   return @{@"timelineGapsOver50ms":@(ruler.displayGaps),@"lastTimelineGapMs":@(ruler.lastGapMs),
-   @"loadingSamples":@(loadingSamples),@"render":render,@"rollRefreshHz":@(roll.refreshHz),@"bpm":@(engine.transport.bpm()),@"bar":@(p.bar),@"beat":@(p.beat),@"tick":@(p.tick),@"sampler":sampler,@"running":@(engine.transport.running()),@"transportFrame":@(engine.transport.position()),@"midiOn":@(box?box->on.load():0),@"midiOff":@(box?box->off.load():0),
+   @"loadingSamples":@(loadingSamples),@"render":render,@"rollRefreshHz":@(roll.refreshHz),@"bpm":@(engine.transport.bpm()),@"bar":@(p.bar),@"beat":@(p.beat),@"tick":@(p.tick),@"sampler":sampler,@"transportMode":state,@"running":@(mode==Transport::Mode::Playing),@"transportFrame":@(frame),@"midiOn":@(box?box->on.load():0),@"midiOff":@(box?box->off.load():0),
    @"midiDrops":@(input.drops.load()),@"held":@(input.held.load()),@"unmatched":@(input.unmatched.load()),@"resets":@(input.resets.load()),@"midiErrors":@(box?box->failures.load():0),@"peak":@(engine.masterPeak.load()),@"tracks":rows,@"selected":engine.project.selected,@"plugin":au&&au->plugin?au->plugin:@"",@"parameters":@(au?au->params.count:0),@"audio":@(output!=nullptr),@"rate":@(rate),@"frames":@(frames.load()),@"midiSources":@(sources),@"pid":@(getpid()),@"dirty":@(dirty)};
  }
  if([op isEqual:@"select"]){
@@ -138,6 +139,7 @@ static id desktopCommand(NSDictionary *q){
 -(void)panic:(id)sender{stopNotes();}
 // Recreate views only when the track list changes.
 -(void)refresh{
+ [header syncMode];
  titleLabel.stringValue=currentPath?currentPath.lastPathComponent.stringByDeletingPathExtension:@"Untitled session";
  [editorPanel bindSelection];presentEditor(false);
  using namespace Layout;
@@ -215,7 +217,7 @@ static id desktopCommand(NSDictionary *q){
   @catch(NSException *e){alert(e.reason);}
  }else{
   v.playing=!v.playing;
-  if(v.playing)engine.transport.play();
+  if(v.playing)requestTransport(RelayKey::Play);
   b.title=v.playing?@"Loop on":@"Loop off";b.accessibilityLabel=b.title;
   changed(v.playing?@"Full loop enabled":@"Full loop disabled   /   Keyboard chops remain active");
  }
@@ -229,15 +231,7 @@ static id desktopCommand(NSDictionary *q){
   engine.removeTrack(i);[self refresh];changed(@"Track removed");
  }@catch(NSException *e){alert(e.reason);}
 }
--(void)loops:(NSButton*)b{
- if(b.tag==1)engine.transport.play();
- else if(b.tag==0)engine.transport.pause();
- else engine.transport.stop();
- // Update just the transport keys. No editor rebinding or layout on a click.
- for(NSView *view in b.superview.subviews){
-  if([view isKindOfClass:RelayButton.class])[(RelayButton*)view setState:view==b];
- }
-}
+-(void)loops:(RelayButton*)key{requestTransport(key.role);}
 -(void)slide:(NSSlider*)s{
  auto readout=(NSTextField*)[s.superview viewWithTag:1000+s.tag%2];
  bool pan=s.tag%2;
@@ -329,16 +323,15 @@ static void buildWindow(){
  mainWindow.appearance=[NSAppearance appearanceNamed:NSAppearanceNameAqua];
  Canvas *v=panel(nil,NSMakeRect(0,0,width,height),casework);mainWindow.contentView=v;
  v.layer.cornerRadius=0;
- auto header=[[TransportPanel alloc]initWithFrame:NSMakeRect(0,0,width,64)];[v addSubview:header];
+ header=[[TransportPanel alloc]initWithFrame:NSMakeRect(0,0,width,64)];[v addSubview:header];
  label(header,@"RELAY",NSMakeRect(18,15,96,32),23,graphite);
  titleLabel=label(header,@"",NSMakeRect(119,22,214,25),14,muted);
  auto clockLabel=[[TransportClock alloc]initWithFrame:NSMakeRect(339,12,132,40)];
  clockLabel.position=@"001.1.000";[header addSubview:clockLabel];
- NSMutableArray<RelayButton*> *transport=[NSMutableArray array];
  constexpr RelayKey roles[]={RelayKey::Play,RelayKey::Pause,RelayKey::Stop};
  for(int i=0;i<3;i++){
-  auto b=keyFace(header,roles[i],(@[@"Play",@"Pause",@"Stop"])[i],NSMakeRect(488+52*i,13.5,46,37),@selector(loops:),i==0?1:i==1?0:2);
-  b.toolTip=b.title;[transport addObject:b];
+  auto b=keyFace(header,roles[i],(@[@"Play",@"Pause",@"Stop"])[i],NSMakeRect(488+52*i,13.5,46,37),@selector(loops:));
+  b.toolTip=b.title;
  }
  auto speed=label(header,@"",NSMakeRect(658,17,123,32),20,graphite);
  master=label(header,@"",NSMakeRect(780,23,257,24),13,graphite);master.alignment=NSTextAlignmentRight;
@@ -393,10 +386,6 @@ static void buildWindow(){
    clockLabel.position=position;clockLabel.needsDisplay=YES;
   }
   updateLabel(speed,[NSString stringWithFormat:@"%u BPM",engine.transport.bpm()]);
-  for(RelayButton *b in transport){
-   BOOL lit=b.tag==(engine.transport.running()?1:engine.transport.position()?0:2);
-   if(lit!=b.state)b.state=lit;
-  }
   updateLabel(counts,box?[NSString stringWithFormat:@"MIDI   %u on   /   %u off",box->on.load(),box->off.load()]:@"No MIDI target");
   updateLabel(master,output?[NSString stringWithFormat:@"MASTER    %.1f dBFS",20*log10(std::max(.00001f,engine.masterPeak.load()))]:@"Audio unavailable   /   Reopen Relay to retry");
   NSRect visible=scroll.documentVisibleRect;

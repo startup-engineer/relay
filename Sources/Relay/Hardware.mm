@@ -22,8 +22,40 @@ static double mixerValue(bool pan,double position){
  return pan?position/100.:position<=-60?0:pow(10.,position/20.);
 }
 @interface TransportPanel:Canvas
+-(void)syncMode;
 @end
+static TransportPanel *header;
+static RelayKey selectedTransportKey(Transport::Mode mode){
+ switch(mode){
+  case Transport::Mode::Stopped:return RelayKey::Stop;
+  case Transport::Mode::Playing:return RelayKey::Play;
+  case Transport::Mode::Paused:return RelayKey::Pause;
+ }
+}
+static void requestTransport(RelayKey key){
+ switch(key){
+  case RelayKey::Play:engine.transport.play();break;
+  case RelayKey::Pause:engine.transport.pause();break;
+  case RelayKey::Stop:engine.transport.stop();break;
+  default:return;
+ }
+ [header syncMode];
+}
+static void changeTempo(unsigned bpm){
+ engine.setBpm(bpm);
+ [header syncMode];
+}
+
 @implementation TransportPanel
+-(void)syncMode{
+ auto selected=selectedTransportKey(engine.transport.mode());
+ for(NSView *v in self.subviews){
+  if(![v isKindOfClass:RelayButton.class])continue;
+  RelayButton *key=(RelayButton*)v;
+  BOOL active=key.role==selected;
+  if(key.state!=active)key.state=active;
+ }
+}
 -(void)drawRect:(NSRect)dirty{
  [[[NSGradient alloc]initWithStartingColor:ink(0xf2f0e9) endingColor:ink(0xdfddd4)]
     drawInRect:self.bounds angle:90];

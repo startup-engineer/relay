@@ -59,3 +59,9 @@ For live validation, start playback with four tracks fitting the viewport and ch
 On a Mac with a window server, run `make build/desktop-clicks && build/desktop-clicks`. An offscreen window dispatches play, pause, stop, track, loop, mute and solo actions with silent fixtures. It verifies that transport actions preserve the view hierarchy, scroll offset and zoom. Timing covers target handlers only. It excludes physical mouse tracking, display composition and hardware audio.
 
 For live checks, compare `./relay status` before and after interacting. `timelineGapsOver50ms` counts visible timeline display callbacks separated by more than 50 ms. `lastTimelineGapMs` gives the most recent such interval. Window transitions and modal dialogs can also affect these counters. Check audio overruns independently.
+
+### Transport mode and frame publication
+
+The control thread owns the requested mode and rewind generation. The callback publishes frames for that generation. A pending rewind reports frame zero until the callback publishes the new generation. The UI and local commands use the same transport actions. Read `transportMode` in status for stopped, paused or playing, including paused at frame zero. Pause while stopped leaves the transport stopped. A changed tempo stops and rewinds.
+
+The engine test covers requests issued between callbacks. The desktop click test forces a button refresh in the interval after Stop but before the callback, then tests immediate replay, repeated clicks, tempo changes, sampler loop activation and commands sent through the local control handler. Exactly one transport key must be selected.
