@@ -37,8 +37,6 @@ static void alert(NSString *message){
 static void updateLabel(NSTextField *field,NSString *text){
  if(![field.stringValue isEqualToString:text])field.stringValue=text;
 }
-#include "DesktopStats.h"
-static DesktopStats uiStats;
 static bool startingDevices=false,agentSaving=false;
 static NSButton *instrumentButton,*sampleButton,*openButton,*newButton;
 static bool canStartImport();
@@ -120,7 +118,7 @@ static id legacyCommand(NSDictionary *q){
    @"peakPercent":@(renderStats.peakPermille.load()/10.),@"bufferFrames":@(renderStats.blockSize.load()),
    @"overruns":@(renderStats.overruns.load()),@"errors":@(renderStats.failures.load())};
   return @{@"backend":renderBackend,@"revision":projectRevision(),@"path":currentPath?:@"",@"recentTimelineGaps":uiStats.recent?:@[],@"startingDevices":@(startingDevices),
-   @"loadMs":uiStats.timings(),@"timelineGapsOver50ms":@(uiStats.gaps),@"lastTimelineGapMs":@(uiStats.lastGap),
+   @"loadMs":uiStats.timings(),@"uiStages":uiStats.stageStats(),@"timelineGapsOver50ms":@(uiStats.gaps),@"lastTimelineGapMs":@(uiStats.lastGap),
    @"choosingFile":@(fileChooser!=nil),@"loadingSamples":@(loadingSamples),@"render":render,@"rollRefreshHz":@(roll.refreshHz),@"bpm":@(engine.transport.bpm()),@"bar":@(p.bar),@"beat":@(p.beat),@"tick":@(p.tick),@"sampler":sampler,@"transportMode":state,@"running":@(mode==Transport::Mode::Playing),@"transportFrame":@(frame),@"midiOn":@(box?box->on.load():0),@"midiOff":@(box?box->off.load():0),
    @"midiDrops":@(input.drops.load()),@"held":@(input.held.load()),@"unmatched":@(input.unmatched.load()),@"resets":@(input.resets.load()),@"midiErrors":@(box?box->failures.load():0),@"peak":@(engine.masterPeak.load()),@"tracks":rows,@"selected":engine.project.selected,@"plugin":au&&au->plugin?au->plugin:@"",@"parameters":@(au?au->params.count:0),@"audio":@(output!=nullptr),@"rate":@(rate),@"frames":@(frames.load()),@"midiSources":@(sources),@"pid":@(getpid()),@"dirty":@(dirty)};
  }
@@ -177,6 +175,7 @@ static void markSaved(NSString *path,NSData *bytes=nil){
 // Recreate views only when the track list changes.
 -(void)refresh{[self refreshWithPages:nil scale:1];}
 -(void)refreshWithPages:(NSDictionary*)pages scale:(CGFloat)scale{
+ auto timing=uiStats.measure(DesktopStats::Refresh);
  scroll.rows=nil; // Ignore bounds notifications until the new document is positioned.
  [header syncMode];
  titleLabel.stringValue=currentPath?currentPath.lastPathComponent.stringByDeletingPathExtension:@"Untitled session";

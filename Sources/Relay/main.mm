@@ -41,6 +41,8 @@ static RenderStats renderStats;
 static CaptureRing ring;
 static auto &frames=ring.frames;
 static int sources;
+#include "DesktopStats.h"
+static DesktopStats uiStats;
 #include "Instrument.h"
 static Instrument standalone;
 #include "Midi.h"

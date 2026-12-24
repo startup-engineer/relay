@@ -62,6 +62,7 @@ static NSDictionary *readTrack(unsigned i,bool includeParameters){
   r[@"overrides"]=overrides;
   r[@"editorOpen"]=@(v.window.visible);
   if(includeParameters){
+   auto timing=uiStats.measure(DesktopStats::ReadParameters);
    NSMutableArray *values=[NSMutableArray array];
    for(NSDictionary *p in au.params){
     NSMutableDictionary *entry=[p mutableCopy];

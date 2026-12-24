@@ -35,6 +35,12 @@ assert relay("track", track)["name"] == "Chops"
 print(saved["path"])
 ```
 
+## Desktop diagnostics
+
+`./relay status` reports `uiStages` for main-thread work since launch. Each observed stage has `count`, `lastMs`, `maxMs` and `totalMs`. Stages cover AU instantiation, initialization, catalog, state restore and snapshot, detailed parameter queries, editor creation, disposal, track-list refresh and lane draws. A stage includes failed attempts. `loadMs.refreshToFirstLanePaint` gives elapsed milliseconds from the latest track-list refresh to the first completed arrangement lane draw, or zero while pending.
+
+`recentTimelineGaps` retains the last eight visible display intervals above 50 ms. Each record's `stageMs` groups the measured work that completed during that interval. Nested timings may overlap. An empty object means no measured stage completed in that gap. It cannot rule out uninstrumented work, an open modal loop or a scheduling delay.
+
 ## Desktop commands
 
 Prefix each entry with `./relay`. TRACK is an ID, REV a project revision, CLIP_REV a separate clip revision. JSON arguments accept an inline object, a filename or `-` for stdin. The CLI resolves paths relative to the caller. Direct JSON requests use absolute paths.
