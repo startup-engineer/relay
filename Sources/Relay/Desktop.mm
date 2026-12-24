@@ -45,7 +45,7 @@ static NSPopUpButton *picker;
 }
 @end
 static TrackList *scroll;
-static NSString *currentPath;
+static NSString *currentPath,*savedSelection;
 static BOOL dirty;
 static uint64_t documentRevision;
 static void changed(NSString *message){
@@ -59,18 +59,25 @@ static void updateLabel(NSTextField *field,NSString *text){
 }
 static double windowMs,deviceMs,discoveryMs,startOutputMs;
 static bool startingDevices=false;
-static NSButton *instrumentButton,*sampleButton,*openButton;
+static double launchTime,refreshTime,firstDisplayMs;
+static NSString *lastLoadEvent=@"launch";
+static double lastLoadTime;
+static void markLoad(NSString *event){
+ lastLoadEvent=event;
+ lastLoadTime=CACurrentMediaTime();
+}
+static NSButton *instrumentButton,*sampleButton,*openButton,*newButton;
 static void updateDeviceControls(){
- openButton.enabled=sampleButton.enabled=!startingDevices;
+ newButton.enabled=openButton.enabled=sampleButton.enabled=!startingDevices;
  instrumentButton.enabled=picker.enabled=!startingDevices&&picker.numberOfItems>0;
 }
 #include "FileChooser.mm"
-#include "SampleLoader.mm"
 #include "StereoPath.mm"
 #include "Hardware.mm"
 #include "Monitor.mm"
 #include "Playhead.mm"
 #include "Arrangement.mm"
+#include "SampleLoader.mm"
 #include "SliceEditor.mm"
 #include "PianoRoll.mm"
 @interface Studio:NSObject<NSApplicationDelegate,NSWindowDelegate>
@@ -118,10 +125,10 @@ static id desktopCommand(NSDictionary *q){
   NSDictionary *render=@{@"loadPercent":@(renderStats.loadPermille.load()/10.),
    @"peakPercent":@(renderStats.peakPermille.load()/10.),@"bufferFrames":@(renderStats.blockSize.load()),
    @"overruns":@(renderStats.overruns.load()),@"errors":@(renderStats.failures.load())};
-  NSDictionary *timings=@{@"window":@(windowMs),@"devicesWorker":@(deviceMs),@"startOutput":@(startOutputMs),@"instrumentScanWorker":@(discoveryMs),
+  NSDictionary *timings=@{@"window":@(windowMs),@"devicesWorker":@(deviceMs),@"startOutputWorker":@(startOutputMs),@"refreshToDisplay":@(firstDisplayMs),@"instrumentScanWorker":@(discoveryMs),
    @"documentWorker":@(mediaReadMs),
-   @"decodeWorker":@(mediaDecodeMs),@"install":@(mediaInstallMs),@"refresh":@(mediaRefreshMs)};
-  return @{@"startingDevices":@(startingDevices),@"loadMs":timings,@"timelineGapsOver50ms":@(ruler.displayGaps),@"lastTimelineGapMs":@(ruler.lastGapMs),
+   @"firstPagesWorker":@(mediaPageMs),@"decodeWorker":@(mediaDecodeMs),@"install":@(mediaInstallMs),@"refresh":@(mediaRefreshMs)};
+  return @{@"recentTimelineGaps":ruler.recentGaps?:@[],@"startingDevices":@(startingDevices),@"loadMs":timings,@"timelineGapsOver50ms":@(ruler.displayGaps),@"lastTimelineGapMs":@(ruler.lastGapMs),
    @"loadingSamples":@(loadingSamples),@"render":render,@"rollRefreshHz":@(roll.refreshHz),@"bpm":@(engine.transport.bpm()),@"bar":@(p.bar),@"beat":@(p.beat),@"tick":@(p.tick),@"sampler":sampler,@"transportMode":state,@"running":@(mode==Transport::Mode::Playing),@"transportFrame":@(frame),@"midiOn":@(box?box->on.load():0),@"midiOff":@(box?box->off.load():0),
    @"midiDrops":@(input.drops.load()),@"held":@(input.held.load()),@"unmatched":@(input.unmatched.load()),@"resets":@(input.resets.load()),@"midiErrors":@(box?box->failures.load():0),@"peak":@(engine.masterPeak.load()),@"tracks":rows,@"selected":engine.project.selected,@"plugin":au&&au->plugin?au->plugin:@"",@"parameters":@(au?au->params.count:0),@"audio":@(output!=nullptr),@"rate":@(rate),@"frames":@(frames.load()),@"midiSources":@(sources),@"pid":@(getpid()),@"dirty":@(dirty)};
  }
@@ -145,11 +152,19 @@ static id desktopCommand(NSDictionary *q){
  if([op isEqual:@"set"])changed([NSString stringWithFormat:@"Agent   /   %@     Parameter %@ → %@",au->plugin,q[@"id"],r[@"value"]]);
  return r;
 }
+static bool needsSavePrompt(){
+ if(dirty)return true;
+ if(!engine.published)return false;
+ if(!currentPath||![engine.project.selected isEqual:savedSelection])return true;
+ for(unsigned i=0;i<engine.published;i++)if(engine.voices[i]->instrument.unit)return true;
+ return false;
+}
 @implementation Studio
 -(void)sequence:(id)sender{presentEditor(sender!=editorSwitch||roll.hidden);}
 -(void)panic:(id)sender{stopNotes();}
 // Recreate views only when the track list changes.
--(void)refresh{
+-(void)refresh{[self refreshWithPages:nil scale:1];}
+-(void)refreshWithPages:(NSDictionary*)pages scale:(CGFloat)scale{
  [header syncMode];
  titleLabel.stringValue=currentPath?currentPath.lastPathComponent.stringByDeletingPathExtension:@"Untitled session";
  [editorPanel bindSelection];presentEditor(false);
@@ -174,7 +189,9 @@ static id desktopCommand(NSDictionary *q){
   Monitor *meter=[[Monitor alloc]initWithFrame:NSMakeRect(13,55,187,18)];
   meter.wantsLayer=YES;meter.index=i;meter.toolTip=@"Stereo peak after level and pan, dBFS";[strip addSubview:meter];
   ClipLane *wave=[[ClipLane alloc]initWithFrame:NSMakeRect(sidebar,0,lane,row)];
-  wave.index=i;wave.wantsLayer=YES;wave.toolTip=@"Select track · Double-click to edit notes";[strip addSubview:wave];
+  wave.index=i;
+  [wave seedImage:(__bridge CGImageRef)pages[@(i)] scale:scale];
+  wave.wantsLayer=YES;wave.toolTip=@"Select track · Double-click to edit notes";[strip addSubview:wave];
   for(int j=0;j<2;j++){
    NSString *key=j?@"pan":@"gain";
    auto value=[t[key] doubleValue];
@@ -260,7 +277,7 @@ static id desktopCommand(NSDictionary *q){
  NSString *source=picker.titleOfSelectedItem;
  if(b.tag==1){
   chooseFile(@"sample",^(NSString *path){
-   prepareMedia(nil,@[@{@"kind":@"sample",@"source":path}],^(RelayProject *,SampleBatch &samples){
+   prepareMedia(nil,@[@{@"kind":@"sample",@"source":path}],^(RelayProject *,SampleBatch &samples,NSDictionary *,CGFloat){
     engine.addTrack(path,@"sample",&samples[0]);
     changed([@"Added   /   " stringByAppendingString:path.lastPathComponent]);[self refresh];
    });
@@ -273,7 +290,7 @@ static id desktopCommand(NSDictionary *q){
 }
 -(BOOL)write:(NSString*)path{
  @try{
-  engine.saveProject(path);++documentRevision;currentPath=path;dirty=NO;mainWindow.documentEdited=NO;
+  engine.saveProject(path);++documentRevision;currentPath=path;savedSelection=engine.project.selected;dirty=NO;mainWindow.documentEdited=NO;
   titleLabel.stringValue=path.lastPathComponent.stringByDeletingPathExtension;
   activity.stringValue=[@"Saved   /   " stringByAppendingString:path];return YES;
  }@catch(NSException *e){alert(e.reason);return NO;}
@@ -285,7 +302,7 @@ static id desktopCommand(NSDictionary *q){
 }
 -(BOOL)save:(id)sender{return currentPath?[self write:currentPath]:[self saveAs:sender];}
 -(BOOL)canLeave{
- if(!dirty&&!engine.project.tracks.count)return YES;
+ if(!needsSavePrompt())return YES;
  NSAlert *a=[NSAlert new];a.messageText=@"Save this session before leaving?";
  a.informativeText=@"Instrument editor changes may not be marked as unsaved.";
  [a addButtonWithTitle:@"Save"];[a addButtonWithTitle:@"Cancel"];[a addButtonWithTitle:@"Discard"];
@@ -295,12 +312,14 @@ static id desktopCommand(NSDictionary *q){
  if(loadingSamples){alert(@"Finish loading samples before changing projects.");return;}
  if(![self canLeave])return;
  const auto revision=documentRevision;
- prepareMedia(path,nil,^(RelayProject *next,SampleBatch &samples){
+ prepareMedia(path,nil,^(RelayProject *next,SampleBatch &samples,NSDictionary *pages,CGFloat scale){
+  markLoad(@"install");
   installProject(next,samples,revision);
-  currentPath=path;dirty=NO;mainWindow.documentEdited=NO;
+  currentPath=path;savedSelection=engine.project.selected;dirty=NO;mainWindow.documentEdited=NO;
   double start=CACurrentMediaTime();
-  activity.stringValue=path?:@"New session";[self refresh];
+  activity.stringValue=path?:@"New session";[self refreshWithPages:pages scale:scale];
   mediaRefreshMs=(CACurrentMediaTime()-start)*1000;
+  markLoad(@"refresh");refreshTime=lastLoadTime;firstDisplayMs=0;
  });
 }
 -(void)openProject:(NSButton*)sender{
@@ -395,7 +414,7 @@ static void buildWindow(){
  cap(v,@"Remove",NSMakeRect(379,69,73,31),@selector(removeTrack:));
  editorSwitch=cap(v,@"Sequencer",NSMakeRect(469,69,106,31),@selector(sequence:));
  cap(v,@"Panic",NSMakeRect(580,69,60,31),@selector(panic:)).keyEquivalent=@"\033";
- cap(v,@"New",NSMakeRect(744,69,57,31),@selector(openProject:),1);
+ newButton=cap(v,@"New",NSMakeRect(744,69,57,31),@selector(openProject:),1);
  openButton=cap(v,@"Open…",NSMakeRect(804,69,78,31),@selector(openProject:));
  cap(v,@"Save",NSMakeRect(884,69,64,31),@selector(save:)).keyEquivalent=@"s";
  cap(v,@"Save As…",NSMakeRect(950,69,96,31),@selector(saveAs:));
@@ -410,6 +429,7 @@ static void buildWindow(){
  editorPanel.wantsLayer=YES;editorPanel.layer.backgroundColor=ink(paper).CGColor;
  roll=[[PianoRoll alloc]initWithFrame:editorPanel.frame];
  [v addSubview:roll];animateEditor(roll,@selector(updateCursor:));
+ [editorPanel prepareControls];
  [v addSubview:editorPanel];animateEditor(editorPanel,@selector(updateCursor:));
  auto counts=label(v,@"",NSMakeRect(12,height-26,221,20),11,muted);
  activity=label(v,@"Session ready",NSMakeRect(238,height-27,571,20),12,graphite);
@@ -444,19 +464,25 @@ static void buildWindow(){
  // Event tracking switches run-loop modes during scrolling and slider drags.
  [NSRunLoop.mainRunLoop addTimer:displayTimer forMode:NSRunLoopCommonModes];
 }
-// The device worker owns unpublished handles. No callback can read the engine
-// until the main queue has installed the hardware rate and started output.
+// A callback may run during device setup but cannot access the unpublished engine.
 static void startDevices(){
  startingDevices=true;
  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
   @autoreleasepool{
-   double start=CACurrentMediaTime(),sampleRate=0;
+   double start=CACurrentMediaTime(),sampleRate=0,outputMs=0;
+   // During hardware startup callbacks may run immediately. Hold exclusive
+   // access until the main queue publishes the new rate and device handles.
+   auto startup=std::make_shared<RenderAccess::Claim>(renderAccess);
    AudioUnit unit=nullptr;
    MIDIClientRef client=0;MIDIPortRef port=0;int count=0;
    NSString *failure=nil;
    @try{
+    require(bool(*startup),@"Audio engine is busy");
     prepareAudio(unit,sampleRate);
     connectMIDI(client,port,count);
+    double begin=CACurrentMediaTime();
+    check(AudioOutputUnitStart(unit),@"Start audio");
+    outputMs=(CACurrentMediaTime()-begin)*1000;
    }@catch(NSException *e){
     if(unit)AudioComponentInstanceDispose(unit);
     unit=nullptr;failure=e.reason;
@@ -465,13 +491,11 @@ static void startDevices(){
    dispatch_async(dispatch_get_main_queue(),^{
     deviceMs=elapsed*1000;
     midi=client;inputPort=port;sources=count;
-    if(unit){
-     setDeviceRate(sampleRate);
-     double begin=CACurrentMediaTime();
-     if(AudioOutputUnitStart(unit)==noErr)output=unit;
-     else{AudioComponentInstanceDispose(unit);activity.stringValue=@"Could not start audio";}
-     startOutputMs=(CACurrentMediaTime()-begin)*1000;
-    }else activity.stringValue=failure?:@"Audio unavailable";
+    startOutputMs=outputMs;
+    if(unit){setDeviceRate(sampleRate);output=unit;}
+    else activity.stringValue=failure?:@"Audio unavailable";
+    (*startup).release();
+    markLoad(@"devices ready");
     startingDevices=false;
     updateDeviceControls();
    });
@@ -479,6 +503,7 @@ static void startDevices(){
  });
 }
 static int desktopMain(){
+ launchTime=CACurrentMediaTime();markLoad(@"launch");
  [NSApplication sharedApplication];[NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
  desktop=true;umask(0077);
  NSString *base=NSBundle.mainBundle.bundlePath.stringByDeletingLastPathComponent;

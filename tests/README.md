@@ -72,3 +72,21 @@ coverage, and times geometry plus rasterization. Compare on the same machine.
 The desktop handler benchmark excludes drawing. For live checks compare the
 change in timelineGapsOver50ms and audio overruns separately during playback,
 Loop off/on, scrolling, track selection, and a timeline page turn.
+
+### Launch and project load
+
+Use the packaged app from `make app` so the signed Relay Chooser is present.
+Save edits first. Check `./relay status` after launch, chooser cancellation,
+first open and repeat open. `loadMs` separates window construction, worker
+device setup (including output start), plug-in discovery, document validation,
+sample decoding, first-page drawing, installation and view refresh.
+`refreshToDisplay` measures the next display callback after refresh, not physical
+scanout. Worker timings may overlap. `recentTimelineGaps` keeps the last eight
+visible intervals above 50 ms with the preceding load event and elapsed time.
+A preceding event alone does not identify the cause. Compare cold file access
+separately from a warm reload and check audio overruns independently.
+
+The engine tests cover exclusive graph publication, bounded silence during a
+handoff, stale loads, failed decoding and first-page eligibility. Desktop tests
+also check preservation of dirty sessions and changed selections. Test actual
+hardware startup, file authorization dialogs and third-party AU startup manually.

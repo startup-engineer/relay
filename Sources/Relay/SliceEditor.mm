@@ -21,6 +21,7 @@ static NSString *noteName(unsigned key){
  NSPopUpButton *first;
  NSButton *undo,*useKey,*chokeButton;
 }
+-(void)prepareControls;
 -(void)bindSelection;
 -(void)tick;
 @end
@@ -69,6 +70,48 @@ static SliceEditor *editorPanel;
  }else [self zoomAt:e factor:exp(-e.scrollingDeltaY*(e.hasPreciseScrollingDeltas?.01:.18))];
 }
 -(void)viewDidChangeBackingProperties{[super viewDidChangeBackingProperties];[self scale:nil];}
+-(void)updateKeyCount:(NSInteger)keys{
+ while(first.numberOfItems>keys)[first removeItemAtIndex:first.numberOfItems-1];
+ for(unsigned k=unsigned(first.numberOfItems);k<keys;k++)
+  [first addItemWithTitle:[NSString stringWithFormat:@"%@   ·   %u",noteName(k),k]];
+}
+// Build the reusable controls independently of the selected track. The first
+// project can bind its sampler without constructing a menu and view hierarchy.
+-(void)prepareControls{
+ if(heading)return;
+ line=playhead(self,50,155,white);
+ heading=label(self,@"",NSMakeRect(16,15,311,24),15,Layout::graphite);
+ chokeButton=toggleKey(self,@"Choke",NSMakeRect(334,11,78,29),@selector(toggleChoke:));
+ chokeButton.toolTip=@"Each new chop fades out the previous chop on this sampler only.";
+
+ label(self,@"FIRST KEY",NSMakeRect(420,19,70,16),10,Layout::muted);
+ first=[[SelectorKey alloc]initWithFrame:NSMakeRect(487,10,139,32) pullsDown:NO];
+ first.target=self;first.action=@selector(rootChanged:);[self addSubview:first];
+ useKey=cap(self,@"Use last key",NSMakeRect(625,10,123,32),@selector(lastKey:));
+ useKey.target=self;
+ undo=cap(self,@"Undo",NSMakeRect(748,10,76,32),@selector(undoCut:));undo.target=self;
+ label(self,@"DIVIDE",NSMakeRect(16,223,58,20),11,Layout::muted);
+ int i=0;
+ for(int n:{1,4,8,16,32}){
+  NSString *text=n==1?@"Reset":[NSString stringWithFormat:@"%d",n];
+  NSButton *b=cap(self,text,NSMakeRect(68+i*64,215,65,31),@selector(divide:),n);
+  b.target=self;++i;
+ }
+ hint=label(self,@"",NSMakeRect(398,222,645,20),13,Layout::muted);
+ hint.alignment=NSTextAlignmentRight;
+ NSArray *modes=@[@"Full",@"Slice",@"Attack"];
+ for(int i=0;i<3;i++){
+  zoomKeys[i]=keyFace(self,RelayKey::Mode,modes[i],NSMakeRect(855+63*i,10,61,30),@selector(zoom:),i);
+  zoomKeys[i].target=self;
+ }
+ [self showZoom:0];
+ amplitude=[RelayFader sliderWithValue:1 minValue:.25 maxValue:4 target:self action:@selector(scale:)];
+ amplitude.frame=NSMakeRect(116,251,115,24);amplitude.toolTip=@"Waveform gain (display only)";
+ [self addSubview:amplitude];
+ label(self,@"DISPLAY GAIN",NSMakeRect(16,258,96,18),10,Layout::muted);
+ label(self,@"Double-click to zoom  ·  Scroll to zoom or pan  ·  Option-click to split  ·  Drag to move  ·  Right-click to merge",NSMakeRect(261,255,775,22),12,Layout::muted);
+ [self updateKeyCount:128];
+}
 -(void)bindSelection{
  auto t=engine.current();
  drag=0;
@@ -81,46 +124,11 @@ static SliceEditor *editorPanel;
  focused=std::min(focused,t->slices.count-1);
  trackID=t->port.id;
  displayedKey=-2;
- if(!heading){
-  line=playhead(self,50,155,white);
-  heading=label(self,@"",NSMakeRect(16,15,311,24),15,Layout::graphite);
-  chokeButton=toggleKey(self,@"Choke",NSMakeRect(334,11,78,29),@selector(toggleChoke:));
-  chokeButton.toolTip=@"Each new chop fades out the previous chop on this sampler only.";
-
-  label(self,@"FIRST KEY",NSMakeRect(420,19,70,16),10,Layout::muted);
-  first=[[SelectorKey alloc]initWithFrame:NSMakeRect(487,10,139,32) pullsDown:NO];
-  first.target=self;first.action=@selector(rootChanged:);[self addSubview:first];
-  useKey=cap(self,@"Use last key",NSMakeRect(625,10,123,32),@selector(lastKey:));
-  useKey.target=self;
-  undo=cap(self,@"Undo",NSMakeRect(748,10,76,32),@selector(undoCut:));undo.target=self;
-  label(self,@"DIVIDE",NSMakeRect(16,223,58,20),11,Layout::muted);
-  int i=0;
-  for(int n:{1,4,8,16,32}){
-   NSString *text=n==1?@"Reset":[NSString stringWithFormat:@"%d",n];
-   NSButton *b=cap(self,text,NSMakeRect(68+i*64,215,65,31),@selector(divide:),n);
-   b.target=self;++i;
-  }
-  hint=label(self,@"",NSMakeRect(398,222,645,20),13,Layout::muted);
-  hint.alignment=NSTextAlignmentRight;
-  NSArray *modes=@[@"Full",@"Slice",@"Attack"];
-  for(int i=0;i<3;i++){
-   zoomKeys[i]=keyFace(self,RelayKey::Mode,modes[i],NSMakeRect(855+63*i,10,61,30),@selector(zoom:),i);
-   zoomKeys[i].target=self;
-  }
-  [self showZoom:0];
-  amplitude=[RelayFader sliderWithValue:1 minValue:.25 maxValue:4 target:self action:@selector(scale:)];
-  amplitude.frame=NSMakeRect(116,251,115,24);amplitude.toolTip=@"Waveform gain (display only)";
-  [self addSubview:amplitude];
-  label(self,@"DISPLAY GAIN",NSMakeRect(16,258,96,18),10,Layout::muted);
-  label(self,@"Double-click to zoom  ·  Scroll to zoom or pan  ·  Option-click to split  ·  Drag to move  ·  Right-click to merge",NSMakeRect(261,255,775,22),12,Layout::muted);
- }
+ [self prepareControls];
  if(zoomMode>0)[self zoom:nil];
  heading.stringValue=[NSString stringWithFormat:@"SAMPLER    /    %.2f s    /    %@",t->length()/rate,engine.project.tracks[engine.selected()][@"name"]];
  chokeButton.state=t->sampler->choke.load()?NSControlStateValueOn:NSControlStateValueOff;
- NSInteger keys=129-t->slices.count;
- while(first.numberOfItems>keys)[first removeItemAtIndex:first.numberOfItems-1];
- for(unsigned k=unsigned(first.numberOfItems);k<keys;k++)
-  [first addItemWithTitle:[NSString stringWithFormat:@"%@   ·   %u",noteName(k),k]];
+ [self updateKeyCount:129-t->slices.count];
  [first selectItemAtIndex:t->slices.root];undo.enabled=!t->history.empty();
  self.needsDisplay=YES;[self tick];
 }

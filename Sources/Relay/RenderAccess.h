@@ -15,8 +15,11 @@ public:
             acquired(!gate.busy.exchange(true, std::memory_order_acquire)) {}
         Claim(const Claim &) = delete;
         Claim &operator=(const Claim &) = delete;
-        ~Claim() {
-            if(acquired) access.busy.store(false, std::memory_order_release);
+        ~Claim() { release(); }
+        void release() {
+            if(!acquired) return;
+            acquired=false;
+            access.busy.store(false, std::memory_order_release);
         }
         explicit operator bool() const { return acquired; }
     };

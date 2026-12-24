@@ -9,6 +9,143 @@ static void type(NSString *s,CGFloat x,CGFloat y,unsigned color){
 static double tick(){return displayedFrame()/BeatClock{rate,double(engine.transport.bpm())}.framesPerTick();}
 }
 
+// Render from immutable inputs only. A worker can prepare the first page
+// without touching an NSView, the live transport, or the active graph.
+template<class Draw>
+static CGImageRef laneBitmap(NSSize imageSize,CGFloat scale,Draw draw){
+  auto space=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+  auto bitmap=CGBitmapContextCreate(nullptr,ceil(imageSize.width*scale),ceil(imageSize.height*scale),
+                                    8,0,space,kCGImageAlphaPremultipliedLast);
+  CGColorSpaceRelease(space);
+  if(!bitmap)return nullptr;
+  CGContextScaleCTM(bitmap,scale,scale);
+  [NSGraphicsContext saveGraphicsState];
+  NSGraphicsContext.currentContext=[NSGraphicsContext graphicsContextWithCGContext:bitmap flipped:YES];
+  draw();
+  [NSGraphicsContext restoreGraphicsState];
+  auto result=CGBitmapContextCreateImage(bitmap);
+  CGContextRelease(bitmap);
+  return result;
+}
+static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampler,bool loop,
+                      bool quiet,NSDictionary *clip,double first,NSRect bounds,CGFloat scale,
+                      double sampleRate,unsigned tempo){
+ using namespace Layout;
+ unsigned frames=unsigned(sample.pcm.size()/2);
+ NSArray *notes=clip[@"notes"];
+ Timeline page{first};
+ double w=NSWidth(bounds),h=NSHeight(bounds);
+ double fpt=BeatClock{sampleRate,double(tempo)}.framesPerTick();
+ auto x=[&](double tick){return w*page.fraction(tick);};
+ // Snap shared edges once in backing pixels. The waveform and notes keep
+ // their absolute time coordinates, including across partial page cycles.
+ auto cycle=[&](double start,double length,NSRect band,bool enabled,auto draw){
+  double left=round(x(start)*scale)/scale;
+  double right=round(x(start+length)*scale)/scale;
+  if(right<=left)return;
+  bool alternate=std::llround(start/length)%2!=0;
+  NSRect box=NSMakeRect(left,NSMinY(band),right-left,NSHeight(band));
+  [NSGraphicsContext saveGraphicsState];
+  NSRectClip(box);
+  fill(box,!enabled?0xd5d4cb:alternate?0xe4e2d9:paper);
+  draw();
+  if(left>0&&right-left>=4)fill(NSMakeRect(left,NSMinY(band),1,NSHeight(band)),0x85857c);
+  [NSGraphicsContext restoreGraphicsState];
+ };
+ auto trace=[&](double start,WaveView source,NSRect band,double velocity,unsigned tone){
+  double left=x(start),span=source.count/fpt*w/Timeline::span;
+  if(left>=w||left+span<=0||span<=0)return;
+  // Crop in frame space before generating the pixel envelope.
+  unsigned skip=unsigned(std::max(0.,std::floor(-left*source.count/span)));
+  unsigned end=unsigned(std::min(double(source.count),std::ceil((w-left)*source.count/span)));
+  if(skip>=end)return;
+  NSRect box=NSMakeRect(left+span*skip/source.count,NSMinY(band)+6,
+                        span*(end-skip)/source.count,NSHeight(band)-12);
+  auto path=stereoPath(sample,{source.start+skip,end-skip},box,scale,velocity);
+  [path drawWithColor:ink(tone)];
+ };
+ const bool audio=sampler&&loop;
+ NSRect band=bounds;
+ // An unsequenced sampler still has a source. Show it once, outside
+ // transport time, so it cannot be mistaken for a repeating clip.
+ if(sampler&&!audio&&!notes.count){
+  type(@"SOURCE   /   LOOP OFF",15,9,muted);
+  auto preview=stereoPath(sample,{0,frames},NSMakeRect(15,26,204,h-36),scale,1);
+  [preview drawWithColor:ink(0x85857c)];
+ }
+ if(audio){
+  if(notes.count)band.size.height=h/2;
+  double length=frames/fpt;
+  // Subpixel loops can repeat hundreds of thousands of times per screen.
+  if(w*length<Timeline::span){
+   fill(band,paper);
+   type(@"Short loop",8,NSMidY(band)-7,muted);
+  }else page.cycles(length,true,[&](double start){
+   cycle(start,length,band,true,[&]{
+    trace(start,{0,frames},band,1,quiet?0xa4a399:graphite);
+   });
+  });
+  band.origin.y=h/2;
+ }
+ if(notes.count){
+  const bool enabled=[clip[@"enabled"] boolValue];
+  double length=[clip[@"bars"] doubleValue]*BeatClock::bar;
+  int lo=127,hi=0;
+  for(NSDictionary *note in notes){
+   int key=[note[@"key"] intValue];lo=std::min(lo,key);hi=std::max(hi,key);
+  }
+  page.cycles(length,[clip[@"loop"] boolValue],[&](double start){
+   cycle(start,length,band,enabled,[&]{
+    unsigned tone=quiet||!enabled?0x9e9d95:graphite;
+    [ink(tone)setFill];
+    for(NSDictionary *note in notes){
+     double tick=start+[note[@"tick"] doubleValue],duration=[note[@"duration"] doubleValue];
+     int key=[note[@"key"] intValue];
+     if(tick+duration<=first||tick>=first+Timeline::span)continue;
+     if(!sampler){
+      double pos=hi==lo?.5:double(hi-key)/(hi-lo);
+      NSRectFill(NSMakeRect(x(tick)+1,9+pos*(h-22),std::max(1.,x(tick+duration)-x(tick)-2),4));
+     }else{
+      unsigned i=unsigned(key)-slices.root;
+      if(i>=slices.count)continue;
+      unsigned a=slices.boundary(i,frames),b=slices.boundary(i+1,frames);
+      trace(tick,{a,std::min(b-a,unsigned(std::round(duration*fpt)))},band,[note[@"velocity"] doubleValue]/127.,tone);
+     }
+    }
+   });
+  });
+ }
+ for(int i=1;i<32;i++){
+  [[ink(graphite)colorWithAlphaComponent:i%4?.045:.15]setFill];
+  NSRectFillUsingOperation(NSMakeRect(w*i/32,0,1/scale,h),NSCompositingOperationSourceOver);
+ }
+}
+
+// Seed only the visible, unmuted full loops. Mixed clip lanes need the
+// validated slice map from the live track and use the usual lazy path.
+static NSDictionary *initialPages(RelayProject *next,const SampleBatch &batch,double sampleRate,
+                                  CGFloat scale,unsigned capacity){
+ using namespace Layout;
+ if(!capacity||!next.tracks.count)return @{};
+ unsigned selected=0;
+ for(unsigned i=0;i<next.tracks.count;i++){
+  if([next.tracks[i][@"solo"] boolValue])return @{};
+  if([next.tracks[i][@"id"] isEqual:next.selected])selected=i;
+ }
+ NSMutableDictionary *pages=[NSMutableDictionary dictionary];
+ NSRect box=NSMakeRect(0,0,lane,row);
+ unsigned start=selected>=capacity?selected-capacity+1:0;
+ for(unsigned i=start;i<next.tracks.count&&i<start+capacity;i++){
+  NSDictionary *track=next.tracks[i];
+  if(batch[i].pcm.empty()||track[@"clip"]||![track[@"loopEnabled"] boolValue]||[track[@"mute"] boolValue])continue;
+  auto image=laneBitmap(box.size,scale,[&]{
+   paintLane(batch[i],SliceMap{},true,true,false,nil,0,box,scale,sampleRate,next.bpm);
+  });
+  if(image)pages[@(i)]=CFBridgingRelease(image);
+ }
+ return [pages copy];
+}
+
 // The horizontal origin is always an absolute transport tick. Never stretch an
 // audio loop to a bar boundary; its period is the decoded frame count.
 @interface ClipLane:Canvas {
@@ -21,6 +158,7 @@ static double tick(){return displayedFrame()/BeatClock{rate,double(engine.transp
  unsigned imageTempo;
 }
 -(void)paintPage:(CGFloat)scale;
+-(void)seedImage:(CGImageRef)image scale:(CGFloat)scale;
 @property unsigned index;
 @property double first;
 @property BOOL quiet;
@@ -52,113 +190,23 @@ static double tick(){return displayedFrame()/BeatClock{rate,double(engine.transp
   auto &track=*engine.voices[_index];
   imageRevision=track.laneRevision;imageScale=scale;
   imageLoop=track.playing.load();imageTempo=engine.transport.bpm();
-  auto space=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-  auto bitmap=CGBitmapContextCreate(nullptr,ceil(imageSize.width*scale),ceil(imageSize.height*scale),
-                                    8,0,space,kCGImageAlphaPremultipliedLast);
-  CGColorSpaceRelease(space);
-  if(!bitmap){[self paintPage:scale];return;}
-  CGContextScaleCTM(bitmap,scale,scale);
-  [NSGraphicsContext saveGraphicsState];
-  NSGraphicsContext.currentContext=[NSGraphicsContext graphicsContextWithCGContext:bitmap flipped:YES];
-  [self paintPage:scale];
-  [NSGraphicsContext restoreGraphicsState];
-  pageImage=CGBitmapContextCreateImage(bitmap);
-  CGContextRelease(bitmap);
+  pageImage=laneBitmap(imageSize,scale,[&]{[self paintPage:scale];});
  }
  if(pageImage)CGContextDrawImage(NSGraphicsContext.currentContext.CGContext,self.bounds,pageImage);
  else [self paintPage:scale];
 }
 -(void)paintPage:(CGFloat)scale{
- using namespace Layout;
  auto &v=*engine.voices[_index];
- NSDictionary *clip=engine.project.tracks[_index][@"clip"];
- NSArray *notes=clip[@"notes"];
- Timeline page{_first};
- double w=NSWidth(self.bounds),h=NSHeight(self.bounds);
- double fpt=BeatClock{rate,double(engine.transport.bpm())}.framesPerTick();
- auto x=[&](double tick){return w*page.fraction(tick);};
- // Snap shared edges once in backing pixels. The waveform and notes keep
- // their absolute time coordinates, including across partial page cycles.
- auto cycle=[&](double start,double length,NSRect band,bool enabled,auto draw){
-  double left=round(x(start)*scale)/scale;
-  double right=round(x(start+length)*scale)/scale;
-  if(right<=left)return;
-  bool alternate=std::llround(start/length)%2!=0;
-  NSRect box=NSMakeRect(left,NSMinY(band),right-left,NSHeight(band));
-  [NSGraphicsContext saveGraphicsState];
-  NSRectClip(box);
-  fill(box,!enabled?0xd5d4cb:alternate?0xe4e2d9:paper);
-  draw();
-  if(left>0&&right-left>=4)fill(NSMakeRect(left,NSMinY(band),1,NSHeight(band)),0x85857c);
-  [NSGraphicsContext restoreGraphicsState];
- };
- auto trace=[&](double start,WaveView source,NSRect band,double velocity,unsigned tone){
-  double left=x(start),span=source.count/fpt*w/Timeline::span;
-  if(left>=w||left+span<=0||span<=0)return;
-  // Crop in frame space before generating the pixel envelope.
-  unsigned skip=unsigned(std::max(0.,std::floor(-left*source.count/span)));
-  unsigned end=unsigned(std::min(double(source.count),std::ceil((w-left)*source.count/span)));
-  if(skip>=end)return;
-  NSRect box=NSMakeRect(left+span*skip/source.count,NSMinY(band)+6,
-                        span*(end-skip)/source.count,NSHeight(band)-12);
-  auto path=stereoPath(v.sample,{source.start+skip,end-skip},box,scale,velocity);
-  [path drawWithColor:ink(tone)];
- };
- const bool audio=v.sampler&&v.playing;
- NSRect band=self.bounds;
- // An unsequenced sampler still has a source. Show it once, outside
- // transport time, so it cannot be mistaken for a repeating clip.
- if(v.sampler&&!audio&&!notes.count){
-  type(@"SOURCE   /   LOOP OFF",15,9,muted);
-  auto preview=stereoPath(v.sample,{0,v.length()},NSMakeRect(15,26,204,h-36),scale,1);
-  [preview drawWithColor:ink(0x85857c)];
- }
- if(audio){
-  if(notes.count)band.size.height=h/2;
-  double length=v.length()/fpt;
-  // Subpixel loops can repeat hundreds of thousands of times per screen.
-  if(w*length<Timeline::span){
-   fill(band,paper);
-   type(@"Short loop",8,NSMidY(band)-7,muted);
-  }else page.cycles(length,true,[&](double start){
-   cycle(start,length,band,true,[&]{
-    trace(start,{0,v.length()},band,1,_quiet?0xa4a399:graphite);
-   });
-  });
-  band.origin.y=h/2;
- }
- if(notes.count){
-  const bool enabled=[clip[@"enabled"] boolValue];
-  double length=[clip[@"bars"] doubleValue]*BeatClock::bar;
-  int lo=127,hi=0;
-  for(NSDictionary *note in notes){
-   int key=[note[@"key"] intValue];lo=std::min(lo,key);hi=std::max(hi,key);
-  }
-  page.cycles(length,[clip[@"loop"] boolValue],[&](double start){
-   cycle(start,length,band,enabled,[&]{
-    unsigned tone=_quiet||!enabled?0x9e9d95:graphite;
-    [ink(tone)setFill];
-    for(NSDictionary *note in notes){
-     double tick=start+[note[@"tick"] doubleValue],duration=[note[@"duration"] doubleValue];
-     int key=[note[@"key"] intValue];
-     if(tick+duration<=_first||tick>=_first+Timeline::span)continue;
-     if(!v.sampler){
-      double pos=hi==lo?.5:double(hi-key)/(hi-lo);
-      NSRectFill(NSMakeRect(x(tick)+1,9+pos*(h-22),std::max(1.,x(tick+duration)-x(tick)-2),4));
-     }else{
-      unsigned i=unsigned(key)-v.slices.root;
-      if(i>=v.slices.count)continue;
-      unsigned a=v.slices.boundary(i,v.length()),b=v.slices.boundary(i+1,v.length());
-      trace(tick,{a,std::min(b-a,unsigned(std::round(duration*fpt)))},band,[note[@"velocity"] doubleValue]/127.,tone);
-     }
-    }
-   });
-  });
- }
- for(int i=1;i<32;i++){
-  [[ink(graphite)colorWithAlphaComponent:i%4?.045:.15]setFill];
-  NSRectFillUsingOperation(NSMakeRect(w*i/32,0,1/scale,h),NSCompositingOperationSourceOver);
- }
+ paintLane(v.sample,v.slices,v.sampler!=nullptr,v.playing.load(),_quiet,
+           engine.project.tracks[_index][@"clip"],_first,self.bounds,scale,rate,engine.transport.bpm());
+}
+-(void)seedImage:(CGImageRef)image scale:(CGFloat)scale{
+ if(!image)return;
+ CGImageRelease(pageImage);
+ pageImage=CGImageRetain(image);
+ imageSize=self.bounds.size;imageScale=scale;
+ imageRevision=engine.voices[_index]->laneRevision;
+ imageTempo=engine.transport.bpm();imageFirst=0;imageQuiet=NO;imageLoop=YES;
 }
 @end
 
@@ -170,6 +218,7 @@ static double tick(){return displayedFrame()/BeatClock{rate,double(engine.transp
 }
 @property(nonatomic,readonly) uint64_t displayGaps;
 @property(nonatomic,readonly) double lastGapMs;
+@property(nonatomic,readonly) NSMutableArray *recentGaps;
 -(void)advance:(id)sender;
 @end
 static Ruler *ruler;
@@ -189,10 +238,15 @@ static Ruler *ruler;
  // Count missed UI updates separately from audio callback overruns.
  if(sender){
   double current=CACurrentMediaTime();
+  if(refreshTime){firstDisplayMs=(current-refreshTime)*1000;refreshTime=0;}
   bool visible=self.window.occlusionState&NSWindowOcclusionStateVisible;
   if(visible&&previousDisplay&&current-previousDisplay>.050){
    ++_displayGaps;
    _lastGapMs=(current-previousDisplay)*1000;
+   if(!_recentGaps)_recentGaps=[NSMutableArray array];
+   if(_recentGaps.count==8)[_recentGaps removeObjectAtIndex:0];
+   [_recentGaps addObject:@{@"gapMs":@(_lastGapMs),@"lastEvent":lastLoadEvent,
+     @"sinceEventMs":@((current-lastLoadTime)*1000),@"sinceLaunchMs":@((current-launchTime)*1000)}];
   }
   previousDisplay=visible?current:0;
  }

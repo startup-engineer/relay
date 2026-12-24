@@ -286,11 +286,23 @@ int main(int argc,char **argv){@autoreleasepool{
  auto invalid=[RelayProject new];[invalid add:@"/missing.wav" kind:@"sample"];
  @try{engine.replaceProject(invalid);assert(false);}@catch(NSException *e){assert(engine.published==1&&[engine.project.selected isEqual:key]);}
  puts("PASS: sample decode, simultaneous mix, save, reopen, missing source");
+ // Only pre-render regular full loops at the requested display scale.
+ auto preview=[RelayProject new];
+ auto row=[preview add:path kind:@"sample"];row[@"loopEnabled"]=@YES;
+ SampleBatch audio=loadSamples(preview.tracks,rate);
+ auto pages=initialPages(preview,audio,rate,2,1);
+ auto image=(__bridge CGImageRef)pages[@0];
+ assert(image&&CGImageGetWidth(image)==2*Layout::lane);
+ row[@"mute"]=@YES;assert(initialPages(preview,audio,rate,2,1).count==0);
+ row[@"mute"]=@NO;row[@"solo"]=@YES;assert(initialPages(preview,audio,rate,2,1).count==0);
+ row[@"solo"]=@NO;row[@"loopEnabled"]=@NO;assert(initialPages(preview,audio,rate,2,1).count==0);
+ assert(initialPages(preview,audio,rate,2,0).count==0);
+ puts("PASS: worker page scale and eligibility for visible unmuted loops");
  auto next=[RelayProject read:[NSDictionary dictionaryWithContentsOfFile:dest]];
  uint64_t revision=documentRevision;
  __block bool loaded=false;
  @try{readProject(path);assert(false);}@catch(NSException *e){assert(engine.published==1);}
- prepareMedia(dest,nil,^(RelayProject *prepared,SampleBatch &batch){
+ prepareMedia(dest,nil,^(RelayProject *prepared,SampleBatch &batch,NSDictionary *,CGFloat){
   assert(prepared!=next&&[prepared.document isEqual:next.document]);
   assert([NSThread isMainThread]&&batch.size()==2);
   auto pcm=batch[0].pcm.data();

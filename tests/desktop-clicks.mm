@@ -90,6 +90,13 @@ int main(){@autoreleasepool{
   engine.addTrack(@"offline.wav",@"sample",&silence);
  }
  buildWindow();
+ assert(needsSavePrompt());
+ currentPath=@"test.relayproject";savedSelection=engine.project.selected;
+ assert(!needsSavePrompt());
+ savedSelection=@"other";assert(needsSavePrompt());
+ savedSelection=engine.project.selected;dirty=YES;assert(needsSavePrompt());
+ dirty=NO;currentPath=nil;savedSelection=nil;
+ puts("PASS: skip prompts only for unchanged sampler projects with saved selection");
  auto rows=scroll.documentView;
  auto play=findKey(mainWindow.contentView,RelayKey::Play);
  auto pause=findKey(mainWindow.contentView,RelayKey::Pause);

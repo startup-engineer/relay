@@ -16,14 +16,14 @@ static void chooseFile(NSString *kind,void (^accept)(NSString *)){
  task.standardOutput=pipe;
  NSError *error=nil;
  if(![task launchAndReturnError:&error]){alert(error.localizedDescription);return;}
- fileChooser=task;
+ fileChooser=task;markLoad(@"picker opened");
  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
   @autoreleasepool{
    NSData *data=[pipe.fileHandleForReading readDataToEndOfFile];
    [task waitUntilExit];
    NSString *path=[[NSString alloc]initWithData:data encoding:NSUTF8StringEncoding];
    dispatch_async(dispatch_get_main_queue(),^{
-    fileChooser=nil;
+    fileChooser=nil;markLoad(@"picker returned");
     [NSApp activateIgnoringOtherApps:YES];
     if(task.terminationStatus||!path){alert(@"Could not open file chooser");return;}
     if(!path.length)return;
