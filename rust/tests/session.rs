@@ -163,3 +163,47 @@ fn scratch_reuse_isolates_tracks_and_rejects_bad_final_lane_before_changes() {
     }
     assert!(graph.track(TRACKS).is_none());
 }
+
+#[test]
+fn remote_controls_take_effect_together_before_solo_and_after_preflight() {
+    let (mut control, mut session) = Session::new(48000., Mixer::default()).unwrap();
+    let empty = || Clip::compile(1, true, true, &[]).unwrap();
+    let mut first = track(&[[1.; 2]; 4]);
+    first.full_loop = true;
+    session.add(first, empty()).unwrap();
+    session.add(track(&[[0.5; 2]; 4]), empty()).unwrap();
+    let mut tx = session.take_controller(1).unwrap();
+    assert!(session.take_controller(1).is_none());
+    assert!(session.channel_mut(1).is_none());
+    let mut next = tx.requested();
+    next.channel.gain = 0.5;
+    next.channel.pan = -0.5;
+    next.channel.solo = true;
+    next.choke = true;
+    next.full_loop = true;
+    tx.publish(next).unwrap();
+    let mut bad = next;
+    bad.channel.gain = f32::NAN;
+    assert!(tx.publish(bad).is_err());
+    assert_eq!(tx.requested(), next);
+    let mut output = [[0.; 2]; 4];
+    control.play();
+    let late = Event {
+        key: 0,
+        velocity: 1,
+        offset: 4,
+    };
+    assert_eq!(
+        session.render(0, &[&[], &[late]], &mut output),
+        Err(Error::InvalidHits(1))
+    );
+    assert!(!session.track(1).unwrap().full_loop);
+    session.render(0, &[&[], &[]], &mut output).unwrap();
+    assert_eq!(output, [[0.25, 0.125]; 4]);
+    assert!(session.track(1).unwrap().choke);
+    next.channel.mute = true;
+    tx.publish(next).unwrap();
+    drop(tx);
+    session.render(0, &[&[], &[]], &mut output).unwrap();
+    assert_eq!(output, [[0.; 2]; 4]);
+}

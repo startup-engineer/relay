@@ -1,10 +1,12 @@
 //! Fixed-capacity playback graph for prepared sampler tracks.
+mod controls;
 use crate::{
     clip::{clip_channel, Clip, ClipPublisher, Event, PublishedPlayer, MAX_NOTES},
     mixer::{Channel, Error, Mixer, Track, MAX_FRAMES, TRACKS},
     sampler::{Hit, MAX_HITS},
     transport, Controller, RenderCursor,
 };
+pub use controls::{InvalidControls, TrackController, TrackControls};
 
 pub const MAX_LIVE: usize = 2048;
 // At 8 kHz and 300 BPM the shortest loop lasts 6,400 frames.
@@ -15,6 +17,7 @@ const _: () = assert!(MAX_FRAMES <= 2 * 6400 && MAX_LIVE + 3 * 2 * MAX_NOTES + 1
 struct Lane<'a> {
     track: Track<'a>,
     player: PublishedPlayer,
+    controls: Option<controls::Reader>,
 }
 
 pub struct Session<'a> {
@@ -50,17 +53,33 @@ impl<'a> Session<'a> {
             return Err(Error::Capacity);
         }
         let (publisher, player) = clip_channel(clip);
-        self.lanes.push(Lane { track, player });
+        self.lanes.push(Lane {
+            track,
+            player,
+            controls: None,
+        });
         Ok(publisher)
     }
 
     pub fn track(&self, index: usize) -> Option<&Track<'a>> {
         self.lanes.get(index).map(|lane| &lane.track)
     }
-    /// Between callbacks, update controls without reordering the clip-to-track bindings.
+    /// Setup only. Move this track's sole writer to the control thread.
+    pub fn take_controller(&mut self, index: usize) -> Option<TrackController> {
+        let lane = self.lanes.get_mut(index)?;
+        if lane.controls.is_some() || !lane.track.channel.valid() {
+            return None;
+        }
+        let (writer, reader) = controls::channel(TrackControls::from_track(&lane.track));
+        lane.controls = Some(reader);
+        Some(writer)
+    }
+
+    /// Direct edits are available until a separate controller takes ownership.
     pub fn channel_mut(&mut self, index: usize) -> Option<&mut Channel> {
         self.lanes
             .get_mut(index)
+            .filter(|lane| lane.controls.is_none())
             .map(|lane| &mut lane.track.channel)
     }
 
@@ -76,9 +95,7 @@ impl<'a> Session<'a> {
         if frames == 0 || frames > MAX_FRAMES || live.len() != self.lanes.len() {
             return Err(Error::Capacity);
         }
-        let mut any_solo = false;
         for (i, (lane, events)) in self.lanes.iter().zip(live).enumerate() {
-            any_solo |= lane.track.channel.solo;
             if !lane.track.channel.valid() {
                 return Err(Error::InvalidChannel(i));
             }
@@ -95,7 +112,12 @@ impl<'a> Session<'a> {
         }
         let block = self.cursor.advance(frames as u32, presentation);
         // Snapshot all pending edits before rendering the first track.
+        let mut any_solo = false;
         for lane in &mut self.lanes {
+            if let Some(reader) = &mut lane.controls {
+                reader.apply(&mut lane.track);
+            }
+            any_solo |= lane.track.channel.solo;
             lane.player.refresh();
         }
         output.fill([0.; 2]);

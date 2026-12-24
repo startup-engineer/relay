@@ -16,7 +16,7 @@ pub enum Error {
     InvalidHits(usize),
 }
 
-#[derive(Debug, Copy, Clone)]
+#[derive(Debug, Copy, Clone, PartialEq)]
 pub struct Channel {
     pub gain: f32,
     pub pan: f32,
