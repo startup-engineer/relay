@@ -105,7 +105,7 @@ impl ClipPublisher {
 }
 
 impl PublishedPlayer {
-    fn refresh(&mut self) {
+    pub(crate) fn refresh(&mut self) {
         if self.shared.middle.load(Acquire) & READY == 0 {
             return;
         }
@@ -114,6 +114,11 @@ impl PublishedPlayer {
         self.reader = self.shared.middle.swap(self.reader, AcqRel) & !READY;
         self.shared.slots[self.reader].load_into(&mut self.player.clip);
         self.player.changed = true;
+    }
+
+    /// Borrow the snapshot already claimed at the session block boundary.
+    pub(crate) fn current(&mut self) -> &mut ClipPlayer {
+        &mut self.player
     }
 
     /// Claim at most one update per callback. No allocation, locking or retries.

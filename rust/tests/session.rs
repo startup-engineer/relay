@@ -72,7 +72,7 @@ fn native_callback_equivalence() {
         );
         assert_eq!(peak, values.next().unwrap().parse::<f32>().unwrap());
         assert_eq!(
-            graph.tracks()[0].state().voices,
+            graph.track(0).unwrap().state().voices,
             values.next().unwrap().parse::<usize>().unwrap()
         );
         for sample in out.into_iter().flatten() {
@@ -110,5 +110,56 @@ fn validate_before_advancing_and_order_equal_offsets() {
     graph.render(0, &[&[live]], &mut output).unwrap();
     // The live hit replaces the lower-velocity fixture at the identical offset.
     assert_eq!(output[0], [1. / 9.; 2]);
-    assert_eq!(graph.tracks()[0].state().voices, 1);
+    assert_eq!(graph.track(0).unwrap().state().voices, 1);
+}
+
+#[test]
+fn scratch_reuse_isolates_tracks_and_rejects_bad_final_lane_before_changes() {
+    use relay_engine::mixer::TRACKS;
+    let (mut control, mut graph) = Session::new(48000., Mixer::default()).unwrap();
+    let mut publishers = Vec::new();
+    for _ in 0..TRACKS {
+        publishers.push(
+            graph
+                .add(
+                    track(&[[0.; 2]; 64]),
+                    Clip::compile(1, true, true, &[]).unwrap(),
+                )
+                .unwrap(),
+        );
+    }
+    control.play();
+    publishers[1].publish(&fixture());
+    let event = Event {
+        key: 0,
+        velocity: 1,
+        offset: 0,
+    };
+    let dense = [event; MAX_LIVE];
+    let invalid = [Event {
+        offset: 16,
+        ..event
+    }];
+    let mut inputs: [&[Event]; TRACKS] = [&[]; TRACKS];
+    inputs[0] = &dense;
+    inputs[TRACKS - 1] = &invalid;
+    let mut output = [[1.; 2]; 16];
+    assert_eq!(
+        graph.render(0, &inputs, &mut output),
+        Err(Error::InvalidHits(TRACKS - 1))
+    );
+    assert_eq!(control.position(), 0);
+    assert_eq!(output, [[1.; 2]; 16]);
+    assert_eq!(graph.track(0).unwrap().state().voices, 0);
+    inputs[TRACKS - 1] = &[];
+    graph.render(0, &inputs, &mut output).unwrap();
+    assert_eq!(
+        graph.track(0).unwrap().state().voices,
+        relay_engine::sampler::MAX_VOICES
+    );
+    assert_eq!(graph.track(1).unwrap().state().voices, 1);
+    for i in 2..TRACKS {
+        assert_eq!(graph.track(i).unwrap().state().voices, 0);
+    }
+    assert!(graph.track(TRACKS).is_none());
 }

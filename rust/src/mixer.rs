@@ -167,14 +167,30 @@ impl Mixer {
             any_solo |= channel.solo;
         }
         output.fill([0.; 2]);
-        let scratch = &mut self.scratch[..output.len()];
-        for (i, (track, events)) in tracks.iter_mut().zip(hits).enumerate() {
-            track.state = track
-                .sampler
-                .render_track(block, track.full_loop, scratch, events, track.choke)
-                .map_err(|_| Error::InvalidHits(i))?;
-            track.sum(scratch, output, any_solo);
+        for (track, events) in tracks.iter_mut().zip(hits) {
+            self.mix_track(block, track, events, any_solo, output);
         }
+        Ok(self.finish(output))
+    }
+
+    /// Call only after validating all channels and events for the block.
+    pub(crate) fn mix_track(
+        &mut self,
+        block: &Block,
+        track: &mut Track<'_>,
+        events: &[Hit],
+        any_solo: bool,
+        output: &mut [[f32; 2]],
+    ) {
+        let scratch = &mut self.scratch[..output.len()];
+        track.state =
+            track
+                .sampler
+                .render_prepared(block, track.full_loop, scratch, events, track.choke);
+        track.sum(scratch, output, any_solo);
+    }
+
+    pub(crate) fn finish(&mut self, output: &mut [[f32; 2]]) -> f32 {
         let mut peak = [0f32; 2];
         for frame in output {
             for c in 0..2 {
@@ -185,6 +201,6 @@ impl Mixer {
         if let Some(writer) = &mut self.master {
             writer.publish(peak);
         }
-        Ok(peak[0].max(peak[1]))
+        peak[0].max(peak[1])
     }
 }

@@ -266,6 +266,19 @@ impl<'a> Sampler<'a> {
         choke: bool,
     ) -> Result<State, Error> {
         Self::validate(output.len(), hits)?;
+        Ok(self.render_prepared(block, loop_enabled, output, hits, choke))
+    }
+
+    // Either validated as one complete batch, or merged in offset order by Session.
+    pub(crate) fn render_prepared(
+        &mut self,
+        block: &Block,
+        loop_enabled: bool,
+        output: &mut [[f32; 2]],
+        hits: &[Hit],
+        choke: bool,
+    ) -> State {
+        debug_assert!(Self::validate(output.len(), hits).is_ok());
         if block.rewind {
             self.voices.fill(Voice::default());
             self.loop_cursor = 0;
@@ -288,7 +301,7 @@ impl<'a> Sampler<'a> {
         } else {
             output.fill([0.; 2]);
         }
-        Ok(self.mix_hits(output, hits, choke))
+        self.mix_hits(output, hits, choke)
     }
 
     pub(crate) fn validate(frames: usize, hits: &[Hit]) -> Result<(), Error> {
