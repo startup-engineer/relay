@@ -57,16 +57,9 @@ static void alert(NSString *message){
 static void updateLabel(NSTextField *field,NSString *text){
  if(![field.stringValue isEqualToString:text])field.stringValue=text;
 }
-static double mediaReadMs,mediaDecodeMs,mediaPageMs,mediaInstallMs,mediaRefreshMs;
-static double windowMs,deviceMs,discoveryMs,startOutputMs;
+#include "DesktopStats.h"
+static DesktopStats uiStats;
 static bool startingDevices=false;
-static double launchTime,refreshTime,firstDisplayMs;
-static NSString *lastLoadEvent=@"launch";
-static double lastLoadTime;
-static void markLoad(NSString *event){
- lastLoadEvent=event;
- lastLoadTime=CACurrentMediaTime();
-}
 static NSButton *instrumentButton,*sampleButton,*openButton,*newButton;
 static void updateDeviceControls(){
  newButton.enabled=openButton.enabled=sampleButton.enabled=!startingDevices;
@@ -126,10 +119,8 @@ static id desktopCommand(NSDictionary *q){
   NSDictionary *render=@{@"loadPercent":@(renderStats.loadPermille.load()/10.),
    @"peakPercent":@(renderStats.peakPermille.load()/10.),@"bufferFrames":@(renderStats.blockSize.load()),
    @"overruns":@(renderStats.overruns.load()),@"errors":@(renderStats.failures.load())};
-  NSDictionary *timings=@{@"window":@(windowMs),@"devicesWorker":@(deviceMs),@"startOutputWorker":@(startOutputMs),@"refreshToDisplay":@(firstDisplayMs),@"instrumentScanWorker":@(discoveryMs),
-   @"documentWorker":@(mediaReadMs),
-   @"firstPagesWorker":@(mediaPageMs),@"decodeWorker":@(mediaDecodeMs),@"install":@(mediaInstallMs),@"refresh":@(mediaRefreshMs)};
-  return @{@"recentTimelineGaps":ruler.recentGaps?:@[],@"startingDevices":@(startingDevices),@"loadMs":timings,@"timelineGapsOver50ms":@(ruler.displayGaps),@"lastTimelineGapMs":@(ruler.lastGapMs),
+  return @{@"recentTimelineGaps":uiStats.recent?:@[],@"startingDevices":@(startingDevices),
+   @"loadMs":uiStats.timings(),@"timelineGapsOver50ms":@(uiStats.gaps),@"lastTimelineGapMs":@(uiStats.lastGap),
    @"loadingSamples":@(loadingSamples),@"render":render,@"rollRefreshHz":@(roll.refreshHz),@"bpm":@(engine.transport.bpm()),@"bar":@(p.bar),@"beat":@(p.beat),@"tick":@(p.tick),@"sampler":sampler,@"transportMode":state,@"running":@(mode==Transport::Mode::Playing),@"transportFrame":@(frame),@"midiOn":@(box?box->on.load():0),@"midiOff":@(box?box->off.load():0),
    @"midiDrops":@(input.drops.load()),@"held":@(input.held.load()),@"unmatched":@(input.unmatched.load()),@"resets":@(input.resets.load()),@"midiErrors":@(box?box->failures.load():0),@"peak":@(engine.masterPeak.load()),@"tracks":rows,@"selected":engine.project.selected,@"plugin":au&&au->plugin?au->plugin:@"",@"parameters":@(au?au->params.count:0),@"audio":@(output!=nullptr),@"rate":@(rate),@"frames":@(frames.load()),@"midiSources":@(sources),@"pid":@(getpid()),@"dirty":@(dirty)};
  }
@@ -343,15 +334,16 @@ static void markSaved(NSString *path){
   job.pages=initialPages(job.media.project,job.media.samples,sampleRate,scale,capacity);
   job.pageMs=(CACurrentMediaTime()-start)*1000;
  },^(ProjectOpen &job){
-  markLoad(@"install");
-  installProject(job.media,revision);
-  mediaInstallMs=(CACurrentMediaTime()-lastLoadTime)*1000;
-  mediaReadMs=job.media.readMs;mediaDecodeMs=job.media.decodeMs;mediaPageMs=job.pageMs;
-  markSaved(path);
   double start=CACurrentMediaTime();
-  activity.stringValue=path?:@"New session";[self refreshWithPages:job.pages scale:scale];
-  mediaRefreshMs=(CACurrentMediaTime()-start)*1000;
-  markLoad(@"refresh");refreshTime=lastLoadTime;firstDisplayMs=0;
+  uiStats.mark(@"install",start);
+  installProject(job.media,revision);
+  double installed=CACurrentMediaTime();
+  markSaved(path);
+  activity.stringValue=path?:@"New session";
+  [self refreshWithPages:job.pages scale:scale];
+  double done=CACurrentMediaTime();
+  uiStats.refreshed({job.media.readMs,job.media.decodeMs,job.pageMs,
+                     (installed-start)*1000,(done-installed)*1000},done);
  });
 }
 -(void)openProject:(NSButton*)sender{
@@ -410,7 +402,7 @@ static void discoverInstruments(NSPopUpButton *menu){
    NSArray *names=instrumentNames();
    double elapsed=CACurrentMediaTime()-start;
    dispatch_async(dispatch_get_main_queue(),^{
-    discoveryMs=elapsed*1000;
+    uiStats.scan=elapsed*1000;
     [menu addItemsWithTitles:names];
     if([menu itemWithTitle:@"Serum2"])[menu selectItemWithTitle:@"Serum2"];
     updateDeviceControls();
@@ -521,13 +513,13 @@ static void startDevices(){
    }
    double elapsed=CACurrentMediaTime()-start;
    dispatch_async(dispatch_get_main_queue(),^{
-    deviceMs=elapsed*1000;
+    uiStats.devices=elapsed*1000;
     midi=client;inputPort=port;sources=count;
-    startOutputMs=outputMs;
+    uiStats.startOutput=outputMs;
     if(unit){setDeviceRate(sampleRate);output=unit;}
     else activity.stringValue=failure?:@"Audio unavailable";
     (*startup).release();
-    markLoad(@"devices ready");
+    uiStats.mark(@"devices ready",CACurrentMediaTime());
     startingDevices=false;
     updateDeviceControls();
    });
@@ -535,7 +527,7 @@ static void startDevices(){
  });
 }
 static int desktopMain(){
- launchTime=CACurrentMediaTime();markLoad(@"launch");
+ uiStats.launch(CACurrentMediaTime());
  [NSApplication sharedApplication];[NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
  desktop=true;umask(0077);
  NSString *base=NSBundle.mainBundle.bundlePath.stringByDeletingLastPathComponent;
@@ -557,6 +549,6 @@ static int desktopMain(){
  double start=CACurrentMediaTime();
  buildWindow();updateDeviceControls();
  [mainWindow center];[mainWindow makeKeyAndOrderFront:nil];[NSApp activateIgnoringOtherApps:YES];
- windowMs=(CACurrentMediaTime()-start)*1000;
+ uiStats.window=(CACurrentMediaTime()-start)*1000;
  serve(desktopCommand);[NSApp run];return 0;
 }

@@ -214,11 +214,7 @@ static NSDictionary *initialPages(RelayProject *next,const SampleBatch &batch,do
  Playhead *cursor;
  double first;
  uint64_t revision;
- double previousDisplay;
 }
-@property(nonatomic,readonly) uint64_t displayGaps;
-@property(nonatomic,readonly) double lastGapMs;
-@property(nonatomic,readonly) NSMutableArray *recentGaps;
 -(void)advance:(id)sender;
 @end
 static Ruler *ruler;
@@ -235,21 +231,7 @@ static Ruler *ruler;
 }
 -(void)advance:(id)sender{
  using namespace Layout;
- // Count missed UI updates separately from audio callback overruns.
- if(sender){
-  double current=CACurrentMediaTime();
-  if(refreshTime){firstDisplayMs=(current-refreshTime)*1000;refreshTime=0;}
-  bool visible=self.window.occlusionState&NSWindowOcclusionStateVisible;
-  if(visible&&previousDisplay&&current-previousDisplay>.050){
-   ++_displayGaps;
-   _lastGapMs=(current-previousDisplay)*1000;
-   if(!_recentGaps)_recentGaps=[NSMutableArray array];
-   if(_recentGaps.count==8)[_recentGaps removeObjectAtIndex:0];
-   [_recentGaps addObject:@{@"gapMs":@(_lastGapMs),@"lastEvent":lastLoadEvent,
-     @"sinceEventMs":@((current-lastLoadTime)*1000),@"sinceLaunchMs":@((current-launchTime)*1000)}];
-  }
-  previousDisplay=visible?current:0;
- }
+ if(sender)uiStats.display(CACurrentMediaTime(),self.window.occlusionState&NSWindowOcclusionStateVisible);
  if(!cursor)cursor=playhead(self.superview,top-2,NSHeight(scroll.frame)+2,0xbc4815);
  auto now=tick();
  auto page=Timeline::at(now);

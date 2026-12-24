@@ -187,6 +187,20 @@ int main(int argc,char **argv){@autoreleasepool{
  }
  assert(BeatClock::snap(119,240)==0&&BeatClock::snap(120,240)==240);
  puts("PASS: tempo epochs, quantization and absolute tick boundaries");
+ DesktopStats displayStats;
+ displayStats.launch(1);
+ displayStats.display(1.01,true);
+ displayStats.display(1.02,false);
+ displayStats.display(5,true);
+ assert(displayStats.gaps==0);
+ displayStats.refreshed({1,2,3,4,5},5.01);
+ displayStats.display(5.02,true);
+ assert(fabs(displayStats.firstDisplay-10)<.001);
+ for(int i=0;i<10;i++)displayStats.display(5.1+i*.1,true);
+ assert(displayStats.gaps==10&&displayStats.recent.count==8&&fabs(displayStats.lastGap-100)<.001);
+ assert([displayStats.recent.lastObject[@"lastEvent"] isEqual:@"refresh"]);
+ assert([displayStats.timings()[@"install"] intValue]==4);
+ puts("PASS: display diagnostics ignore hidden intervals and keep eight recent gaps");
  desktop=true;engine.project=[RelayProject new];NSString *path=@(argv[1]);
  engine.addTrack(path,@"sample");engine.addTrack(path,@"sample");
  assert(engine.published==2&&engine.voices[0]->sample.pcm.size()>0);
