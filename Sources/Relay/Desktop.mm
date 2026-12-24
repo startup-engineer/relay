@@ -38,7 +38,7 @@ static void updateLabel(NSTextField *field,NSString *text){
  if(![field.stringValue isEqualToString:text])field.stringValue=text;
 }
 static bool startingDevices=false,agentSaving=false;
-static NSButton *instrumentButton,*sampleButton,*openButton,*newButton;
+static NSButton *instrumentButton,*sampleButton;
 static bool canStartImport();
 static void updateDeviceControls();
 #include "SampleLoader.mm"
@@ -48,7 +48,7 @@ static bool canStartImport(){
  return !startingDevices&&!fileChooser&&!loadingSamples&&!agentSaving;
 }
 static void updateDeviceControls(){
- newButton.enabled=openButton.enabled=sampleButton.enabled=canStartImport();
+ sampleButton.enabled=canStartImport();
  instrumentButton.enabled=picker.enabled=!startingDevices&&picker.numberOfItems>0;
 }
 #include "StereoPath.mm"
@@ -340,6 +340,11 @@ static void markSaved(NSString *path,NSData *bytes=nil){
                      (installed-start)*1000,(refreshed-installed)*1000},refreshed);
  },done);
 }
+-(BOOL)validateMenuItem:(NSMenuItem*)item{
+ if(item.action==@selector(newProject:)||item.action==@selector(openProject:))return canStartImport();
+ if(item.action==@selector(save:)||item.action==@selector(saveAs:))return !agentSaving;
+ return YES;
+}
 -(void)newProject:(id)sender{[self loadProject:nil];}
 -(void)openProject:(id)sender{
  chooseFile(@"project",^(NSString *path){
@@ -434,14 +439,10 @@ static void discoverInstruments(NSPopUpButton *menu){
  cap(v,@"Remove",NSMakeRect(379,69,73,31),@selector(removeTrack:));
  editorSwitch=cap(v,@"Sequencer",NSMakeRect(469,69,106,31),@selector(sequence:));
  cap(v,@"Panic",NSMakeRect(580,69,60,31),@selector(panic:)).keyEquivalent=@"\033";
- newButton=cap(v,@"New",NSMakeRect(744,69,57,31),@selector(newProject:));
- openButton=cap(v,@"Open…",NSMakeRect(804,69,78,31),@selector(openProject:));
- cap(v,@"Save",NSMakeRect(884,69,64,31),@selector(save:)).keyEquivalent=@"s";
- cap(v,@"Save As…",NSMakeRect(950,69,96,31),@selector(saveAs:));
  ruler=[[Ruler alloc]initWithFrame:NSMakeRect(0,top-25,width,24)];[v addSubview:ruler];
  ruler.toolTip=@"Drag horizontally to pan or down to zoom in · Double-click to reveal playhead";
  for(int i=0;i<3;i++){
-  auto key=cap(v,(@[@"−",@"Fit",@"+"])[i],NSMakeRect(644+29*i+(i==2?8:0),69,i==1?37:29,31),@selector(zoomControl:),i-1);
+  auto key=cap(v,(@[@"−",@"Fit",@"+"])[i],NSMakeRect(953+29*i+(i==2?8:0),69,i==1?37:29,31),@selector(zoomControl:),i-1);
   key.target=ruler;
   key.toolTip=(@[@"Zoom out",@"Fit entire arrangement",@"Zoom in"])[i];
   key.accessibilityLabel=key.toolTip;
@@ -545,6 +546,17 @@ static void startDevices(){
   }
  });
 }
+static NSMenu *projectMenu(Studio *target){
+ NSMenu *file=[[NSMenu alloc]initWithTitle:@"File"];
+ [file addItemWithTitle:@"New" action:@selector(newProject:) keyEquivalent:@"n"];
+ [file addItemWithTitle:@"Open…" action:@selector(openProject:) keyEquivalent:@"o"];
+ [file addItem:NSMenuItem.separatorItem];
+ [file addItemWithTitle:@"Save" action:@selector(save:) keyEquivalent:@"s"];
+ auto saveAs=[file addItemWithTitle:@"Save As…" action:@selector(saveAs:) keyEquivalent:@"s"];
+ saveAs.keyEquivalentModifierMask=NSEventModifierFlagCommand|NSEventModifierFlagShift;
+ for(NSMenuItem *item in file.itemArray)if(!item.isSeparatorItem)item.target=target;
+ return file;
+}
 static int desktopMain(){
  uiStats.launch(CACurrentMediaTime());
  [NSApplication sharedApplication];[NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
@@ -558,6 +570,7 @@ static int desktopMain(){
  engine.project=[RelayProject new];studio=[Studio new];NSApp.delegate=studio;
  NSMenu *menu=[NSMenu new];NSMenuItem *item=[menu addItemWithTitle:@"Relay" action:NULL keyEquivalent:@""];
  item.submenu=[NSMenu new];[item.submenu addItemWithTitle:@"Quit Relay" action:@selector(terminate:) keyEquivalent:@"q"];
+ [menu addItemWithTitle:@"File" action:NULL keyEquivalent:@""].submenu=projectMenu(studio);
  NSMenuItem *edit=[menu addItemWithTitle:@"Edit" action:NULL keyEquivalent:@""];
  edit.submenu=[[NSMenu alloc]initWithTitle:@"Edit"];
  [edit.submenu addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
