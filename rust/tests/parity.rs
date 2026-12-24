@@ -1,5 +1,5 @@
 use relay_engine::{clip::*, transport, BeatClock, Block, BAR};
-use std::{path::Path, process::Command};
+mod common;
 
 #[test]
 fn invalid_tempo_never_interrupts_playback() {
@@ -18,20 +18,7 @@ fn invalid_tempo_never_interrupts_playback() {
 
 #[test]
 fn compare_native_timing_and_scheduling() {
-    let exe = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("target")
-        .join(format!("reference-{}", std::process::id()));
-    std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
-    let status = Command::new("c++")
-        .args(["-std=c++17", "tests/reference.cpp", "-o"])
-        .arg(&exe)
-        .status()
-        .unwrap();
-    assert!(status.success());
-    let output = Command::new(&exe).output().unwrap();
-    std::fs::remove_file(&exe).unwrap();
-    assert!(output.status.success());
-    let reference = String::from_utf8(output.stdout).unwrap();
+    let reference = common::reference("reference");
     let mut expected = reference.lines();
     let (mut control, mut cursor) = transport();
     for i in 0..1024 {
