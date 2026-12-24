@@ -120,12 +120,17 @@ OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n
   }
   v.mix.sum(a,b,left,right,n,solo);
  }
+#ifdef RELAY_RUST_AUDIO
+ masterPeak=relay_master(left,right,n);
+#else
  float high=0;
  for(unsigned j=0;j<n;j++){
   high=std::max({high,std::abs(left[j]),std::abs(right[j])});
   left[j]=std::clamp(left[j],-1.f,1.f);right[j]=std::clamp(right[j],-1.f,1.f);
  }
- masterPeak=high;return noErr;
+ masterPeak=high;
+#endif
+ return noErr;
 }
 NSInteger selected(){
  // Called on display ticks. Avoid building a temporary array of all IDs.

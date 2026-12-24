@@ -116,3 +116,21 @@ build/desktop-clicks: tests/desktop-clicks.mm build/relay
 build/paint-test: tests/paint.mm Sources/Relay/StereoPath.mm Sources/Relay/Waveform.h Sources/Relay/SampleData.h
 	@mkdir -p build
 	$(CXX) $(FLAGS) $< -o $@
+
+LIVE_LIB := rust/live/target/release/librelay_live.a
+LIVE_FLAGS := $(FLAGS) -DRELAY_RUST_AUDIO
+.PHONY: live-lib test-live
+live-lib:
+	cargo build --manifest-path rust/live/Cargo.toml --offline --locked --release
+
+build/live-%: tests/%.mm $(HOST_SOURCES) live-lib
+	@mkdir -p build
+	$(CXX) $(LIVE_FLAGS) $< $(CONTROLS) $(LIVE_LIB) -o $@
+
+build/live-relay: Sources/Relay/main.mm $(HOST_SOURCES) live-lib
+	@mkdir -p build
+	$(CXX) $(LIVE_FLAGS) $< $(CONTROLS) $(LIVE_LIB) -o $@
+
+test-live: build/live-engine build/live-relay
+	cargo test --manifest-path rust/live/Cargo.toml --offline --locked --release
+	python3 tests/engine.py build/live-engine

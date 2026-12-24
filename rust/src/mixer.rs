@@ -39,7 +39,7 @@ impl Channel {
     pub(crate) fn valid(self) -> bool {
         (0.0..=1.0).contains(&self.gain) && (-1.0..=1.0).contains(&self.pan)
     }
-    fn gains(self, any_solo: bool) -> [f32; 2] {
+    pub fn gains(self, any_solo: bool) -> [f32; 2] {
         if self.mute || (any_solo && !self.solo) {
             return [0.; 2];
         }
