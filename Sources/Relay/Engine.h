@@ -7,6 +7,7 @@
 // Fixed capacity, published after setup. No file access, ARC or allocation in mixTracks.
 constexpr unsigned blockLimit=8192;
 struct Track {
+ ClipPlayer player;
  Instrument instrument;
  NSWindow *window=nil;
  MidiEndpoint port;
@@ -49,8 +50,25 @@ OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n
  const auto timeline=transport.advance(n);
  const auto block=liveBlock(ts,n);
  unsigned count=published.load();bool solo=false;
+ // Clip events use channel 16 on AUs and a separate gated voice owner on samplers.
+ auto sender=[&](unsigned i){
+  return [&,i](unsigned key,unsigned velocity,unsigned offset){
+   auto &v=*voices[i];
+   if(v.sampler)v.sampler->sequence(key,velocity,offset);
+   else if(v.instrument.unit){
+    v.port.channels|=1u<<15;
+    if(MusicDeviceMIDIEvent(v.instrument.unit,velocity?0x9f:0x8f,key,velocity,offset)){
+     ++v.port.failures;input.panic=true;
+    }
+   }
+  };
+ };
+ const bool reset=input.panic.load();
+ for(unsigned i=0;i<count;++i)
+  voices[i]->player.begin(timeline,rate,reset,sender(i));
  input.render(block,count,[&](unsigned i)->MidiEndpoint&{return voices[i]->port;},
   [&](unsigned i,unsigned s,unsigned d,unsigned value,unsigned offset){
+   voices[i]->player.until(offset+1,sender(i));
    if(auto *sampler=voices[i]->sampler.get()){
     sampler->midi(s,d,value,offset);
     return OSStatus(noErr);
@@ -61,6 +79,7 @@ OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n
  for(unsigned i=0;i<count;i++)solo|=voices[i]->mix.solo.load();
  for(unsigned i=0;i<count;i++){
   Track &v=*voices[i];
+  v.player.until(n,sender(i));
   float *a=scratch[0],*b=scratch[1];
   if(v.instrument.unit){
    struct {UInt32 count;AudioBuffer ch[2];} buf={2,{{1,n*4,a},{1,n*4,b}}};
@@ -128,8 +147,23 @@ void syncMix(Track &v,NSDictionary *t){
  v.mix.gain=[t[@"gain"] floatValue];v.mix.pan=[t[@"pan"] floatValue];
  v.mix.mute=[t[@"mute"] boolValue];v.mix.solo=[t[@"solo"] boolValue];
 }
+void setClip(unsigned i,NSDictionary *doc){
+ require(i<published.load(),@"Unknown track");
+ Clip clip;
+ require(decodeClip(doc,clip),@"Invalid clip. Check bounds, same-key overlaps and the 256 note limit.");
+ project.tracks[i][@"clip"]=doc;
+ voices[i]->player.publish(clip);
+}
+void setBpm(unsigned bpm){
+ require(transport.setTempo(bpm),@"Tempo must be 30–300 BPM");
+ project.bpm=bpm;
+}
 std::unique_ptr<Track> prepareTrack(NSDictionary *t){
  auto v=std::make_unique<Track>(nextID++);syncMix(*v,t);
+ if(t[@"clip"]){
+  Clip clip;require(decodeClip(t[@"clip"],clip),@"Invalid clip");
+  v->player.publish(clip);
+ }
  if([t[@"kind"] isEqual:@"sample"]){
   decode(*v,t[@"source"]);
   v->sampler=std::make_unique<Sampler>();
@@ -201,7 +235,7 @@ void replaceProject(RelayProject *next){
  input.selected=0;input.clear();transport.stop();
  published=0;
  for(int i=0;i<32;i++)voices[i]=std::move(staged[i]);
- project=next;published=next.tracks.count;focusTrack();ring.reset();
+ project=next;setBpm(next.bpm);published=next.tracks.count;focusTrack();ring.reset();
  if(output)check(AudioOutputUnitStart(output),@"Restart playback");
 }
 void removeTrack(NSInteger i){

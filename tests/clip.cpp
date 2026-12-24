@@ -1,0 +1,53 @@
+#include "../Sources/Relay/Clip.h"
+#include "../Sources/Relay/Sampler.h"
+#include <cassert>
+#include <thread>
+#include <cstdio>
+int main(){
+    Clip c;
+    assert(!c.add(0,0,0,1)&&!c.add(0,1,128,1));
+    assert(c.add(0,c.length,0,1)&&c.compile());
+    Clip overlap=c;
+    assert(overlap.add(1,1,0,1)&&!overlap.compile());
+    for(double rate:{8000.,44100.,48000.,192000.}){
+        BeatClock clock{rate,137};
+        ClipPlayer player;player.publish(c);
+        uint64_t start=0;
+        unsigned events=0;
+        auto send=[&](unsigned key,unsigned velocity,unsigned offset){
+            assert(!key&&offset<257&&velocity==1-events%2);
+            assert(start+offset==clock.frame(uint64_t((events+1)/2)*c.length));
+            ++events;
+        };
+        while(start<clock.frame(8*c.length)+1){
+            player.begin({start,true,false,137},rate,false,send);
+            player.until(23,send);player.until(257,send);
+            start+=257;
+        }
+        assert(events==17);
+        auto release=[&](unsigned,unsigned v,unsigned offset){assert(!v&&!offset);++events;};
+        player.publish(Clip{});
+        player.begin({start,true,false,137},rate,false,release);
+        player.until(257,release);assert(events==18);
+    }
+    ClipPlayer player;
+    unsigned count=0;
+    auto emit=[&](unsigned,unsigned,unsigned){++count;};
+    c.loop=false;player.publish(c);
+    player.begin({0,true,true,120},48000,false,emit);player.until(96000,emit);
+    assert(count==1);
+    player.begin({96000,true,false,120},48000,false,emit);player.until(96001,emit);
+    assert(count==2);
+    player.begin({0,true,true,120},48000,false,emit);player.until(1,emit);
+    player.begin({1,false,false,120},48000,false,emit);assert(count==4);
+    Sampler s;
+    float pcm[128]{},l[16]{},r[16]{};
+    s.midi(144,48,1,0);s.sequence(48,1,1);s.sequence(48,0,4);
+    s.render(pcm,64,l,r,16,2);assert(s.activeVoices==1&&s.triggerCount==2);
+    std::thread writer([&]{for(int i=0;i<20000;++i)player.publish(i%2?c:Clip{});});
+    for(int i=0;i<20000;++i){
+        player.begin({0,true,true,120},48000,false,emit);player.until(1,emit);
+    }
+    writer.join();
+    puts("PASS: clip boundaries, pause, replacement, concurrency and sampler ownership");
+}

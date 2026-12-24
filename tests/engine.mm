@@ -55,11 +55,23 @@ int main(int argc,char **argv){@autoreleasepool{
  assert(!mixTracks(nullptr,nullptr,2,(AudioBufferList*)&buf));
  assert(engine.current()->sampler->activeVoices==1&&engine.current()->sampler->activeMask==2);
  assert(engine.voices[0]->position==4&&engine.voices[0]->mix.peak>0);
+ auto doc=[emptyClip() mutableCopy];
+ doc[@"notes"]=@[@{@"key":@60,@"tick":@0,@"duration":@1,@"velocity":@1}];
+ auto old=[engine.project.document mutableCopy];old[@"version"]=@1;
+ [old removeObjectForKey:@"bpm"];assert([RelayProject read:old].bpm==120);
+ engine.setBpm(134);engine.setClip(1,[doc copy]);engine.transport.play();
+ auto before=engine.current()->sampler->triggerCount.load();
+ assert(!mixTracks(nullptr,nullptr,64,(AudioBufferList*)&buf));
+ assert(engine.current()->sampler->triggerCount==before+1&&!engine.current()->sampler->activeVoices);
  NSString *dest=[path stringByAppendingString:@".relayproject"];
  engine.saveProject(dest);NSString *key=engine.project.selected;
  engine.replaceProject([RelayProject new]);assert(!engine.published);
  engine.replaceProject([RelayProject read:[NSDictionary dictionaryWithContentsOfFile:dest]]);
  assert(engine.published==2&&[engine.project.selected isEqual:key]&&engine.voices[0]->playing&&!engine.transport.running());
+ assert(engine.transport.bpm()==134&&[engine.project.tracks[1][@"clip"] isEqual:doc]);
+ doc[@"bars"]=@1.5;
+ @try{engine.setClip(1,doc);assert(false);}@catch(NSException *e){}
+ assert([engine.project.tracks[1][@"clip"][@"bars"] intValue]==1);
  assert(engine.current()->slices.root==60&&engine.current()->slices.count==4);
  assert(engine.current()->slices.edge[1]==.25&&!engine.current()->playing);
  assert(engine.current()->sampler->choke&&!engine.voices[0]->sampler->choke);

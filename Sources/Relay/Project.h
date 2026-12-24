@@ -1,3 +1,5 @@
+#pragma once
+#import "ClipDocument.h"
 #import <Foundation/Foundation.h>
 #include <atomic>
 #include <algorithm>
@@ -21,6 +23,7 @@ struct MixChannel {
 
 @interface RelayProject : NSObject
 @property(nonatomic,strong) NSMutableArray<NSMutableDictionary *> *tracks;
+@property(nonatomic) unsigned bpm;
 @property(nonatomic,copy) NSString *selected;
 -(NSMutableDictionary *)add:(NSString *)source kind:(NSString *)kind;
 -(NSDictionary *)document;
@@ -29,7 +32,7 @@ struct MixChannel {
 
 @implementation RelayProject
 -(instancetype)init {
- if((self=[super init])){_tracks=[NSMutableArray array];_selected=@"";}
+ if((self=[super init])){_bpm=120;_tracks=[NSMutableArray array];_selected=@"";}
  return self;
 }
 -(NSMutableDictionary *)add:(NSString *)source kind:(NSString *)kind {
@@ -39,12 +42,16 @@ struct MixChannel {
  [_tracks addObject:t];self.selected=key;return t;
 }
 -(NSDictionary *)document {
- return @{@"version":@1,@"tracks":[[NSArray alloc]initWithArray:_tracks copyItems:YES],@"selected":_selected};
+ return @{@"version":@2,@"bpm":@(_bpm),@"tracks":[[NSArray alloc]initWithArray:_tracks copyItems:YES],@"selected":_selected};
 }
 +(instancetype)read:(NSDictionary *)doc {
- if(![doc isKindOfClass:NSDictionary.class]||![@1 isEqual:doc[@"version"]]||
+ if(![doc isKindOfClass:NSDictionary.class]||!integerIn(doc[@"version"],1,2)||
     ![doc[@"tracks"] isKindOfClass:NSArray.class]||[doc[@"tracks"] count]>32)return nil;
  RelayProject *p=[self new];NSMutableSet *keys=[NSMutableSet set];
+ if([doc[@"version"] intValue]==2){
+  if(!integerIn(doc[@"bpm"],30,300))return nil;
+  p.bpm=[doc[@"bpm"] unsignedIntValue];
+ }
  for(NSDictionary *t in doc[@"tracks"]){
   if(![t isKindOfClass:NSDictionary.class])return nil;
   for(NSString *k in @[@"id",@"source",@"name",@"kind"])
@@ -56,6 +63,8 @@ struct MixChannel {
    double v=[t[k] doubleValue];
    if(!std::isfinite(v)||v<([k isEqual:@"pan"]?-1:0)||v>1)return nil;
   }
+  Clip clip;
+  if(t[@"clip"]&&!decodeClip(t[@"clip"],clip))return nil;
   [keys addObject:t[@"id"]];[p.tracks addObject:[t mutableCopy]];
  }
  if(![keys containsObject:doc[@"selected"]]&&!(keys.count==0&&[@"" isEqual:doc[@"selected"]]))return nil;

@@ -55,10 +55,10 @@ class Sampler {
     static constexpr unsigned dirty=4;
     unsigned writer=1, reader=0;
     std::atomic<unsigned> middle{2};
-    struct Hit { unsigned frame,key,velocity; };
-    Hit hits[2048];
+    struct Hit { unsigned frame,key,velocity; bool sequenced=false; };
+    Hit hits[4096];
     unsigned pending=0;
-    struct Voice { unsigned begin=0,pos=0,end=0,slice=0; float gain=0; uint64_t age=0; unsigned release=0; };
+    struct Voice { unsigned begin=0,pos=0,end=0,slice=0; float gain=0; uint64_t age=0; unsigned release=0; bool sequenced=false; };
     Voice voices[16];
     uint64_t serial=0;
     std::atomic<int> audition{-1};
@@ -74,7 +74,7 @@ class Sampler {
             else v.release=fade;
         }
     }
-    void trigger(unsigned slice,unsigned velocity,unsigned length,unsigned fade) {
+    void trigger(unsigned slice,unsigned velocity,unsigned length,unsigned fade,bool sequenced=false) {
         const auto &map=maps[reader];
         if (slice>=map.count) return;
         if (exclusive) releaseOthers(fade);
@@ -84,7 +84,7 @@ class Sampler {
             if (v.age<slot->age) slot=&v;
         }
         unsigned start=map.boundary(slice,length);
-        *slot={start,start,map.boundary(slice+1,length),slice,velocity/127.f,++serial};
+        *slot={start,start,map.boundary(slice+1,length),slice,velocity/127.f,++serial,0,sequenced};
         lastSlice=int(slice);
         ++triggerCount;
     }
@@ -107,12 +107,16 @@ public:
     }
     void preview(unsigned i) {audition=int(i);}
     void stop() {silence=true;audition=-1;}
+    void sequence(unsigned key,unsigned velocity,unsigned offset) {
+        if(pending<4096)hits[pending++]={offset,key,velocity,true};
+        else stop();
+    }
     void midi(unsigned status,unsigned key,unsigned velocity,unsigned offset) {
         if ((status>>4)==11 && (key==120 || key==123)) {
-            if (pending<2048) hits[pending++]={offset,0,0};
+            if (pending<4096) hits[pending++]={offset,0,0};
             else stop();
         }
-        if ((status>>4)==9 && velocity && pending<2048) {
+        if ((status>>4)==9 && velocity && pending<4096) {
             lastKey=int(key);
             hits[pending++]={offset,key,velocity};
         }
@@ -139,8 +143,13 @@ public:
         for (unsigned j=0;j<n;j++) {
             while (h<pending && hits[h].frame<=j) {
                 auto hit=hits[h++];
-                if (!hit.velocity) resetVoices();
-                else trigger(hit.key-maps[reader].root,hit.velocity,length,fade);
+                if (hit.sequenced&&!hit.velocity) {
+                    for(auto &v:voices)
+                        if(v.sequenced&&v.slice+maps[reader].root==hit.key&&!v.release){
+                            if(fade)v.release=fade;else v={};
+                        }
+                } else if (!hit.velocity) resetVoices();
+                else trigger(hit.key-maps[reader].root,hit.velocity,length,fade,hit.sequenced);
             }
             for(auto &v:voices) {
                 if (v.pos>=v.end) continue;
