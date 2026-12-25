@@ -2,7 +2,7 @@
 use relay_engine::{
     clip::Event,
     mixer::MAX_FRAMES,
-    sampler::{Hit, Playback, Sampler, SliceMap, MAX_HITS, MAX_SLICES},
+    sampler::{Hit, Playback, SliceMap, MAX_HITS, MAX_SLICES},
 };
 use std::slice;
 
@@ -136,7 +136,7 @@ pub unsafe extern "C" fn relay_sampler_render(
         return LiveState::default();
     };
     let source = unsafe { slice::from_raw_parts(pcm.cast::<[f32; 2]>(), length as usize) };
-    let Ok(mut sampler) = Sampler::new(source, map, fade as u16) else {
+    let Ok(mut sampler) = live.playback.bind(source, &map, fade as u16) else {
         return LiveState::default();
     };
     let queued = unsafe { slice::from_raw_parts(hits, pending as usize) };
@@ -178,10 +178,8 @@ pub unsafe extern "C" fn relay_sampler_render(
     for (i, s) in output.iter_mut().enumerate() {
         *s = [l[i], r[i]];
     }
-    sampler.swap_playback(&mut live.playback);
     let before = sampler.triggers().0;
     let result = sampler.render(output, &live.events, choke);
-    sampler.swap_playback(&mut live.playback);
     let Ok(state) = result else {
         return LiveState::default();
     };

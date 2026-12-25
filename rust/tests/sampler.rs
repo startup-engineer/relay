@@ -229,3 +229,27 @@ fn loop_and_live_hit_have_independent_lifetimes() {
     assert_eq!(state, State::default());
     assert_eq!(sampler.loop_cursor(), 0);
 }
+
+#[test]
+fn borrowed_voice_survives_blocks_and_resets_only_on_valid_length_change() {
+    let mut state = Playback::default();
+    let map = SliceMap::divide(8, 48, 1).unwrap();
+    let source = [[1., -1.]; 8];
+    let mut block = state.bind(&source, &map, 0).unwrap();
+    let hit = Hit::Replay(Event {
+        key: 48,
+        velocity: 127,
+        offset: 0,
+    });
+    let mut first = [[0.; 2]; 2];
+    assert_eq!(block.render(&mut first, &[hit], false).unwrap().cursor, 2);
+    assert!(state.bind(&source[..4], &map, 0).is_err());
+    let mut next = state.bind(&source, &map, 0).unwrap();
+    let mut second = [[0.; 2]; 2];
+    assert_eq!(next.render(&mut second, &[], false).unwrap().cursor, 4);
+    assert_eq!(second, [[1., -1.]; 2]);
+    let shorter = SliceMap::divide(4, 48, 1).unwrap();
+    let mut resized = state.bind(&source[..4], &shorter, 0).unwrap();
+    assert_eq!(resized.triggers().0, 0);
+    assert_eq!(resized.render(&mut second, &[], false).unwrap().voices, 0);
+}

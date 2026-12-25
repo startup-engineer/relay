@@ -29,6 +29,8 @@ A virtual CoreMIDI source drove Serum2 and a sampler simultaneously. Both clips 
 
 Loop recording uses a [continuous capture clock](https://github.com/startup-engineer/relay/pull/85), [atomic placement](https://github.com/startup-engineer/relay/pull/86) and [bounded preview](https://github.com/startup-engineer/relay/pull/87). Overdub layers passes. Replace keeps the last visit to each position. The transport + control and record-mode share one preference. The last chronological take remains available through record-take in memory.
 
+A three-pass virtual CoreMIDI test with Serum2 and a sampler captured two attacks once each. Replace, undo, redo, save, reopen and replay passed with no reported MIDI drops or render overruns. The live sampler borrows voice state in place. Across six alternating offline runs against the pre-loop build, the 32-track full sampler workload at 128 frames moved from 28.81 to 24.50 µs p99. Neither build missed deadlines at 64, 128 or 256 frames. The separate 32-arm overdub benchmark also missed none.
+
 Follow-up work includes persistent take lanes and comping, source and channel filtering, richer controller data, recording latency calibration and recovery across process interruption.
 
 ### 2. Record audio takes
