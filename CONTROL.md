@@ -465,3 +465,26 @@ Recording starts at the cursor or joins playback. Set range-loop before starting
 Record-take and valid pending takes include startTick, lengthTicks, passes and notes with tick relative to the start of the continuous performance. Add startTick before wrapping into the reported loop. Only the most recent committed performance is retained in memory until project replacement or quit. Save persists the resulting clips. Relocating a pending take places every pass sequentially into empty space.
 
 Editing a repeating pattern affects every repetition. Crossing separate pattern cycles, disabled clips, concurrent MIDI edits or capacity conflicts can leave a take pending. Resolve before retrying. The editor requires whole-bar placements up to 16 bars and 256 notes each. A sustained note across a required split retriggers. Recover oversized takes through record-state. Pending takes live in memory only. Commit or cancel before saving, replacing the project or quitting.
+
+## Audio recording
+
+Audio uses the same revision checks, track arms, transport, audition loop and take commands as MIDI. Discover the current input via `project.audioInput` or `status.audioInput`. Opening a project turns off the device and clears temporary routes and arms. Recording does not ask for microphone permission automatically.
+
+| CLI | Behavior |
+| --- | --- |
+| `audio-add REV` | Insert a region-only audio lane, initially External with Auto monitoring. Read the new selected ID. The document uses kind `sample`, source `relay:audio` and explicit region sources. |
+| `audio-input REV '{"enabled":true}'` | Explicitly enable the default input, requesting macOS permission if needed. Use false to close it. When an operation token is returned, wait for completion. |
+| `audio-route TRACK REV '{"source":"external","monitor":"auto"}'` | Route a sampler or audio lane. Sources are `external` (first pair), `left`, `right`, `resample` (master) or `midi` (sampler only). Monitor is `in`, `auto` or `off`. Resample requires Off. MIDI requires Auto. Read back `input`, `monitor` and `audioLane` on the track. |
+| `track-arm TRACK REV '{"armed":true}'` | Arm the destination. Use additive for multiple audio lanes. Record audio and MIDI in separate takes. Disable any full-source loop on the destination. |
+| `record-start REV [JSON]` | Start or join transport after writer preparation. Optional loopId checks the active audition loop. Omit MIDI mode. Wait for the operation. |
+| `record-state` | Read recording state, frames, sampleRate, destination files and failure status. Audio adds preparing and finalizing to the MIDI states. |
+| `record-stop REV` | Stop capture and keep transport running. Wait for the operation before using the recorded regions. Pause and Stop finalize automatically. |
+| `record-take` | Read the last committed take. Audio includes files by track, startFrame, frames, lagFrames and loop bounds in device frames. |
+| `record-commit REV [JSON]` | Retry a pending placement after reviewing conflicts. Set atCursor or startTick to place the complete performance linearly in free space. |
+| `record-cancel REV` | Cancel an active or pending take. Unfinished files are cleaned up asynchronously. Already finalized WAVs remain on disk. |
+
+Use the CLI verb as the JSON op. Pass fields at the top level and wait with `./relay wait OPERATION` whenever a command returns an operation token. Re-read revision after every completion. In particular, a failed placement may have a pending take with a new revision. A failed capture cannot be committed. Inspect its files and cancel before continuing.
+
+External recording uses dry mono (duplicated) or stereo input at the output rate. Auto monitors while armed, In always monitors, Off leaves monitoring to your interface. Use headphones to avoid feedback. The first timestamped input/output lag determines the leading frames to skip and the corresponding tail to drain. Independent device clocks can drift. A detected discontinuity, overrun or missing tail fails the take. Resampling excludes the recording destinations and taps the final stereo output.
+
+Relay writes unique stereo float WAVs in `<project stem> Media/Recorded` beside a saved project or `~/Music/Relay/Recorded` for an unsaved project. A feed shared by several tracks is written once. Keep these files with the project. Save As retains absolute references. Publication requires a local filesystem with hard links. Failed writes may leave a recoverable .partial file. Audio recording is capped at 120 seconds per continuous performance by the current decoded-source limit. Loop recording retains the complete WAV and places the last visit to each position. One undo restores all destination regions.

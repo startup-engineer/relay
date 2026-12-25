@@ -16,6 +16,7 @@ pub fn reference_bytes(name: &str) -> Vec<u8> {
             "Cocoa",
             "QuartzCore",
             "UniformTypeIdentifiers",
+            "AVFoundation",
             "AudioToolbox",
             "CoreAudioKit",
             "CoreMIDI",

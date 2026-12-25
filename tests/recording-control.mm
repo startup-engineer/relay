@@ -255,3 +255,68 @@ static void checkTakeSegments(){
  assert(parts.count==2&&[parts[0][@"notes"] count]==160&&[parts[1][@"notes"] count]==160);
  puts("PASS: MIDI recording clips split on bar and density bounds");
 }
+static void checkAudioRecording(NSString *dir,NSString *sample){
+ auto cmd=[](NSString *op){return @{@"op":op,@"revision":revision()};};
+ auto async=[&](NSString *op){finishOperation(beginOperation(cmd(op)));};
+ auto arm=[](NSString *key){
+  success(@{@"op":@"track-arm",@"track":key,@"revision":revision(),@"armed":@YES,@"additive":@YES});
+ };
+ auto render=[](){
+  float l[512],r[512];
+  struct {UInt32 count;AudioBuffer ch[2];} out={2,{{1,sizeof(l),l},{1,sizeof(r),r}}};
+  assert(!engine.mixTracks(nullptr,nullptr,512,(AudioBufferList*)&out));
+ };
+ finishOperation(beginOperation(@{@"op":@"project-new",@"revision":revision(),@"discard":@YES}));
+ finishOperation(beginOperation(addSample(sample)));
+ NSString *music=engine.project.selected;
+ success(@{@"op":@"track-mix",@"track":music,@"loop":@YES,@"revision":revision()});
+ NSString *path=[dir stringByAppendingPathComponent:@"audio-test.relayproject"];
+ finishOperation(beginOperation(@{@"op":@"project-save-as",@"path":path,@"revision":revision()}));
+ auto add=[&](){
+  success(cmd(@"audio-add"));
+  NSString *track=engine.project.selected;
+  assert([trackState(track)[@"audioLane"] boolValue]);
+  arm(track);
+  rejected(@{@"op":@"audio-route",@"track":track,@"revision":revision(),@"source":@"resample",@"monitor":@"in"},@"invalid_request");
+  success(@{@"op":@"audio-route",@"track":track,@"revision":revision(),@"source":@"resample",@"monitor":@"off"});
+  return track;
+ };
+ NSString *a=add(),*b=add();
+ success(@{@"op":@"seek",@"tick":@0});
+ async(@"record-start");
+ render();render();
+ rejected(cmd(@"project-save"),@"busy");
+ assert([success(@{@"op":@"record-state"})[@"recording"][@"frames"] intValue]==1024);
+ async(@"record-stop");
+ NSDictionary *take=success(@{@"op":@"record-take"})[@"take"];
+ assert([take[@"kind"] isEqual:@"audio"]&&[take[@"frames"] intValue]==1024);
+ NSString *wav=take[@"files"][0][@"path"];
+ assert([wav isEqual:take[@"files"][1][@"path"]]&&[NSFileManager.defaultManager fileExistsAtPath:wav]);
+ for(NSString *key in @[a,b]){
+  NSDictionary *region=trackState(key)[@"regions"][0];
+  assert([region[@"lengthFrames"] intValue]==1024&&[region[@"source"] isEqual:wav]);
+ }
+ success(cmd(@"project-undo"));
+ for(NSString *key in @[a,b])assert(trackState(key)[@"regions"]==NSNull.null);
+ success(cmd(@"project-redo"));
+ async(@"record-start");render();success(cmd(@"record-cancel"));
+ assert(!recording&&[trackState(a)[@"regions"] count]==1);
+ // A competing user edit must survive, including on the other destination.
+ async(@"record-start");render();
+ NSString *region=trackState(b)[@"regions"][0][@"id"];
+ success(@{@"op":@"regions-edit",@"revision":revision(),@"edits":@[
+   @{@"action":@"rename",@"track":b,@"region":region,@"name":@"Keep this"}]});
+ auto conflict=finishOperation(beginOperation(cmd(@"record-stop")),false);
+ assert([conflict[@"code"] isEqual:@"conflict"]&&hasPendingTake());
+ assert([trackState(a)[@"regions"] count]==1&&[trackState(b)[@"regions"][0][@"name"] isEqual:@"Keep this"]);
+ success(@{@"op":@"record-commit",@"revision":revision(),@"startTick":@3840});
+ assert([trackState(a)[@"regions"] count]==2);
+ success(cmd(@"project-undo"));
+ async(@"project-save");
+ finishOperation(beginOperation(@{@"op":@"project-open",@"path":path,@"revision":revision(),@"discard":@YES}));
+ assert([trackState(a)[@"regions"][0][@"source"] isEqual:wav]);
+ arm(a);
+ auto failure=finishOperation(beginOperation(cmd(@"record-start")),false);
+ assert([failure[@"code"] isEqual:@"audio_unavailable"]&&!recording);
+ puts("PASS: audio lane routing, recording, shared resampling, cancellation, multitrack undo, save, reopen and disabled input");
+}

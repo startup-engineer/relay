@@ -1247,7 +1247,7 @@ int main(){@autoreleasepool{
   checkMissingInstrument();
   checkMediaBudget();
   checkAutomation(dir,sample);
-  checkArm(sample);checkRecording(dir,sample);checkTakeSegments();
+  checkArm(sample);checkRecording(dir,sample);checkTakeSegments();checkAudioRecording(dir,sample);
   checkSendControl(dir,sample);
   checkParameterHistory();
   checkInstrumentLatency();

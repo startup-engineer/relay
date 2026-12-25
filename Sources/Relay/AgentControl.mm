@@ -81,6 +81,9 @@ static NSDictionary *readTrack(unsigned i,bool includeParameters){
    @"sends":row[@"sends"]?:@{},@"inserts":v.rack.describe(row[@"inserts"]),@"peak":@(v.mix.peak.load()),@"midiOn":@(v.port.on.load()),@"midiOff":@(v.port.off.load()),
    @"midiErrors":@(v.port.failures.load()),@"renderError":@(v.error.load())}];
  if(v.sampler){
+  r[@"audioLane"]=@(v.audioLane);
+  r[@"input"]=feedName(v.route.feed);
+  r[@"monitor"]=@[@"auto",@"in",@"off"][unsigned(v.route.monitor)];
   NSMutableArray *cuts=[NSMutableArray array],*mapping=[NSMutableArray array];
   for(unsigned j=0;j<=v.slices.count;++j){
    [cuts addObject:@(v.slices.edge[j])];
@@ -93,6 +96,7 @@ static NSDictionary *readTrack(unsigned i,bool includeParameters){
    r[@"regionSourceFrames"]=lengths;
   }
   r[@"arrangement"]=engine.project.arrangement?:NSNull.null;
+  if(v.audioLane)return r;
   auto &s=*v.sampler;
   [r addEntriesFromDictionary:@{@"loop":@(v.playing.load()),@"cuts":cuts,@"rootKey":@(v.slices.root),
    @"mapping":mapping,@"frames":@(v.length()),@"choke":@(s.choke.load()),@"activeMask":@(s.activeMask.load()),
@@ -128,7 +132,7 @@ static NSDictionary *readProject(){
  NSMutableArray *rows=[NSMutableArray array];
  for(unsigned i=0;i<engine.voices.size();i++)[rows addObject:readTrack(i,false)];
  NSDictionary *status=legacyCommand(@{@"op":@"status"});
- return @{@"recording":status[@"recording"],@"audio":status[@"audio"],@"audioRestartError":status[@"audioRestartError"],
+ return @{@"audioInput":inputState(),@"recording":status[@"recording"],@"audio":status[@"audio"],@"audioRestartError":status[@"audioRestartError"],
           @"transport":[status dictionaryWithValuesForKeys:@[@"transportMode",@"transportFrame",@"bar",@"beat",@"tick",@"running"]],
           @"revision":projectRevision(),@"path":currentPath?:@"",@"selected":engine.project.selected,
           @"tracks":rows,@"dirty":@(dirty),@"needsSave":@(needsSavePrompt()),@"bpm":@(engine.project.bpm),
@@ -167,7 +171,10 @@ static NSDictionary *scheduleOperation(NSString *op,NSString *client,void (^star
  };
  dispatch_async(dispatch_get_main_queue(),^{
   @try{checkRevision(revision);start(finish);}
-  @catch(NSException *e){finish(e);}
+  @catch(NSException *e){
+   if([op isEqual:@"record-start"]||[op isEqual:@"record-stop"]||[op isEqual:@"audio-input"])showIssue(e.reason);
+   finish(e);
+  }
  });
  return receipt;
 }
@@ -300,16 +307,56 @@ static void armTrack(NSDictionary *q){
  if(on)[studio focusRow:index];
  syncRecordingUI();
 }
+static NSDictionary *audioCommand(NSDictionary *q,NSString *client){
+ expect(!recording,@"busy",@"Finish recording before changing audio routing");
+ NSString *op=q[@"op"];
+ if([op isEqual:@"audio-add"]){
+  checkFields(q,@[]);
+  require(!q[@"track"]&&engine.voices.size()<32,@"Insert an audio track within the 32-track limit");
+  NSMutableDictionary *row=[[RelayProject newTrack:audioLaneSource kind:@"sample"] mutableCopy];
+  row[@"name"]=[NSString stringWithFormat:@"Audio %u",engine.voices.size()+1];
+  row[@"gain"]=@1;
+  insertProjectTrack(row,engine.prepareTrack(row),{client});
+ }else if([op isEqual:@"audio-input"]){
+  checkFields(q,@[@"enabled"]);
+  require(!q[@"track"]&&clipFlag(q[@"enabled"]),@"Provide a boolean enabled flag");
+  auto &device=engine.deviceInput;
+  if([q[@"enabled"] boolValue]&&!device.available()){
+   return scheduleOperation(op,client,^(MediaCompletion done){
+    expect(!recording&&canStartImport(),@"busy",@"Wait for the current operation");
+    engine.deviceInput.begin(rate,^(NSString *error){
+     if(error){
+      audioReady(done,[NSException exceptionWithName:@"Input" reason:error userInfo:@{@"code":@"audio_unavailable"}]);
+     }else{++documentRevision;audioReady(done,nil);}
+    });
+   });
+  }
+  if(![q[@"enabled"] boolValue]&&device.available()){device.close();++documentRevision;}
+ }else{
+  checkFields(q,@[@"source",@"monitor"]);
+  auto &v=*engine.voices[trackIndex(q)];
+  auto feed=[@[@"midi",@"external",@"left",@"right",@"resample"] indexOfObject:textField(q,@"source")];
+  auto monitor=[@[@"auto",@"in",@"off"] indexOfObject:textField(q,@"monitor")];
+  require(v.sampler&&feed!=NSNotFound&&monitor!=NSNotFound,@"Invalid audio route or destination");
+  AudioRoute route{AudioFeed(feed),Listen(monitor)};
+  if(route.feed==AudioFeed::Master)require(route.monitor==Listen::Off,@"Resampling requires Monitor Off");
+  if(route.feed==AudioFeed::Midi)require(!v.audioLane&&route.monitor==Listen::Auto,@"Choose a MIDI-capable sampler and Auto");
+  publishArrangement([&]() noexcept {v.route=route;engine.focusTrack();});
+  ++documentRevision;
+ }
+ syncRecordingUI();
+ return readProject();
+}
 static id dispatchDesktop(NSDictionary *q,NSString *client){
  NSString *op=textField(q,@"op");
  NSArray *files=@[@"regions-place",@"regions-import",@"project-new",@"project-open",@"project-save",@"project-save-as",@"track-add"];
- NSArray *edits=@[@"record-mode",@"record-start",@"record-stop",@"record-cancel",@"record-commit",@"track-arm",@"automation-edit",@"automation-reset",@"return-add",@"device-edit",@"range-select",@"range-clear",@"range-preview",@"range-duplicate",@"range-loop",@"project-undo",@"project-redo",@"midi-edit",@"midi-undo",@"colors-set",@"colors-undo",@"regions-edit",@"regions-undo",@"track-rename",@"track-remove",@"track-move",@"track-mix",@"send-set",@"sampler-set",@"sampler-preview"];
+ NSArray *edits=@[@"audio-add",@"audio-route",@"audio-input",@"record-mode",@"record-start",@"record-stop",@"record-cancel",@"record-commit",@"track-arm",@"automation-edit",@"automation-reset",@"return-add",@"device-edit",@"range-select",@"range-clear",@"range-preview",@"range-duplicate",@"range-loop",@"project-undo",@"project-redo",@"midi-edit",@"midi-undo",@"colors-set",@"colors-undo",@"regions-edit",@"regions-undo",@"track-rename",@"track-remove",@"track-move",@"track-mix",@"send-set",@"sampler-set",@"sampler-preview"];
  NSArray *legacy=@[@"status",@"tracks",@"seek",@"play",@"pause",@"stop",@"tempo",@"panic",@"select",@"clip",@"clip-set",@"clip-double",
                    @"list",@"get",@"set",@"save",@"restore",@"capture",@"quit"];
  if([op isEqual:@"commands"]){
   NSMutableArray *names=[@[@"commands",@"record-take",@"record-state",@"automation-targets",@"effects",@"device",@"range-state",@"control-state",@"colors",@"project",@"track",@"operation",@"ui"] mutableCopy];
   [names addObjectsFromArray:files];[names addObjectsFromArray:edits];[names addObjectsFromArray:legacy];
-  return @{@"commands":names,@"async":files,@"conditionalAsync":@[@"device-edit",@"project-undo",@"project-redo"],@"requiresRevision":[files arrayByAddingObjectsFromArray:edits],
+  return @{@"commands":names,@"async":files,@"conditionalAsync":@[@"audio-input",@"record-start",@"record-stop",@"device-edit",@"project-undo",@"project-redo"],@"requiresRevision":[files arrayByAddingObjectsFromArray:edits],
            @"clipRevision":@[@"clip-set",@"clip-double"],@"version":@1,
            @"client":@{@"optional":@YES,@"pattern":clientPattern},
            @"uiActions":uiFields(),@"fields":@{@"automation-targets":@[@"track",@"target?"],
@@ -327,6 +374,7 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
              @"track":@[@"track"],@"track-remove":@[@"track"],@"sampler-preview":@[@"track",@"slice"],
              @"send-set":@[@"track",@"target",@"gain"],
              @"record-mode":@[@"mode"],@"record-take":@[],@"record-start":@[@"mode?",@"loopId?"],@"record-stop":@[],@"record-cancel":@[],@"record-commit":@[@"startTick?",@"atCursor?"],@"record-state":@[],
+             @"audio-add":@[],@"audio-route":@[@"track",@"source",@"monitor"],@"audio-input":@[@"enabled"],
              @"track-arm":@[@"track",@"armed",@"additive?"],
              @"track-mix":@[@"track",@"gain?",@"pan?",@"mute?",@"solo?",@"loop?",@"duration?",@"beats?",@"ease?"],
              @"sampler-set":@[@"track",@"cuts?",@"divisions?",@"rootKey?",@"choke?"],@"operation":@[@"operation"]}};
@@ -390,9 +438,10 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
  expect([files containsObject:op]||[edits containsObject:op],@"unknown_command",@"Unknown command. Use commands for discovery.");
  expect([projectRevision() isEqual:q[@"revision"]],@"conflict",@"Missing or stale revision. Read project again before editing.");
  expect(!fileOperationPending(),@"busy",@"Wait for the active file operation");
+ if([op hasPrefix:@"audio-"])return audioCommand(q,client);
  if([op hasPrefix:@"record-"])return recordCommand(q,client);
  if([op isEqual:@"track-arm"]){armTrack(q);return readProject();}
- if(recording&&[files containsObject:op])expect(false,@"busy",@"Finish or discard the MIDI take first");
+ if(recording&&[files containsObject:op])expect(false,@"busy",@"Finish or discard the take first");
  if([op isEqual:@"return-add"]){
   checkFields(q,@[@"name"]);
   NSString *name=[textField(q,@"name") stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];

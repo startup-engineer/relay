@@ -146,7 +146,7 @@ struct RenderBlock {
   float *a=scratch[0],*b=scratch[1];
   // Delayed direct and send paths must drain even after the source goes idle.
   auto signal=[&](const float *l,const float *r){return TrackSignal{l,r,v.mix.gain.load(),v.mix.pan.load(),v.mix.mute.load()};};
-  if(v.route.listens(v.armed)||(recordingAudio&&v.armed&&v.route.feed!=AudioFeed::Midi)){
+  if((inputPair.left&&v.route.listens(v.armed))||(recordingAudio&&v.armed&&v.route.feed!=AudioFeed::Midi)){
    // Recorded media is always dry. Monitoring enters the ordinary insert,
    // mixer, automation and send graph. Resampling never feeds itself.
    auto pair=v.route.listens(v.armed)?inputPair.select(v.route.feed):InputPair{};
