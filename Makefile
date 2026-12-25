@@ -49,7 +49,8 @@ test-core: test-common build/sampler-test build/concurrency-test build/midi-test
 	./build/midi-test
 	python3 tests/engine.py
 
-test-native: test-core test-native-desktop build/control-test
+test-native: test-core test-native-desktop build/control-test build/ranges-test
+	./build/ranges-test
 	./build/control-test
 
 test: test-common $(ENGINE_TESTS)
@@ -81,7 +82,8 @@ run: build/relay
 	./relay open Serum2
 .PHONY: test test-core run
 
-build/project-test: tests/project.mm Sources/Relay/TrackColors.h Sources/Relay/Project.h Sources/Relay/Clip.h Sources/Relay/ClipDocument.h Sources/Relay/Transport.h Sources/Relay/BeatClock.h
+build/ranges-test: Sources/Relay/ArrangementRange.h
+build/project-test build/ranges-test: build/%-test: tests/%.mm Sources/Relay/TrackColors.h Sources/Relay/Project.h Sources/Relay/Clip.h Sources/Relay/ClipDocument.h Sources/Relay/Transport.h Sources/Relay/BeatClock.h
 	@mkdir -p build
 	$(CXX) $(FLAGS) $< -o $@
 
@@ -187,13 +189,14 @@ build/live-relay: Sources/Relay/main.mm $(HOST_SOURCES) $(LIVE_LIB)
 	@mkdir -p build
 	$(CXX) $(LIVE_FLAGS) $< $(CONTROLS) $(LIVE_LIB) -o $@
 
-test-live: build/live-clip build/live-project build/sampler-test build/live-midi build/live-engine build/live-relay build/live-sampler build/live-control test-live-desktop build/live-concurrency
+test-live: build/live-clip build/live-project build/live-ranges build/sampler-test build/live-midi build/live-engine build/live-relay build/live-sampler build/live-control test-live-desktop build/live-concurrency
 	$(CARGO) test --manifest-path rust/live-midi/Cargo.toml --offline --locked --release
 	$(CARGO) test --manifest-path rust/live-au/Cargo.toml --offline --locked --release
 	$(CARGO) test --manifest-path rust/live/Cargo.toml --offline --locked --release
 	python3 tests/engine.py build/live-engine
 	./build/live-clip
 	./build/live-project
+	./build/live-ranges
 	./build/live-midi
 	./build/live-sampler
 	python3 tests/sampler_parity.py
