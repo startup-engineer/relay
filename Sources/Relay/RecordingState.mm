@@ -4,9 +4,6 @@ struct Recording {
  TakeCapture capture;
  NSDictionary<NSString*,NSString*> *destinations=nil; // stable ID -> clip revision
  NSString *client=nil;
- unsigned bpm=0;
- double sampleRate=0;
- uint64_t length=0;
  unsigned initialDrops=0;
  bool ready=false;
 };
@@ -29,7 +26,8 @@ static NSDictionary *recordingState(bool includeNotes=false){
     @"failed":@(capture.failed.load()),@"client":recording->client?:NSNull.null} mutableCopy];
  if(hasPendingTake()&&recording->ready){
   result[@"startTick"]=@(tape.startTick());
-  result[@"lengthTicks"]=@(recording->length);
+  result[@"lengthTicks"]=@(tape.lengthTicks());
+  result[@"passes"]=@(tape.passes());
   result[@"merged"]=@(tape.merged());result[@"trimmed"]=@(tape.trimmed());
   if(includeNotes){
    NSMutableArray *notes=[NSMutableArray arrayWithCapacity:tape.count()];

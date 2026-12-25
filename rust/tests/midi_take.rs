@@ -153,3 +153,98 @@ fn invalid_clock_regression_and_capacity_reject_without_partial_results() {
     t.push(145, 1, 0x803c00);
     assert!(!t.finish(200));
 }
+
+#[test]
+fn fractional_wraps_keep_absolute_tick_boundaries_for_thousands_of_laps() {
+    let clock = BeatClock::new(44100., 137).unwrap();
+    let mut t = MidiTake::new(44100., 137, 0).unwrap();
+    let (start, end, width) = (777, 4211, 4211 - 777);
+    let period = clock.frame(end) - clock.frame(start);
+    assert!(t.set_loop(start as u32, end as u32));
+    t.begin_frame(clock.frame(start + 120));
+    for lap in 0..4000 {
+        t.push(clock.frame(start + 360) + lap * period, 0, 0x903c60);
+        t.push(clock.frame(start + 611) + lap * period, 0, 0x803c00);
+    }
+    assert!(t.finish(clock.frame(start) + period * 4000));
+    assert_eq!(t.start_tick(), 897);
+    assert_eq!(t.passes(), 4000);
+    assert_eq!(t.length_ticks(), (width * 4000 - 120) as u32);
+    for (lap, note) in t.notes().iter().enumerate() {
+        assert_eq!(note.tick, lap as u32 * width as u32 + 240);
+        assert_eq!(note.duration, 251);
+    }
+}
+
+#[test]
+fn loop_tape_carries_physical_notes_and_pedal_across_edges() {
+    let mut t = MidiTake::new(48000., 120, 0).unwrap();
+    assert!(t.set_loop(240, 480));
+    t.begin_frame(25 * 450);
+    t.push(25 * 455, 0, 0x903c50);
+    t.push(25 * 460, 0, 0xb0407f);
+    t.push(25 * 479, 0, 0x803c00);
+    t.push(25 * 480 - 1, 1, 0x903d50);
+    t.push(25 * 480, 1, 0x803d00);
+    t.push(25 * 480, 1, 0x903d58);
+    t.disconnect(25 * 489, 1 << 1);
+    t.push(25 * 730, 0, 0xb04000);
+    assert!(t.finish(25 * 750));
+    assert_eq!((t.passes(), t.length_ticks()), (3, 300));
+    assert_eq!(
+        notes(&t),
+        [(5, 275, 60, 80), (29, 1, 61, 80), (30, 9, 61, 88)]
+    );
+}
+
+#[test]
+fn pass_counts_include_silence_and_only_visited_intervals() {
+    for (end, passes, length) in [
+        (0, 0, 0),
+        (12000, 1, 480),
+        (12001, 2, 481),
+        (18000, 2, 720),
+        (18001, 3, 721),
+    ] {
+        let mut t = MidiTake::new(48000., 120, 0).unwrap();
+        assert!(t.set_loop(240, 480));
+        assert!(t.finish(end));
+        assert_eq!((t.passes(), t.length_ticks()), (passes, length));
+        assert!(t.notes().is_empty());
+    }
+}
+
+#[test]
+fn reject_bad_windows_and_clock_changes() {
+    use relay_engine::{Block, Plan, Window};
+    let mut t = MidiTake::new(48000., 120, 0).unwrap();
+    assert!(!t.set_loop(480, 480));
+    assert!(!t.set_loop(480, 240));
+    assert!(!t.set_loop(0, 120));
+    assert!(t.set_loop(240, 480));
+    let mut plan = Plan {
+        block: Block {
+            start: 6000,
+            running: true,
+            bpm: 120,
+            rewind: false,
+        },
+        window: Window {
+            start: 6000,
+            end: 12000,
+        },
+        wrapped: true,
+    };
+    assert_eq!(t.block_pass(plan, 12000, 6000), Some(2));
+    assert_eq!(t.block_pass(plan, 12000, 6001), Some(3));
+    assert_eq!(t.block_pass(plan, 12001, 128), None);
+    plan.block.bpm = 121;
+    assert_eq!(t.block_pass(plan, 12000, 128), None);
+    plan.block.bpm = 120;
+    plan.window = Window::default();
+    assert_eq!(t.block_pass(plan, 12000, 128), None);
+    t.push(0, 0, 0x903c50);
+    assert!(!t.set_loop(0, 240));
+    assert!(!t.finish(u64::MAX));
+    assert!(t.overflow() && t.notes().is_empty());
+}

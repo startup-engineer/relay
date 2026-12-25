@@ -1,11 +1,42 @@
 #include "../Sources/Relay/Timeline.h"
 #include "../Sources/Relay/Clip.h"
-#include "../Sources/Relay/MidiTake.h"
+#include "../Sources/Relay/TakeCapture.h"
 #include "../Sources/Relay/Sampler.h"
 #include <cassert>
 #include <thread>
 #include <cstdio>
+static void recordedLoop(){
+    // At 48 kHz/120 BPM each tick spans 25 frames. One block crosses
+    // the loop twice, another lands exactly on its exclusive end.
+    TakeCapture capture;
+    assert(capture.tape.begin(48000,120,0));
+    assert(capture.tape.setLoop(240,480));
+    Transport transport;
+    assert(transport.setTempo(120)&&transport.setLoop(6000,12000));
+    assert(transport.playFrom(11750));
+    auto first=capture.block(transport.plan(6500),6500);
+    assert(first.owner&&first.frame==11750&&capture.pass==3);
+    first.event(0,144,61,96,0);
+    first.event(0,128,61,0,6250);
+    auto next=capture.block(transport.plan(5750),5750);
+    assert(next.owner&&next.frame==18250&&capture.pass==3);
+    next.event(0,144,62,97,25);
+    capture.report();
+    assert(!capture.failed&&capture.strikes==2&&capture.endFrame==24000);
+    auto &t=capture.tape;
+    assert(t.finish(capture.endFrame));
+    assert(t.startTick()==470&&t.lengthTicks()==490&&t.passes()==3);
+    assert(t.notes()[0].tick==0&&t.notes()[0].duration==250);
+    assert(t.notes()[1].tick==261&&t.notes()[1].duration==229);
+    TakeCapture changed;
+    assert(changed.tape.begin(48000,120,0)&&changed.tape.setLoop(240,480));
+    assert(changed.block(transport.plan(128),128).owner);
+    transport.clearLoop();
+    assert(!changed.block(transport.plan(128),128).owner&&changed.failed);
+    puts("PASS: unrolled MIDI tape across interior and exact callback wraps");
+}
 static void recordedClip(){
+    recordedLoop();
     MidiTake take;
     assert(!take.begin(48000,0,0));
     assert(take.begin(48000,120,0));

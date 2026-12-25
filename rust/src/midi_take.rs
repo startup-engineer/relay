@@ -1,7 +1,7 @@
 //! One all-input performance shared by the armed tracks. The audio callback
 //! only appends events. Pairing, pedal expansion and clip conversion run after
 //! exclusive ownership returns to the control thread.
-use crate::{clip::Note, BeatClock};
+use crate::{clip::Note, BeatClock, Plan, Window};
 use std::collections::{BTreeMap, VecDeque};
 
 pub const MAX_NOTES: usize = 65_536;
@@ -18,7 +18,13 @@ struct Event {
 
 pub struct MidiTake {
     clock: BeatClock,
+    bpm: u16,
+    window: Window,
+    loop_ticks: u64,
+    loop_end_tick: u64,
     origin: u64,
+    length: u32,
+    passes: u32,
     events: Vec<Event>,
     strikes: usize,
     overflow: bool,
@@ -45,7 +51,13 @@ impl MidiTake {
         events.clear();
         let mut take = Self {
             clock,
+            bpm,
+            window: Window::default(),
+            loop_ticks: 0,
+            loop_end_tick: 0,
             origin: 0,
+            length: 0,
+            passes: 0,
             events,
             strikes: 0,
             overflow: false,
@@ -58,14 +70,60 @@ impl MidiTake {
         (!take.overflow).then_some(take)
     }
 
+    /// The transport rounds the two absolute loop edges independently. Retain
+    /// both representations so each completed lap contributes exactly its
+    /// musical length, even when that many ticks span a fractional frame.
+    pub fn set_loop(&mut self, start: u32, end: u32) -> bool {
+        let window = Window {
+            start: self.clock.frame(start.into()),
+            end: self.clock.frame(end.into()),
+        };
+        if self.finished || !self.events.is_empty() || !window.valid() || self.origin >= window.end
+        {
+            return false;
+        }
+        self.window = window;
+        self.loop_ticks = u64::from(end - start);
+        self.loop_end_tick = end.into();
+        true
+    }
+
+    /// Last pass touched by this callback. Reject discontinuities before
+    /// appending any event. The entire callback uses one unrolled origin.
+    pub fn block_pass(&self, plan: Plan, unrolled: u64, frames: u32) -> Option<u32> {
+        let end = unrolled.checked_add(u64::from(frames))?;
+        if self.overflow
+            || self.finished
+            || !plan.block.running
+            || frames == 0
+            || plan.block.bpm != self.bpm
+            || plan.window != self.window
+            || plan.block.start != self.window.map(unrolled)
+            || end > self.clock.frame(u64::from(u32::MAX))
+        {
+            return None;
+        }
+        u32::try_from(1 + self.lap(end - 1)).ok()
+    }
+
     /// Set the actual origin on the first moving block, before any event.
     pub fn begin_frame(&mut self, frame: u64) {
-        self.overflow |= !self.events.is_empty() || frame >= self.clock.frame(u64::from(u32::MAX));
+        self.overflow |= !self.events.is_empty()
+            || frame >= self.clock.frame(u64::from(u32::MAX))
+            || (self.loop_ticks != 0 && frame >= self.window.end);
         self.origin = frame;
     }
 
     pub fn start_tick(&self) -> u32 {
-        self.nearest(self.origin)
+        self.tick(self.origin, true) as u32
+    }
+
+    pub fn length_ticks(&self) -> u32 {
+        self.length
+    }
+
+    pub fn passes(&self) -> u32 {
+        self.passes
     }
 
     pub fn count(&self) -> usize {
@@ -91,14 +149,33 @@ impl MidiTake {
 
     // Invert the absolute arrangement clock once at each edge. Subtracting
     // frames first would change tick rounding when a take starts mid-beat.
-    fn nearest(&self, frame: u64) -> u32 {
+    fn nearest(&self, frame: u64) -> u64 {
         let hi = self.clock.lower(frame);
         let lo = hi.saturating_sub(1);
         if frame.abs_diff(self.clock.frame(lo)) < frame.abs_diff(self.clock.frame(hi)) {
-            lo as u32
+            lo
         } else {
-            hi as u32
+            hi
         }
+    }
+
+    fn lap(&self, frame: u64) -> u64 {
+        if self.loop_ticks == 0 || frame < self.window.end {
+            return 0;
+        }
+        (frame - self.window.start) / (self.window.end - self.window.start)
+    }
+
+    fn tick(&self, frame: u64, attack: bool) -> u64 {
+        let mut tick = self.nearest(self.window.map(frame));
+        if self.loop_ticks != 0 {
+            // Don't round a strike in the last half tick into the next pass.
+            if attack {
+                tick = tick.min(self.loop_end_tick - 1);
+            }
+            tick += self.lap(frame) * self.loop_ticks;
+        }
+        tick
     }
 
     fn append(&mut self, event: Event) {
@@ -162,15 +239,37 @@ impl MidiTake {
         if self.overflow {
             return false;
         }
-        let origin = self.start_tick();
-        let length = self.nearest(end) - origin;
+        let origin = u64::from(self.start_tick());
+        let mut length = 0;
+        if end > self.origin {
+            // A final partial pass of even one sample needs a representable
+            // tick. Stopping exactly at a wrap does not create another pass.
+            let last_lap = self.lap(end - 1);
+            let lap_start = if last_lap == 0 {
+                origin
+            } else {
+                self.loop_end_tick + (last_lap - 1) * self.loop_ticks
+            };
+            length = self.tick(end, false).max(lap_start + 1) - origin;
+            let Ok(passes) = u32::try_from(last_lap + 1) else {
+                self.overflow = true;
+                return false;
+            };
+            self.passes = passes;
+        }
+        let Ok(length) = u32::try_from(length) else {
+            self.overflow = true;
+            return false;
+        };
+        self.length = length;
         let mut channels = BTreeMap::<(u8, u8), Channel>::new();
         self.notes.reserve_exact(self.strikes);
         for &e in &self.events {
             if e.frame >= end {
                 break;
             }
-            let tick = self.nearest(e.frame) - origin;
+            let attack = e.status >> 4 == 9 && e.value != 0;
+            let tick = (self.tick(e.frame, attack) - origin) as u32;
             if e.status == 0 {
                 for channel in 0..16 {
                     if let Some(mut state) = channels.remove(&(e.slot, channel)) {
@@ -180,7 +279,7 @@ impl MidiTake {
                 continue;
             }
             let state = channels.entry((e.slot, e.status & 15)).or_default();
-            if e.status >> 4 == 9 && e.value != 0 {
+            if attack {
                 // A strike in the last fractional tick still needs one tick
                 // of duration without spilling into the next clip.
                 state

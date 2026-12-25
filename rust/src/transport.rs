@@ -23,11 +23,11 @@ pub struct Window {
 }
 
 impl Window {
-    fn valid(self) -> bool {
+    pub(crate) fn valid(self) -> bool {
         self.end <= MAX_FRAME && self.end.saturating_sub(self.start) >= MIN_LOOP
     }
 
-    fn map(self, frame: u64) -> u64 {
+    pub(crate) fn map(self, frame: u64) -> u64 {
         if self.end != 0 && frame >= self.end {
             self.start + (frame - self.end) % (self.end - self.start)
         } else {

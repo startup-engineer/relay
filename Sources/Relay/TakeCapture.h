@@ -7,7 +7,7 @@ struct TakeCapture {
  MidiTake tape;
  bool started=false;
  uint64_t endFrame=0;
- std::atomic<unsigned> strikes{0};
+ std::atomic<unsigned> strikes{0},pass{0};
  std::atomic<bool> failed{false};
 
  struct Tap {
@@ -23,9 +23,12 @@ struct TakeCapture {
  };
  Tap block(const Transport::Plan &plan,unsigned frames) noexcept {
   if(!plan.block.running||failed.load(std::memory_order_relaxed))return {};
-  auto start=plan.block.start;
+  // The tap follows elapsed frames. Only the transport cursor wraps.
+  auto start=started?endFrame:plan.block.start;
+  unsigned current=tape.blockPass(plan,start,frames);
+  if(!current){failed=true;return {};}
+  pass.store(current,std::memory_order_relaxed);
   if(!started){tape.beginFrame(start);started=true;}
-  else if(start!=endFrame){failed=true;return {};}
   endFrame=start+frames;
   return {this,start};
  }
