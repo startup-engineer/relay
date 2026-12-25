@@ -89,6 +89,7 @@ pub struct Signal {
     right: *const f32,
     gain: f32,
     pan: f32,
+    mute: bool,
 }
 
 /// # Safety
@@ -101,6 +102,8 @@ pub struct Signal {
 pub unsafe extern "C" fn relay_graph_render(
     graph: &Graph<Node>,
     routes: Option<&mut Routes>,
+    transport: &relay_engine::Plan,
+    rate: f64,
     panic: *const bool,
     context: *mut c_void,
     frames: usize,
@@ -128,7 +131,9 @@ pub unsafe extern "C" fn relay_graph_render(
         if plan.order().len() != count {
             return crate::Peaks::default();
         }
-        plan.begin(frames, unsafe { *panic });
+        let panic = unsafe { *panic };
+        plan.begin(frames, panic);
+        plan.render_controls(*transport, rate, frames, panic);
         let master_l = unsafe { slice::from_raw_parts_mut(left, frames) };
         let master_r = unsafe { slice::from_raw_parts_mut(right, frames) };
         for i in 0..count {
@@ -148,13 +153,14 @@ pub unsafe extern "C" fn relay_graph_render(
                     ]
                 })
             };
-            let gains = Channel {
+            let channel = Channel {
                 gain: signal.gain,
                 pan: signal.pan,
+                mute: signal.mute,
                 ..Channel::default()
-            }
-            .gains(false);
-            let [left, right] = plan.mix(index, samples, gains, solos, [master_l, master_r]);
+            };
+            let [left, right] =
+                plan.mix_channel(index, samples, channel, solos, [master_l, master_r]);
             meter(track, crate::Peaks { left, right });
         }
         return unsafe { crate::relay_master(left, right, frames) };
@@ -164,7 +170,7 @@ pub unsafe extern "C" fn relay_graph_render(
         if signal.left.is_null() || signal.right.is_null() {
             continue;
         }
-        let gain = if solos == 0 || solos & (1 << index) != 0 {
+        let gain = if !signal.mute && (solos == 0 || solos & (1 << index) != 0) {
             signal.gain
         } else {
             0.

@@ -428,3 +428,7 @@ Read the new revision after every change. Each track's `automation` array contai
 - `automation-reset TRACK REV` re-enables all lanes on that track.
 - Queries and edits use the same operations on the JSON channel. Target examples include `{"kind":"send","return":"t4"}`, `{"kind":"instrument","parameter":7}` and `{"kind":"insert","device":"UUID","parameter":0}`.
 - Version 6 stores up to 128 lanes and 131072 points total per track. Delete lanes before removing their destination return or effect. Disabled send lanes reserve their routing dependencies. Projects without automation keep their previous minimum format.
+
+Playback reports one entry per lane in each track’s `automationStatus`. Match by `target`. Mixer lanes use `mode: sample` and expose the last evaluated `value` after rendering. Inactive lanes report `disabled`. AU entries report `scheduled` or `block`, the manual `base`, requested `value`, `failures` and `lastError`. A requested value alone cannot confirm audible output.
+
+Manual gain, pan, mute and send edits disable the matching lane in the same undo step. Use an enable action or `automation-reset` to resume. Disable an active AU lane before writing that parameter directly, and disable instrument lanes before using instrument snapshots. Full project save and recall preserve manual bases independently.

@@ -69,9 +69,17 @@ static void applyAutomation(unsigned i,NSArray *lanes,HistoryEdit edit){
  require(Automation::validRouting(draft.tracks),@"Check send destination and routing cycles");
  Automation::validateBindings(lanes,*engine.voices[i]);
  NSDictionary *before=@{@"track":engine.project.tracks[i][@"id"],@"lanes":old};
- size_t bytes=0;
- for(NSDictionary *lane in old)bytes+=512+256*[lane[@"points"] count];
+ size_t bytes=laneBytes(old);
+ auto routes=prepareRoutes(draft,engine.voices);
+ auto &voice=*engine.voices[i];
+ AUAutomation next;
+ next.prepare(lanes,voice.instrument,voice.rack,voice.auAutomation);
+ publishArrangement([&]() noexcept {
+  engine.routes.swap(routes);
+  voice.auAutomation.swap(next);
+ });
  engine.project=draft;
+ if(voice.auAutomation.restoreRemoved())showIssue(@"Plug-in could not restore a parameter after automation");
  history.commit(edit,@"automation",before,@"Edited automation",[](HistoryEdit e){
   applyAutomation(trackIndex(e.entry),e.entry[@"lanes"],e);
  },nil,bytes);

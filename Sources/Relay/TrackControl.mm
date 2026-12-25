@@ -6,15 +6,50 @@ static NSDictionary *inverseFields(unsigned i,NSDictionary *values){
  NSDictionary *row=engine.project.tracks[i];
  return @{@"track":row[@"id"],@"values":[row dictionaryWithValuesForKeys:values.allKeys]};
 }
+static size_t laneBytes(NSArray *lanes){
+ size_t bytes=0;
+ for(NSDictionary *lane in lanes)bytes+=512+256*[lane[@"points"] count];
+ return bytes;
+}
+// A manual gesture suspends only the lanes it touches. Include their state
+// in the same inverse patch as the initial fader value.
+static NSDictionary *overrideLanes(unsigned i,NSDictionary *values,NSString *bus=nil){
+ NSArray *lanes=engine.project.tracks[i][@"automation"];
+ NSMutableArray *next=nil;
+ for(NSUInteger j=0;j<lanes.count;++j){
+  NSDictionary *lane=lanes[j],*target=lane[@"target"];
+  if(![lane[@"enabled"] boolValue])continue;
+  if(bus?![target[@"return"] isEqual:bus]:!values[target[@"kind"]])continue;
+  if(!next)next=[lanes mutableCopy];
+  NSMutableDictionary *copy=[lane mutableCopy];
+  copy[@"enabled"]=@NO;
+  next[j]=copy;
+ }
+ if(!next)return values;
+ NSMutableDictionary *patch=[values mutableCopy];
+ patch[@"automation"]=next;
+ return patch;
+}
 static void applyMix(unsigned i,NSDictionary *values,HistoryEdit edit){
+ if(!edit.entry)values=overrideLanes(i,values);
  auto before=inverseFields(i,values);
- engine.setMix(i,values);
+ if(values[@"automation"]){
+  auto draft=[engine.project draft];
+  require([draft update:i values:values],@"Invalid mix override");
+  auto next=prepareRoutes(draft,engine.voices);
+  auto &v=*engine.voices[i];
+  auto row=draft.tracks[i];
+  publishArrangement([&]() noexcept {engine.routes.swap(next);});
+  engine.project=draft;
+  engine.syncMix(v,row);
+  if(values[@"loopEnabled"])v.playing=[row[@"loopEnabled"] boolValue];
+ }else engine.setMix(i,values);
  if(clipCue.kind==ClipCue::Source&&[clipCue.track isEqual:before[@"track"]]&&!engine.voices[i]->playing)clipCue={};
  history.commit(edit,@"mix",before,@"Updated mix",[](HistoryEdit e){
   unsigned index=trackIndex(e.entry);
   applyMix(index,e.entry[@"values"],e);
   [scroll.rows[index] animateMix:Timing{}];
- });
+ },nil,laneBytes(before[@"values"][@"automation"]));
  // Replaying a loop flag must never start or rewind the transport.
  if(!edit.entry&&[values[@"loopEnabled"] boolValue])requestTransport(RelayKey::Play,PlayFrom::Cursor);
 }
