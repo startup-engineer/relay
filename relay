@@ -187,12 +187,12 @@ def run(op, args, client=None):
         if len(args) != 1:
             raise ValueError("Supply the plugin basename")
         os.chdir(base)
-        subprocess.run(["make", "-s", "build/relay"], check=True)
+        subprocess.run(["make", "-s", "build/live-relay"], check=True)
         if op != "probe":
             guard = lock("host.lock")
             os.set_inheritable(guard.fileno(), True)
             (root / "request.json").unlink(missing_ok=True)
-        os.execv("build/relay", ["relay", op, args[0], str(root)])
+        os.execv("build/live-relay", ["relay", op, args[0], str(root)])
     q = command("operation" if op == "wait" else op, args)
     if client is not None:
         if "client" in q and q["client"] != client:

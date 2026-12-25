@@ -1,4 +1,4 @@
-// Test-only local pipe for prepared sampler data and the native reference mix.
+// Test-only local pipe for prepared sampler data and the desktop mix.
 // No file output, AU loading, host session or audio device.
 #define main hostEntry
 #include "../../Sources/Relay/main.mm"

@@ -12,7 +12,7 @@ if signer == "-":
     raise SystemExit("Configure a signing identity before running this test")
 with tempfile.TemporaryDirectory(dir="build") as folder:
     builds = []
-    for host in ("build/live-relay", "build/relay"):
+    for host in ("build/live-relay", "build/live-engine"):
         app = Path(folder) / Path(host).name / "Relay.app"
         bundle(app, host, signer)
         builds.append(app)

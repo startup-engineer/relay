@@ -140,7 +140,7 @@ Run `make test-coremidi` on a Mac with CoreMIDI access and fewer than 64 connect
 
 ### Agent navigation
 
-Run both desktop-clicks targets via `make test-all RELAY_NO_HOST=1`. They drive the
+Run `make test-desktop` for offscreen UI checks. They drive the
 same dispatcher and window as the desktop, including deterministic display times,
 manual interruption, cancellation receipts, visual-only fader offsets and stale
 revisions. The CLI fixture checks serialization without acquiring the live host.
