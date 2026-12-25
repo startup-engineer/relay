@@ -648,6 +648,10 @@ static void deviceControls(){
  press(devicesTab);
  assert(showingDevices()&&devicesTab.state);
  DeviceInspector *panel=(DeviceInspector*)devicePanel;
+ NSButton *sends=nil;
+ for(NSView *v in panel.subviews)
+  if([v isKindOfClass:NSButton.class]&&[(NSButton*)v action]==@selector(chooseSend:))sends=(NSButton*)v;
+ assert(sends&&sends.target==panel&&[sendMenu(engine.project.selected) itemWithTitle:@"New Return Track…"]);
  auto wait=[](auto ready){
   NSDate *deadline=[NSDate dateWithTimeIntervalSinceNow:10];
   while(!ready()){

@@ -1008,15 +1008,32 @@ static void checkSendControl(NSString *dir,NSString *sample){
  {
   RenderAccess::Claim claim(renderAccess);assert(claim);
   rejected(send(source,room,@0),@"busy");
+  rejected(@{@"op":@"project-undo",@"revision":revision()},@"busy");
  }
  assert([routed isEqual:engine.project.document]&&history.undo.count==depth);
+ // Probe the compiled route with a single left impulse in the silent fixture.
+ // Dry + room + direct echo + echo fed by the room, both returns at unity.
+ auto checkMix=[&](float roomGain){
+  auto &voice=*engine.voices[trackIndex(@{@"track":source})];
+  assert(!voice.playing&&voice.sample.pcm[0]==0);
+  voice.sample.pcm[0]=.125f;voice.playing=true;
+  RenderBlock block{{{0,true,false,120}},nullptr,1,engine.scratch};
+  float l,r;
+  engine.voices.render(block,engine.routes,1,&l,&r);
+  voice.sample.pcm[0]=0;voice.playing=false;
+  assert(std::abs(l-.125f*voice.mix.gain.load()*(1+roomGain+.375f+roomGain))<1e-6f&&r==0);
+ };
+ checkMix(.75f);
+ success(@{@"op":@"track-move",@"track":echo,@"index":@0,@"revision":revision()});
+ checkMix(.75f);undo();
  success(send(source,room,@0));
+ checkMix(0);
  assert(!trackState(source)[@"sends"][room]&&[trackState(source)[@"sends"][echo] isEqual:@.375]);
- undo();assert([routed isEqual:engine.project.document]);
+ undo();assert([routed isEqual:engine.project.document]);checkMix(.75f);
  NSString *path=[dir stringByAppendingPathComponent:@"Sends.relayproject"];
  finishOperation(beginOperation(@{@"op":@"project-save-as",@"path":path,@"revision":revision()}));
  finishOperation(beginOperation(@{@"op":@"project-open",@"path":path,@"revision":revision()}));
- assert([routed isEqual:engine.project.document]);
+ assert([routed isEqual:engine.project.document]);checkMix(.75f);
  puts("PASS: post-fader sends, track menu, conflict, attribution, cycle and busy rollback, undo and reopen");
 }
 
