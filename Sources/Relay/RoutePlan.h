@@ -9,6 +9,7 @@ struct RouteSend {unsigned from,to; float gain;};
 struct RustRoutes;
 extern "C" {
  RustRoutes *relay_routes_create(const RouteNode*,size_t,const RouteSend*,size_t);
+ bool relay_routes_set_gain(RustRoutes*,unsigned,unsigned,float);
  void relay_routes_inherit(RustRoutes*,RustRoutes*);
  void relay_routes_destroy(RustRoutes*);
  unsigned relay_routes_latency(const RustRoutes*);

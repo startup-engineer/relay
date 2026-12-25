@@ -33,6 +33,11 @@ pub extern "C" fn relay_routes_inherit(next: &mut Routes, old: &mut Routes) {
 }
 
 #[no_mangle]
+pub extern "C" fn relay_routes_set_gain(routes: &mut Routes, from: u32, to: u32, gain: f32) -> bool {
+    routes.set_send_gain(from as usize, to as usize, gain)
+}
+
+#[no_mangle]
 pub extern "C" fn relay_routes_latency(routes: &Routes) -> u32 {
     routes.latency()
 }

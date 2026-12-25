@@ -6,8 +6,7 @@
 enum class RelayKey {Play, Pause, Stop, Mute, Solo, Mode, Toggle, Action, Track};
 @interface RelayButton : NSButton
 @property(nonatomic,readonly) RelayKey role;
-@property(nonatomic,copy) NSString *trackNumber;
-@property(nonatomic) unsigned trackColor;
+@property(nonatomic,copy) NSString *compactTitle;
 @property(nonatomic,copy) NSMenu *(^contextMenu)(void);
 -(instancetype)initWithFace:(NSRect)face role:(RelayKey)role title:(NSString*)title;
 @end
@@ -15,7 +14,8 @@ enum class RelayKey {Play, Pause, Stop, Mute, Solo, Mode, Toggle, Action, Track}
 @interface RelayFader : NSSlider
 @property(nonatomic,readonly) NSObject *editGesture;
 @property(nonatomic) double visualOffset;
-@property(nonatomic) BOOL overMeter;
+@property(nonatomic,copy) NSString *readout;
+@property(nonatomic,copy) NSString *sendTarget;
 -(instancetype)initWithFrame:(NSRect)frame pan:(BOOL)pan;
 @end
 

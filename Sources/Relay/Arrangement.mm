@@ -1,6 +1,6 @@
 #include "Timeline.h"
 namespace Layout {
-constexpr int width=1060,sidebar=208,lane=676,row=58,top=136,editorHeight=287;
+constexpr int width=1060,sidebar=212,lane=width-sidebar,row=60,top=136,editorHeight=287;
 constexpr unsigned paper=RelayStyle::Surface,casework=RelayStyle::Surface,graphite=RelayStyle::Text,muted=RelayStyle::Secondary;
 static void fill(NSRect r,unsigned color){[ink(color)setFill];NSRectFill(r);}
 static void type(NSString *s,CGFloat x,CGFloat y,unsigned color){
@@ -413,12 +413,25 @@ static void drawRangeRuler(Timeline view);
 }
 @end
 
+// Ruler and strips use identical column geometry. Page only the sends,
+// keeping the timeline, gain and pan fixed even on a 32-track project.
+static NSArray<NSDictionary*> *returnColumns;
+static NSUInteger firstSend;
+static RelayButton *nextSends;
+static NSDictionary *sendColumn(unsigned slot){
+ NSUInteger n=firstSend+slot;
+ return n<returnColumns.count?returnColumns[n]:nil;
+}
+static NSRect mixerFace(unsigned column){
+ constexpr int x[]={8,60,104,149,194};
+ return NSMakeRect(x[column],32,x[column+1]-x[column]-4,21);
+}
 // Built once per track-list change. Keep references to the views that
 // change during playback instead of rediscovering them by class or tag.
 @interface TrackStrip:Canvas {
  RelayButton *_selectKey,*_source,*_flags[2];
  RelayFader *_faders[2];
- NSTextField *_readouts[2];
+ RelayFader *_sends[2];
 }
 @property(nonatomic,readonly) Monitor *meter;
 @property(nonatomic,strong) ClipLane *wave;
@@ -426,11 +439,12 @@ static void drawRangeRuler(Timeline view);
 -(void)showSelection:(BOOL)selected;
 -(void)prepareControls;
 -(void)syncMix;
+-(void)syncSends;
 -(void)animateMix:(Timing)timing;
 -(void)showName:(NSString*)name;
 @end
-static NSRect trackNameFace(bool singleLine){
- return NSMakeRect(10,singleLine?0:5,134,singleLine?Layout::row:24);
+static NSRect trackNameFace(bool arranged){
+ return NSMakeRect(8,5,arranged?131:102,22);
 }
 static NSMenu *trackMenu(NSString *key);
 @implementation TrackStrip
@@ -441,12 +455,10 @@ static NSMenu *trackMenu(NSString *key);
  self.wantsLayer=YES;
  auto t=engine.project.tracks[i];
  _selectKey=keyFace(self,RelayKey::Track,t[@"name"],trackNameFace(false),@selector(selectRow:),i);
- _selectKey.trackNumber=[NSString stringWithFormat:@"%02u",i+1];
  NSString *key=t[@"id"];
  _selectKey.contextMenu=^{return trackMenu(key);};
- _selectKey.trackColor=TrackColors::base(t);
  [self showName:t[@"name"]];
- _meter=[[Monitor alloc]initWithFrame:NSMakeRect(sidebar+lane+10,25,68,8)];
+ _meter=[[Monitor alloc]initWithFrame:NSMakeRect(sidebar-13,6,7,row-12)];
  _meter.wantsLayer=YES;_meter.index=i;_meter.toolTip=@"Stereo peak after level and pan, dBFS";[self addSubview:_meter];
  _wave=[[ClipLane alloc]initWithFrame:NSMakeRect(sidebar,0,lane,row)];
  _wave.index=i;
@@ -460,25 +472,46 @@ static NSMenu *trackMenu(NSString *key);
  using namespace Layout;
  unsigned i=_wave.index;
  auto &v=*engine.voices[i];
- _source=cap(self,@"",NSMakeRect(31,28,78,24),@selector(play:),i);
+ _source=cap(self,@"",NSMakeRect(111,3,29,26),@selector(play:),i);
  _source.toolTip=v.instrument.unit?@"Open instrument":@"Toggle full sample playback independently of the sequencer";
  _source.contextMenu=_selectKey.contextMenu;
  for(int j=0;j<2;j++){
-  NSRect face=j?NSMakeRect(sidebar+lane+127,11,40,36):NSMakeRect(sidebar+lane+10,17,68,24);
-  auto slider=[[RelayFader alloc]initWithFrame:face pan:j];slider.overMeter=!j;
+  auto slider=[[RelayFader alloc]initWithFrame:mixerFace(j) pan:j];
   _faders[j]=slider;slider.tag=2*i+j;
   slider.target=NSApp.delegate;slider.action=@selector(slide:);
-  slider.continuous=YES;slider.toolTip=j?@"Pan":@"Level (dB)";
+  slider.toolTip=j?@"Pan":@"Level (dB)";
   slider.accessibilityLabel=slider.toolTip;
-  auto readout=label(self,@"",NSMakeRect(sidebar+lane+(j?127:79),j?18:22,40,18),11,graphite);
-  readout.font=RelayStyle::plex(11);
-  readout.alignment=j?NSTextAlignmentCenter:NSTextAlignmentRight;[self addSubview:slider];readout.tag=1000+j;
-  _readouts[j]=readout;
-  auto b=keyFace(self,j?RelayKey::Solo:RelayKey::Mute,j?@"S":@"M",NSMakeRect(146+j*30,16,25,25),@selector(toggle:),2*i+j);
+  [self addSubview:slider];
+  auto b=keyFace(self,j?RelayKey::Solo:RelayKey::Mute,j?@"S":@"M",NSMakeRect(142+j*26,6,22,20),@selector(toggle:),2*i+j);
   b.toolTip=j?@"Solo":@"Mute";b.accessibilityLabel=b.toolTip;
   _flags[j]=b;
  }
  [self syncMix];
+}
+-(void)syncSends{
+ if(!_source)return;
+ NSDictionary *track=engine.project.tracks[_wave.index];
+ for(unsigned j=0;j<2;j++){
+  NSDictionary *bus=sendColumn(j);
+  NSString *key=bus[@"id"];
+  if(!key||[key isEqual:track[@"id"]]){
+   [_sends[j] removeFromSuperview];_sends[j]=nil;continue;
+  }
+  if(!_sends[j]){
+   auto slider=[[RelayFader alloc]initWithFrame:mixerFace(2+j) pan:NO];
+   slider.minValue=0;slider.maxValue=100;
+   slider.target=self;slider.action=@selector(adjustSend:);
+   _sends[j]=slider;[self addSubview:slider];
+  }
+  auto slider=_sends[j];
+  slider.sendTarget=key;
+  slider.toolTip=[@"Send to " stringByAppendingString:bus[@"name"]];
+  slider.accessibilityLabel=slider.toolTip;
+  double percent=100*[track[@"sends"][key] doubleValue];
+  slider.doubleValue=percent;
+  slider.readout=!percent?@"–":percent==round(percent)?[NSString stringWithFormat:@"%.0f%%",percent]:
+   [NSString stringWithFormat:@"%.1f%%",percent];
+ }
 }
 -(void)showName:(NSString*)name{
  _selectKey.title=name;
@@ -493,7 +526,7 @@ static NSMenu *trackMenu(NSString *key);
  [self syncMix];
  if(!timing.length)return;
  double toGain=_faders[0].doubleValue,toPan=_faders[1].doubleValue;
- // Only the knob drawing interpolates. AppKit, readouts and audio already
+ // Only the level indicator interpolates. AppKit, readouts and audio already
  // contain the actual mix value, even if a user interrupts this transition.
  auto display=^(double t){
   self->_faders[0].visualOffset=interpolate(gain-toGain,0,t);
@@ -506,7 +539,7 @@ static NSMenu *trackMenu(NSString *key);
  if(!_source)return; // An unexposed strip reads current values on first display.
  auto &v=*engine.voices[_wave.index];
  auto t=engine.project.tracks[_wave.index];
- _selectKey.trackColor=TrackColors::base(t);_selectKey.needsDisplay=YES;
+ _selectKey.needsDisplay=YES;
  _wave.toolTip=v.regions.loop?@"Drag to move or trim · Shift-drag to select a range · Double-click to split · Option bypasses snap":@"Shift-drag to select across tracks · Add Option for free timing · Double-click to edit notes";
  bool arranged=v.isReturn||v.regions.loop!=0;
  if(_source.hidden!=arranged){
@@ -514,11 +547,14 @@ static NSMenu *trackMenu(NSString *key);
   _selectKey.frame=NSInsetRect(trackNameFace(arranged),-2,-4);
  }
  _source.title=v.instrument.unit?@"Editor":v.playing?@"Loop on":@"Loop off";
+ _source.compactTitle=v.instrument.unit?@"AU":@"↻";
+ _source.contentTintColor=v.playing?ink(RelayStyle::Accent):nil;
  _source.accessibilityLabel=_source.title;
+ [self syncSends];
  for(int j=0;j<2;j++){
   double value=[t[j?@"pan":@"gain"] doubleValue];
   _faders[j].doubleValue=faderPosition(j,value);
-  _readouts[j].stringValue=mixReadout(j,value);
+  _faders[j].readout=mixReadout(j,value);
   _flags[j].state=[t[j?@"solo":@"mute"] boolValue];
  }
 }
@@ -585,6 +621,16 @@ enum class Axis { undecided, horizontal, vertical };
 -(void)prepareVisibleRows:(NSNotification*)note;
 @end
 static TrackList *scroll;
+static void bindSendColumns(){
+ NSMutableArray *columns=[NSMutableArray array];
+ for(NSDictionary *track in engine.project.tracks)
+  if([track[@"kind"] isEqual:@"return"])[columns addObject:@{@"id":track[@"id"],@"name":track[@"name"]}];
+ returnColumns=columns;
+ if(firstSend>=columns.count)firstSend=0;
+ nextSends.hidden=columns.count<=2;
+ ruler.needsDisplay=YES;
+ for(TrackStrip *strip in scroll.rows)[strip syncSends];
+}
 @implementation TrackList
 -(void)magnifyWithEvent:(NSEvent*)event{[ruler magnifyWithEvent:event];}
 -(instancetype)initWithFrame:(NSRect)frame{
@@ -704,8 +750,11 @@ static TrackList *scroll;
 }
 -(void)drawRect:(NSRect)rect{
  using namespace Layout;
- type(@"Track",15,4,muted);type(@"Mute / Solo",140,4,muted);
- type(@"Level · dB",sidebar+lane+12,4,muted);type(@"Pan",sidebar+lane+137,4,muted);
+ for(unsigned j=0;j<4;j++){
+  NSString *name=j==0?@"Gain":j==1?@"Pan":sendColumn(j-2)[@"name"];
+  NSRect box=mixerFace(j);box.origin.y=1;
+  RelayStyle::text(name,box,11,muted);
+ }
  NSRectClip(NSMakeRect(sidebar,0,lane,NSHeight(self.bounds)));
  Timeline view{_first,_duration};
  double step=view.division();

@@ -55,7 +55,6 @@ using namespace RelayStyle;
   CGFloat y=78+78*i;
   auto track=key(RelayKey::Track,(@[@"Ting",@"All Night",@"Serum Bass"])[i],
                  NSMakeRect(17,y+15,124,27),2,i==0);
-  track.trackNumber=[NSString stringWithFormat:@"%02d",i+1];
   key(RelayKey::Mute,@"M",NSMakeRect(144,y+16,26,25),3,i==1);
   key(RelayKey::Solo,@"S",NSMakeRect(175,y+16,26,25),3,i==2);
   for(int j=0;j<2;j++){

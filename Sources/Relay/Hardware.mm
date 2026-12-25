@@ -81,7 +81,7 @@ static void requestTransport(RelayKey key,PlayFrom from=PlayFrom::Selection){
 @end
 
 static NSString *mixReadout(BOOL pan,double value){
- if(pan)return fabs(value)<.01?@"C":[NSString stringWithFormat:@"%+.0f",50*value];
+ if(pan)return fabs(value)<.01?@"C":[NSString stringWithFormat:@"%@%.0f",value<0?@"L":@"R",50*fabs(value)];
  return value>0?[NSString stringWithFormat:@"%.1f",20*log10(value)]:@"−∞";
 }
 

@@ -97,6 +97,22 @@ pub struct Routes {
     latency: u32,
 }
 impl Routes {
+    /// An existing edge can change level without rebuilding delay lines or solo paths.
+    pub fn set_send_gain(&mut self, from: usize, to: usize, gain: f32) -> bool {
+        if !(gain > 0.0 && gain <= 1.0) {
+            return false;
+        }
+        let Some(stage) = self.stages.get_mut(from) else {
+            return false;
+        };
+        let Some(edge) = stage.sends.iter_mut().find(|edge| edge.to == to) else {
+            return false;
+        };
+        edge.gain = gain;
+        true
+    }
+
+
     pub fn compile(nodes: &[Node], sends: &[Send]) -> Option<Self> {
         let count = nodes.len();
         if count > TRACKS || sends.len() > count * count {
