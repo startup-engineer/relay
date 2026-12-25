@@ -419,7 +419,11 @@ static void checkRegionGestures(){
  assert(rows().count==2&&!rows()[0][@"color"]);
  [studio undoRegions:nil];
  assert(rows().count==1);
+ auto gapMenu=[lane menuForEvent:mouse(NSEventTypeRightMouseDown,60000)];
+ NSDictionary *placement=[gapMenu itemWithTitle:@"Place Audio File Here…"].representedObject;
+ assert([placement[@"edit"][@"startFrame"] unsignedIntValue]==60000);
  auto menu=[lane menuForEvent:mouse(NSEventTypeRightMouseDown,36000)];
+ assert(![menu itemWithTitle:@"Place Audio File Here…"]);
  [lane regionAction:[menu itemWithTitle:@"Duplicate into Next Gap"]];
  assert(rows().count==2);
  [lane regionAction:[[lane menuForEvent:mouse(NSEventTypeRightMouseDown,36000)] itemWithTitle:@"Delete Region"]];

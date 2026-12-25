@@ -27,9 +27,11 @@ inline RelayProject *importRegions(NSData *bytes){
    require(b<=ticks&&integerIn(r[@"startFrame"],0,UINT32_MAX)&&integerIn(r[@"lengthFrames"],1,UINT32_MAX)&&
            clock.frame(a)==[r[@"startFrame"] unsignedIntValue]&&clock.frame(b)-clock.frame(a)==[r[@"lengthFrames"] unsignedIntValue]&&
            integerIn(r[@"sourceOffsetFrames"],0,hz*120),@"Region ticks and frames disagree");
-   [regions addObject:@{@"id":r[@"id"]?:NSUUID.UUID.UUIDString,@"name":r[@"name"]?:t[@"name"],
+   NSMutableDictionary *item=[@{@"id":r[@"id"]?:NSUUID.UUID.UUIDString,@"name":r[@"name"]?:t[@"name"],
                         @"startFrame":r[@"startFrame"],@"lengthFrames":r[@"lengthFrames"],
-                        @"sourceOffsetFrames":r[@"sourceOffsetFrames"]}];
+                        @"sourceOffsetFrames":r[@"sourceOffsetFrames"]} mutableCopy];
+   if(r[@"source"])item[@"source"]=r[@"source"];
+   [regions addObject:item];
   }
   NSMutableDictionary *row=[[t dictionaryWithValuesForKeys:@[@"id",@"name",@"source",@"gain",@"pan",@"mute",@"solo"]] mutableCopy];
   row[@"kind"]=@"sample";row[@"regions"]=regions;

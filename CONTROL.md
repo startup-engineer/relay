@@ -213,13 +213,20 @@ Use `./relay project` for the revision, arrangement, track IDs, region selection
 and undo depth. `./relay track TRACK` also returns the sampler's arrangement
 and regions. A null region list means ordinary sampler mode. An empty list
 means a silent arrangement lane. Live chops and note clips remain additive.
-The source path belongs to the track. Region IDs are stable within a track.
+A region's optional absolute `source` path overrides the track source for
+that region alone. Omitted `source` uses the track's sampler file. Offsets are
+relative to the referenced file. IDs are stable within a track. Tracks with
+additional media report `regionSourceFrames` keyed by absolute path, in device
+frames. Decode failures for these sources return `media_error` and the path.
 
 ```sh
 ./relay regions-import "$rev" "/absolute/path/arrangement.json"
 ./relay wait "$operation"
 ./relay project
 # Use the latest revision for every write. Substitute your own track/region IDs.
+./relay regions-place drums "$rev" "/absolute/path/second.wav" '{"startFrame":88200,"sourceOffsetFrames":100,"lengthFrames":22050}'
+./relay wait "$operation"
+./relay project
 ./relay regions-edit "$rev" '{"gridTicks":240,"edits":[{"track":"drums","action":"split","region":"verse","atFrame":44100,"id":"tail"},{"track":"drums","action":"move","region":"tail","startFrame":88200}]}'
 ./relay regions-undo "$new_revision"
 ./relay project-save-as "$latest_revision" "/absolute/path/New.relayproject"
@@ -229,13 +236,31 @@ The wire operations use the same names. Import accepts `revision`, `path`
 and optional boolean `discard` (CLI `--discard`). It uses the project-open
 unsaved guard and asynchronous receipt. Successful import creates an unsaved
 project with no save target. Decode, validation or revision failure leaves the
-prior graph in place. The importer uses the absolute stem path only, ignoring
-sibling cut files. The JSON object requires integer bpm (30–300), ppq (960),
+prior graph in place. Only explicit `source` paths are decoded. Sibling cut
+files in `file` fields are ignored. The JSON object requires integer bpm (30–300), ppq (960),
 sampleRate (8000–192000), loopFrames, loopTicks, and 1–32 tracks. Each track
 has id, name, source, gain (0–1), pan (−1 to 1), boolean mute and solo, and
 an ordered regions array. Each entry has startFrame, lengthFrames,
-sourceOffsetFrames, startTick, durationTicks and optional id and name.
+sourceOffsetFrames, startTick, durationTicks and optional id, name and source.
 Both boundaries must match the rounded absolute tick positions.
+
+`regions-place TRACK REVISION PATH PATCH` returns an asynchronous operation.
+On the wire send `track`, `revision`, absolute `path` and `startFrame`.
+Optional fields are `sourceOffsetFrames` (default 0), `lengthFrames`, `id`
+and `name`. Coordinates use the arrangement sample rate. Without an existing
+loop the device rate applies and the new loop ends at the end of this region.
+Omit length to use the rest of the file up to the next region or loop end.
+Explicit lengths must fit. This switches off the full-source loop, preserves
+sampler mapping and live MIDI routing, and adds one undoable edit. Re-read
+the project after completion. Missing files, overlaps, invalid offsets and
+stale revisions leave the arrangement untouched.
+
+Projects store extra paths in version 4. Additional audio stays decoded in
+memory while referenced by the live arrangement or its undo history. Repeated
+placements share the same decoded extra file by exact absolute path. Each
+file has the sampler's two-minute limit. When the device rate differs,
+converted EOF can round one frame short. The renderer preserves the source
+start and fills fractional boundary shortages with silence.
 
 `regions-edit` takes `revision` and the patch fields at the top level.
 Set `loopFrames` to create or resize the shared loop (one hour maximum,
@@ -246,7 +271,7 @@ musical grid, default zero. Lengths and offsets are never snapped.
 
 | action | additional fields |
 | --- | --- |
-| add | startFrame, lengthFrames, optional sourceOffsetFrames (default 0), name and id |
+| add | startFrame, lengthFrames, optional sourceOffsetFrames (default 0), name, id and source (already loaded on this lane, use `regions-place` for new media) |
 | move | startFrame |
 | trim | startFrame and/or exclusive endFrame, preserving source alignment |
 | split | atFrame inside region, optional id for right side |

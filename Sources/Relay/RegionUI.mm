@@ -26,16 +26,11 @@ static double laneHeight(unsigned i){
  double scale=[self framesPerPoint];
  double at=fmod((p.x+_first*NSWidth(self.bounds)/_duration)*scale,plan.loop);
  *frame=regionFrame(lround(at),rate,[engine.project.arrangement[@"sampleRate"] doubleValue]);
- unsigned i=0;
- for(auto span:plan.spans){
-  if(at>=span.start&&at<span.end){
-   double handle=std::min(6*scale,(span.end-span.start)*.22);
-   *edge=at-span.start<handle?-1:span.end-at<handle?1:0;
-   return engine.project.tracks[_index][@"regions"][i];
-  }
-  ++i;
- }
- return nil;
+ auto it=plan.firstAfter(at);
+ if(it==plan.spans.end()||at<it->start)return nil;
+ double handle=std::min(6*scale,(it->end-it->start)*.22);
+ *edge=at-it->start<handle?-1:it->end-at<handle?1:0;
+ return engine.project.tracks[_index][@"regions"][it-plan.spans.begin()];
 }
 -(BOOL)beginRegion:(NSEvent*)event{
  pendingEdit=nil;dragSource=nil;
@@ -146,6 +141,8 @@ static double laneHeight(unsigned i){
    unsigned start=[other[@"startFrame"] unsignedIntValue];
    if(start>=at){end=start;break;}
   }
+  if(end>at)item(t[@"regions"]?@"Place Audio File Here…":@"Create Region from Audio File…",
+                  @{@"action":@"file",@"track":track,@"startFrame":@(at)});
   if(end>at)item(t[@"regions"]?@"Place Source Here":@"Convert to Audio Region",
        @{@"action":@"add",@"name":t[@"name"],@"track":track,@"startFrame":@(at),@"lengthFrames":@(std::min(length,end-at))});
  }
@@ -159,6 +156,15 @@ static double laneHeight(unsigned i){
 -(void)regionAction:(NSMenuItem*)sender{
  NSDictionary *q=sender.representedObject;
  NSDictionary *edit=q[@"edit"];
+ if([edit[@"action"] isEqual:@"file"]){
+  chooseFile(@"sample",^(NSString *path){
+   @try{
+    checkRevision([q[@"revision"] unsignedLongLongValue]);
+    placeRegion(@{@"track":edit[@"track"],@"path":path,@"startFrame":edit[@"startFrame"]},nil);
+   }@catch(NSException *e){showIssue(e.reason);}
+  });
+  return;
+ }
  submitRegionEdit(edit,[q[@"revision"] unsignedLongLongValue],engine.project.arrangement?nil:edit[@"lengthFrames"]);
 }
 @end

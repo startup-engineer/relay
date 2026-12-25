@@ -80,7 +80,7 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
   boundary(box,tone);
   [NSGraphicsContext restoreGraphicsState];
  };
- auto trace=[&](double start,WaveView source,NSRect band,double velocity,unsigned tone){
+ auto trace=[&](double start,WaveView source,NSRect band,double velocity,unsigned tone,const SampleData *asset=nullptr){
   double left=x(start),span=source.count/fpt*w/page.duration;
   if(left>=w||left+span<=0||span<=0)return;
   // Crop in frame space before generating the pixel envelope.
@@ -90,7 +90,7 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
   CGFloat inset=std::min(6.,NSHeight(band)*.12);
   NSRect box=NSMakeRect(left+span*skip/source.count,NSMinY(band)+inset,
                         span*(end-skip)/source.count,NSHeight(band)-2*inset);
-  auto path=stereoPath(sample,{source.start+skip,end-skip},box,scale,velocity);
+  auto path=stereoPath(asset?*asset:sample,{source.start+skip,end-skip},box,scale,velocity);
   [path drawWithColor:ink(tone)];
  };
  const bool arranged=plan&&plan->loop;
@@ -112,11 +112,12 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
    type(@"Short loop",8,NSMidY(band)-7,muted);
   }else page.cycles(length,true,[&](double start){
    if(arranged){
-    unsigned i=0;
-    for(auto span:plan->spans){
-     NSDictionary *r=rows[i++];
+    auto it=plan->firstAfter((first-start)*fpt);
+    for(;it!=plan->spans.end();++it){
+     const auto &span=*it;
      double a=start+span.start/fpt,b=start+span.end/fpt;
-     if(b<=first||a>=first+page.duration)continue;
+     if(a>=first+page.duration)break;
+     NSDictionary *r=rows[it-plan->spans.begin()];
      double left=round(x(a)*scale)/scale,right=round(x(b)*scale)/scale;
      if(right<=left)continue;
      NSRect box=NSMakeRect(left,0,right-left,NSHeight(band));
@@ -130,7 +131,7 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
                       10,foreground,true,NSFontWeightMedium,NSTextAlignmentLeft);
      auto audioBox=band;
      audioBox.origin.y+=labelHeight;audioBox.size.height-=labelHeight;
-     trace(a,{span.source,span.end-span.start},audioBox,1,foreground);
+     trace(a,{span.source,span.count},audioBox,1,foreground,span.asset);
      boundary(box,foreground);
      [NSGraphicsContext restoreGraphicsState];
     }
