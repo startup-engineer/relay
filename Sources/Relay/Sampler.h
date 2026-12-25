@@ -79,8 +79,9 @@ public:
     }
     void preview(unsigned i) {audition=int(i);}
     void stop() {silence=true;audition=-1;}
-    void sequence(unsigned key,unsigned velocity,unsigned offset) {
-        if(pending<capacity)hits[pending++]={offset,key,velocity,true};
+    enum class Gate : uint32_t { Sequence=1, Replay=2 };
+    void sequence(unsigned key,unsigned velocity,unsigned offset,Gate owner=Gate::Sequence) {
+        if(pending<capacity)hits[pending++]={offset,key,velocity,uint32_t(owner)};
         else stop();
     }
     void midi(unsigned status,unsigned key,unsigned velocity,unsigned offset) {

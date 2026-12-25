@@ -4,6 +4,7 @@ mod automation;
 mod clip;
 mod graph;
 mod midi_take;
+mod loop_replay;
 mod project;
 mod sampler;
 mod transport;

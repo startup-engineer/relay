@@ -459,6 +459,7 @@ Recording starts at the cursor or joins playback. Set range-loop before starting
 
 - **Replace** (initial mode) writes only the traversed interval, including rests. The last visit wins at each position. An entirely silent take is ignored.
 - **Overdub** layers all passes with existing MIDI. Coincident same-key attacks in the arrangement use the latest take velocity. Gates crossing the wrap split and retrigger.
+- In loop overdub, earlier passes play alongside the existing sequence without feeding the recorder. Replace silences armed MIDI sequences during the take. If preview exceeds its budget, `monitorOverload` is true and preview stops. Inspect `failed` separately for capture errors.
 - **Protect** keeps the earlier linear, empty-space-only workflow. It rejects active loops.
 
 Record-take and valid pending takes include startTick, lengthTicks, passes and notes with tick relative to the start of the continuous performance. Add startTick before wrapping into the reported loop. Only the most recent committed performance is retained in memory until project replacement or quit. Save persists the resulting clips. Relocating a pending take places every pass sequentially into empty space.
