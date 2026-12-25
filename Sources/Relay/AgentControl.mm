@@ -32,6 +32,7 @@ static unsigned trackIndex(NSDictionary *q){
  expect(i!=NSNotFound,@"not_found",@"Unknown track");
  return unsigned(i);
 }
+#include "ParameterControl.mm"
 #include "ColorControl.mm"
 #include "MidiControl.mm"
 #include "RegionControl.mm"
@@ -292,6 +293,10 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
    require(integerIn(q[@"id"],0,UINT32_MAX),@"Invalid parameter ID");
   if(q[@"revision"]&&![op hasPrefix:@"clip"])
    expect([projectRevision() isEqual:q[@"revision"]],@"conflict",@"Read project again before editing");
+  if([op isEqual:@"set"]){
+   require(engine.current()!=nullptr,@"Select an instrument track first");
+   return commitParameter(engine.selected(),[q[@"id"] unsignedIntValue],[q[@"value"] floatValue],{client});
+  }
   return legacyCommand(q,client);
  }
  expect([files containsObject:op]||[edits containsObject:op],@"unknown_command",@"Unknown command. Use commands for discovery.");

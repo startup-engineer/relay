@@ -810,6 +810,61 @@ static void checkMediaBudget(){
  puts("PASS: shared media accounting, eviction, savepoints and oversized actions");
 }
 
+// Use Apple's system sampler in-process, without opening a device or host.
+static void checkParameterHistory(){
+ AudioComponentDescription desc={kAudioUnitType_MusicDevice,kAudioUnitSubType_Sampler,kAudioUnitManufacturer_Apple,0,0};
+ auto component=AudioComponentFindNext(nullptr,&desc);
+ if(!component){puts("SKIP: Apple Sampler unavailable for AU parameter history");return;}
+ finishOperation(beginOperation(@{@"op":@"project-new",@"revision":revision(),@"discard":@YES}));
+ for(int i=0;i<2;++i){
+  auto track=std::make_unique<Track>(engine.nextID++);
+  auto &au=track->instrument;
+  au.plugin=@"AppleSampler";au.desc=desc;
+  check(AudioComponentInstanceNew(component,&au.unit),@"Test sampler");au.initUnit();
+  engine.appendTrack([RelayProject newTrack:au.plugin kind:@"instrument"],std::move(track));
+ }
+ [studio refresh];
+ NSString *first=engine.project.tracks[0][@"id"],*second=engine.project.tracks[1][@"id"];
+ auto &au=engine.voices[0]->instrument;
+ auto gain=kAUSamplerParam_Gain;
+ auto set=[&](int value){return @{@"op":@"set",@"track":first,@"id":@(gain),@"value":@(value),
+                                 @"revision":revision(),@"client":@"au-test"};};
+ auto undo=[](){return @{@"op":@"project-undo",@"revision":revision()};};
+ auto redo=[](){return @{@"op":@"project-redo",@"revision":revision()};};
+ success(@{@"op":@"select",@"track":first});
+ history.reset();history.saved=0;
+ float original=au.get(gain);
+ assert([success(set(-12))[@"value"] floatValue]==-12);
+ assert([projectState()[@"undoKind"] isEqual:@"parameter"]&&[projectState()[@"undoClient"] isEqual:@"au-test"]);
+ assert([trackState(first)[@"overrides"] count]==1);
+ NSString *before=revision();
+ success(set(-12));assert([revision() isEqual:before]);
+ rejected(set(-200));
+ success(@{@"op":@"select",@"track":second});
+ rejected(set(-3),@"conflict");
+ success(undo());
+ assert([engine.project.selected isEqual:second]&&au.get(gain)==original&&!au.edits.count&&!dirty);
+ success(redo());
+ assert(au.get(gain)==-12&&au.edits.count==1&&engine.voices[1]->instrument.get(gain)==original);
+ au.setParam(gain,-8); // native editor moved the control after our write
+ rejected(undo(),@"conflict");
+ assert(au.get(gain)==-8&&history.undo.count==1&&!history.redo.count);
+ au.setParam(gain,-12);
+ success(@{@"op":@"select",@"track":first});
+ success(@{@"op":@"save",@"slot":@"AUGain"});
+ success(@{@"op":@"track-rename",@"track":second,@"revision":revision(),@"name":@"Renamed"});
+ success(set(-6));success(undo());assert(au.get(gain)==-12&&au.edits.count==1);
+ success(redo());assert(au.get(gain)==-6);
+ rejected(@{@"op":@"restore",@"slot":@"Missing"});
+ assert(history.undo.count==3);
+ success(@{@"op":@"restore",@"slot":@"AUGain"});
+ assert(history.undo.count==1&&au.get(gain)==-12);
+ success(undo());assert(au.get(gain)==-12&&!history.undo.count);
+ success(set(-4));assert(!history.redo.count);
+ success(undo());assert(au.get(gain)==-12&&au.edits.count==1);
+ puts("PASS: Apple AU parameter history, override membership, focus, native edits and preset boundary");
+}
+
 int main(){@autoreleasepool{
  [NSApplication sharedApplication];
  engine.project=[RelayProject new];studio=[Studio new];NSApp.delegate=studio;
@@ -839,6 +894,7 @@ int main(){@autoreleasepool{
   checkTrackHistory(dir);
   checkMissingInstrument();
   checkMediaBudget();
+  checkParameterHistory();
  }@finally{
   engine.shutdown();
   assert([files removeItemAtPath:dir error:nil]);
