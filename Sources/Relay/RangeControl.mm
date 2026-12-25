@@ -64,7 +64,7 @@ static void startAudition(){
  refreshRangeUI();
 }
 
-[[maybe_unused]] static void rangeAction(NSString *action){
+static void rangeAction(NSString *action){
  expect(!fileOperationPending(),@"busy",@"Wait for the active file operation");
  if([action isEqual:@"clear"]){clearAudition();clearRange();return;}
  if([action isEqual:@"loop"]){

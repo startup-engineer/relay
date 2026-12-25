@@ -81,7 +81,7 @@ static void commitMidi(unsigned i,NSDictionary *lane,NSString *focus,HistoryEdit
 #include "PianoRoll.mm"
 static NSDictionary *lastExternalAction();
 #include "Diagnostics.mm"
-@interface Studio:NSObject<NSApplicationDelegate,NSWindowDelegate>{
+@interface Studio:NSObject<NSApplicationDelegate,NSWindowDelegate,NSMenuItemValidation>{
  TransportClock *clockLabel;
  NSTextField *speed;
  MidiIndicator *midiLight;
@@ -214,10 +214,7 @@ static void finishSave(NSString *path,NSData *data){
 #include "ColorUI.mm"
 #include "RegionUI.mm"
 #include "MidiUI.mm"
-static void refreshRangeUI(){
- ruler.needsDisplay=YES;
- for(TrackStrip *strip in scroll.rows)strip.wave.needsDisplay=YES;
-}
+#include "RangeUI.mm"
 static void redrawTheme(NSView *view){
  if([view isKindOfClass:RelayLabel.class]){
   RelayLabel *field=(RelayLabel*)view;
@@ -435,7 +432,9 @@ static void redrawTheme(NSView *view){
  @try{replayEdit(true);}
  @catch(NSException *e){showIssue(e.reason);NSBeep();}
 }
+-(void)editRange:(NSMenuItem*)item{performRangeAction(item.representedObject);}
 -(BOOL)validateMenuItem:(NSMenuItem*)item{
+ if(item.action==@selector(editRange:))return validateRangeItem(item);
  if(item.action==@selector(undoArrangement:)||item.action==@selector(redoArrangement:)){
   auto stack=item.action==@selector(undoArrangement:)?history.undo:history.redo;
   return stack.count&&!fileOperationPending()&&![mainWindow.firstResponder isKindOfClass:NSText.class];
@@ -472,6 +471,17 @@ static void redrawTheme(NSView *view){
 @interface RelayProjectWindow:NSWindow
 @end
 @implementation RelayProjectWindow
+// The window can receive Escape before the Edit menu. Reserve the button's
+// Panic shortcut for the case where there is no range or loop to dismiss.
+-(BOOL)performKeyEquivalent:(NSEvent*)event{
+ if((rangeSelection||auditionLoop||rangePreview)&&[event.charactersIgnoringModifiers isEqual:@"\033"]&&
+    !(event.modifierFlags&(NSEventModifierFlagCommand|NSEventModifierFlagOption|NSEventModifierFlagControl|NSEventModifierFlagShift))){
+  if(self.attachedSheet||[self.firstResponder isKindOfClass:NSText.class])return NO;
+  if(!event.isARepeat)performRangeAction(@"clear");
+  return YES;
+ }
+ return [super performKeyEquivalent:event];
+}
 -(void)sendEvent:(NSEvent*)event{
  if(!motions.empty()&&(event.type==NSEventTypeLeftMouseDown||event.type==NSEventTypeLeftMouseDragged||
                        event.type==NSEventTypeScrollWheel||event.type==NSEventTypeMagnify)){
@@ -707,6 +717,8 @@ static int desktopMain(){
  [edit.submenu addItemWithTitle:@"Undo Project Edit" action:@selector(undoArrangement:) keyEquivalent:@"z"].target=studio;
  auto redo=[edit.submenu addItemWithTitle:@"Redo Project Edit" action:@selector(redoArrangement:) keyEquivalent:@"z"];
  redo.target=studio;redo.keyEquivalentModifierMask=NSEventModifierFlagCommand|NSEventModifierFlagShift;
+ [edit.submenu addItem:NSMenuItem.separatorItem];
+ addRangeItems(edit.submenu);
  [edit.submenu addItem:NSMenuItem.separatorItem];
  [edit.submenu addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
  [edit.submenu addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];

@@ -240,6 +240,11 @@ static bool interpolatingScale=false;
  unsigned imageTempo;
  NSDictionary *dragSource,*pendingEdit;
  NSDictionary *midiDrag;
+ Playhead *rangeTint;
+ NSEvent *rangeDown;
+ NSString *rangeToken;
+ uint64_t rangeAnchor,rangeEnd;
+ unsigned rangeGrid;
  double midiOrigin,midiDown;
  NSNumber *midiDestination;
  double downX,previewStart,previewEnd;
@@ -254,7 +259,16 @@ static bool interpolatingScale=false;
 @property BOOL quiet;
 @property BOOL pendingDisplay;
 @end
+@interface ClipLane (RangeEditing)
+-(BOOL)beginRange:(NSEvent*)event;
+-(void)dragRange:(NSEvent*)event;
+-(void)finishRange:(NSEvent*)event;
+-(void)syncRange;
+-(void)cancelRange;
+@end
+static void drawRangeRuler(Timeline view);
 @interface ClipLane (RegionEditing)
+-(NSDictionary*)hitRegion:(NSPoint)p frame:(unsigned*)frame edge:(int*)edge repeat:(uint64_t*)repeat;
 -(BOOL)beginRegion:(NSEvent*)event;
 -(void)dragRegion:(NSEvent*)event;
 -(void)finishRegion;
@@ -263,6 +277,7 @@ static bool interpolatingScale=false;
 -(void)regionAction:(NSMenuItem*)sender;
 @end
 @interface ClipLane (MidiEditing)
+-(NSDictionary*)midiPart:(NSPoint)p;
 -(BOOL)beginMidi:(NSEvent*)event;
 -(void)dragMidi:(NSEvent*)event;
 -(void)finishMidi;
@@ -276,7 +291,10 @@ static bool interpolatingScale=false;
 }
 -(NSInteger)tag{return _index;}
 -(void)mouseDown:(NSEvent*)e{
- if(_index>=engine.voices.size())return;
+ if(_index>=engine.voices.size()||[self beginRange:e])return;
+ [self selectAt:e];
+}
+-(void)selectAt:(NSEvent*)e{
  if([self beginMidi:e]||[self beginRegion:e])return;
  auto target=NSApp.delegate;
  [NSApp sendAction:@selector(selectRow:) to:target from:self];
@@ -296,10 +314,10 @@ static bool interpolatingScale=false;
  }
 }
 -(void)mouseDragged:(NSEvent*)e{
- if(midiDrag)[self dragMidi:e];else if(dragSource)[self dragRegion:e];
+ if(rangeDown)[self dragRange:e];else if(midiDrag)[self dragMidi:e];else if(dragSource)[self dragRegion:e];
 }
 -(void)mouseUp:(NSEvent*)e{
- if(midiDrag)[self finishMidi];else if(dragSource)[self finishRegion];
+ if(rangeDown)[self finishRange:e];else if(midiDrag)[self finishMidi];else if(dragSource)[self finishRegion];
 }
 -(NSMenu*)menuForEvent:(NSEvent*)event{return [self regionMenu:event];}
 -(void)clearImages{
@@ -432,7 +450,7 @@ static NSMenu *colorMenu(NSString *track,NSString *region,bool clip);
  _meter.wantsLayer=YES;_meter.index=i;_meter.toolTip=@"Stereo peak after level and pan, dBFS";[self addSubview:_meter];
  _wave=[[ClipLane alloc]initWithFrame:NSMakeRect(sidebar,0,lane,row)];
  _wave.index=i;
- _wave.wantsLayer=YES;_wave.toolTip=@"Select track · Double-click to edit notes";[self addSubview:_wave];
+ _wave.wantsLayer=YES;_wave.toolTip=@"Shift-drag to select across tracks · Add Option for free timing · Double-click to edit notes";[self addSubview:_wave];
  return self;
 }
 // Keep each lane and selection key addressable for keyboard navigation.
@@ -489,7 +507,7 @@ static NSMenu *colorMenu(NSString *track,NSString *region,bool clip);
  auto &v=*engine.voices[_wave.index];
  auto t=engine.project.tracks[_wave.index];
  _selectKey.trackColor=TrackColors::base(t);_selectKey.needsDisplay=YES;
- _wave.toolTip=v.regions.loop?@"Drag to move or trim · Double-click to split · Option bypasses snap · Right-click for actions":@"Select track · Double-click to edit notes";
+ _wave.toolTip=v.regions.loop?@"Drag to move or trim · Shift-drag to select a range · Double-click to split · Option bypasses snap":@"Shift-drag to select across tracks · Add Option for free timing · Double-click to edit notes";
  bool arranged=v.regions.loop!=0;
  if(_source.hidden!=arranged){
   _source.hidden=arranged;
@@ -702,6 +720,7 @@ static TrackList *scroll;
     [NSString stringWithFormat:@"%u.%u.%u",bar,beat,part];
   type(label,x+5,3,muted);
  }
+ drawRangeRuler(view);
 }
 -(void)showTick:(double)now force:(BOOL)force{
  using namespace Layout;
@@ -722,6 +741,7 @@ static TrackList *scroll;
    wave.quiet=quietLane(*engine.voices[wave.index],solo);
    bool moved=wave.first!=_first;
    wave.first=_first;wave.duration=_duration;
+   [wave syncRange];
    if(moved||![wave pageIsCurrent]){
     wave.pendingDisplay=!NSIntersectsRect(visible,strip.frame);
     if(!wave.pendingDisplay)wave.needsDisplay=YES;
