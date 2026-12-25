@@ -12,6 +12,15 @@ Rust is the only engine. The desktop bundle and CLI host commands use the same e
 
 Use **⌘Z** and **⇧⌘Z** for [project undo and redo](CONTROL.md#arrangement-history), including track creation and removal, tempo and agent parameter changes. Restoring an instrument loads a fresh instance in the background. Keep the session open to retain its history. Changes made inside the native plug-in editor do not create undo steps.
 
+## Record MIDI
+
+1. Add an instrument or sampler. Click the round **Arm** control beside Solo. Command-click additional arms to layer tracks. Arming selects the track. Selecting another track leaves the armed inputs alone.
+2. Choose an empty section of the timeline. Turn off **Audition Loop** with ⌘L if active. A repeating MIDI track needs **Play MIDI Lane Once** before a linear take can be placed. For an older single clip, choose **Arrange MIDI Clip** first.
+3. Press **F9** or click the transport’s record circle. Recording begins at the cursor or joins playback. Play a connected MIDI keyboard. The header counts note attacks.
+4. Press **F9** again to finish and keep playing, or use Pause, Space or Stop to finish with transport. Double-click a recorded clip to edit it. Undo reverses the whole take across tracks.
+
+A collision leaves the take pending. Pause, move the playhead to free space and choose **At cursor**. **Retry** uses the original position. **Discard** requires confirmation. Resolve the take before saving or closing. Recording is linear. Loop passes, overdub, pitch bends and controller lanes are future work. Sustain is reflected in note lengths. See [MIDI recording commands](CONTROL.md#midi-recording).
+
 ## Desktop appearance
 
 Relay bundles IBM Plex Mono Medium and SemiBold under the [SIL Open Font License](Resources/Fonts/OFL.txt). The desktop starts with the Mac appearance. Use the sun or moon to switch and remember a preference. Select **Sampler** or **Sequencer** to open the detail view. Drag Pan horizontally from −50 to +50 or double-click to center it. The control API keeps its normalized −1 to +1 range.

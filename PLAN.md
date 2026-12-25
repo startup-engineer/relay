@@ -2,9 +2,9 @@
 
 [Product roadmap](ROADMAP.md) · [Control API](CONTROL.md) · [Arrangement edit contract](docs/arrangement-edits.md)
 
-## Checkpoint after automation
+## Checkpoint after linear MIDI recording
 
-Main at `4e9dea3` includes the [device chain](docs/device-chains.md) and all four [automation phases](docs/automation.md). Rust is the sole engine. AppKit, Core Audio, Core MIDI and AUv2 integration remain in the macOS host. Keep producer and agent workflows on the same project, revision and undo path.
+Relay includes the [device chain](docs/device-chains.md) and all four [automation phases](docs/automation.md). Rust is the sole engine. AppKit, Core Audio, Core MIDI and AUv2 integration remain in the macOS host. Keep producer and agent workflows on the same project, revision and undo path.
 
 Switchback verification covered six lanes across two tracks, seek, playback, save and reopen. Gain, pan and send ran at sample resolution. ValhallaVintageVerb accepted scheduled ramps. AULowpass and Decapitator updated per block. Master output was nonzero with no reported render errors or overruns. This check did not evaluate sound quality or physical MIDI input.
 
@@ -23,9 +23,11 @@ Six alternating runs informed the comparisons. The candidate missed no deadlines
 
 ### 1. Record MIDI takes
 
-Start [#30](https://github.com/startup-engineer/relay/issues/30) with one armed track. Define how the input source, track ID, transport position and loop pass identify a take. Keep arming independent of UI selection. Expose record, stop, cancel and status through the desktop and control API.
+The MIDI portion of [#30](https://github.com/startup-engineer/relay/issues/30) shipped in four phases. [Routing](https://github.com/startup-engineer/relay/pull/81) separates arm from selection. [Rust capture](https://github.com/startup-engineer/relay/pull/82) records each physical event once at its render offset. [Placement](https://github.com/startup-engineer/relay/pull/83) validates every destination before publishing one undoable edit. The [desktop](README.md#record-midi) and [agent controls](CONTROL.md#midi-recording) share the take lifecycle.
 
-Capture timestamped events into bounded storage. Build the clip outside the callback and commit it as one undoable edit. Specify how overlapping clips and incomplete takes are handled before publishing any material. Test held notes, sustain, disconnect, loop boundaries, cancellation, conflicting edits and save/reopen. Compare recorded timing with the input timestamps.
+A virtual CoreMIDI source drove Serum2 and a sampler simultaneously. Both clips preserved note timing, velocity and sustain through undo, redo, save, reopen and replay. The soloed instrument produced a nonzero master signal. Hardware keyboard feel and subjective audio quality remain unverified.
+
+Follow-up work includes loop passes, overdub, source and channel filtering, richer controller data, recording latency calibration and recovery across process interruption. Keep the current pending take safe on placement conflicts. Before supporting loop recording, define how each pass maps to a take and how producers choose or layer passes.
 
 ### 2. Record audio takes
 

@@ -46,6 +46,12 @@ static void checkRecording(NSString *dir,NSString *sample){
  // Existing clips cannot be partially overwritten by a failed batch.
  auto before=engine.project.document;
  success(@{@"op":@"seek",@"tick":@960});
+ auto selection=success(@{@"op":@"range-select",@"revision":revision(),@"tracks":@[a],@"startTick":@0,@"endTick":@3840});
+ NSString *token=selection[@"rangeSelection"][@"selectionId"];
+ success(@{@"op":@"range-loop",@"revision":revision(),@"selectionId":token,@"enabled":@YES});
+ rejected(cmd(@"record-start"),@"invalid_request");
+ success(@{@"op":@"range-loop",@"revision":revision(),@"selectionId":token,@"enabled":@NO});
+ success(@{@"op":@"seek",@"tick":@960});
  auto stale=cmd(@"record-cancel");
  success(cmd(@"record-start"));
  rejected(stale,@"conflict");

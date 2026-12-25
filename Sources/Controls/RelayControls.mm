@@ -95,7 +95,7 @@ void meter(NSRect rect,double left,double right){
 using namespace RelayStyle;
 
 static bool isTransport(RelayKey role){
- return role==RelayKey::Play||role==RelayKey::Pause||role==RelayKey::Stop;
+ return role==RelayKey::Record||role==RelayKey::Play||role==RelayKey::Pause||role==RelayKey::Stop;
 }
 
 // The transport is a group of commands. Only the transport model selects
@@ -105,7 +105,7 @@ static bool isTransport(RelayKey role){
 @implementation RelayKeyCell
 -(NSInteger)nextState{
  RelayButton *button=(RelayButton*)self.controlView;
- return button&&isTransport(button.role)?self.state:[super nextState];
+ return button&&(isTransport(button.role)||button.role==RelayKey::Arm)?self.state:[super nextState];
 }
 @end
 
@@ -131,6 +131,16 @@ static bool isTransport(RelayKey role){
  bool transport=isTransport(_role);
  bool on=(!transport&&self.highlighted)||(_role!=RelayKey::Action&&self.state==NSControlStateValueOn);
  unsigned color=self.enabled?Text:Secondary;
+ if(_role==RelayKey::Arm||_role==RelayKey::Record){
+  const bool strip=_role==RelayKey::Arm;
+  unsigned red=dark()?0xff6661:0xc63b39;
+  if(strip)fill(r,on?red:Rule,on?4:2);
+  else if(on)fill(r,red,NSHeight(r)/2);
+  CGFloat radius=strip?4:8;
+  [ink(on?Surface:strip?Secondary:red)setFill];
+  [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(NSMidX(r)-radius,NSMidY(r)-radius,2*radius,2*radius)]fill];
+  return;
+ }
  if(_role==RelayKey::Track){
   text(self.title,r,12,color,true,NSFontWeightMedium,NSTextAlignmentLeft,-.35);
   return;

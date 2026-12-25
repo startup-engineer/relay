@@ -294,6 +294,7 @@ static void armTrack(NSDictionary *q){
  }
  if(changed){engine.publishArms();++documentRevision;}
  if(on)[studio focusRow:index];
+ syncRecordingUI();
 }
 static id dispatchDesktop(NSDictionary *q,NSString *client){
  NSString *op=textField(q,@"op");

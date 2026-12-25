@@ -35,8 +35,9 @@ static RelayKey selectedTransportKey(Transport::Mode mode){
 enum class PlayFrom { Selection, Cursor };
 static void requestTransport(RelayKey key,PlayFrom from=PlayFrom::Selection){
  if(isRecording()&&(key==RelayKey::Stop||key==RelayKey::Pause)){
-  stopRecordingForTransport();
-  if(isRecording())return; // Could not acquire exclusive access. Keep the clock running.
+  stopRecordingForTransport(key);
+  [header syncMode];
+  return;
  }
  switch(key){
   case RelayKey::Play:{
@@ -59,6 +60,7 @@ static void requestTransport(RelayKey key,PlayFrom from=PlayFrom::Selection){
  for(NSView *v in self.subviews){
   if(![v isKindOfClass:RelayButton.class])continue;
   RelayButton *key=(RelayButton*)v;
+  if(key.role==RelayKey::Record)continue; // Recording and playback can both be active.
   if(key.role==RelayKey::Play)key.hidden=selected==RelayKey::Play;
   if(key.role==RelayKey::Pause)key.hidden=selected!=RelayKey::Play;
   BOOL active=key.role==selected;
