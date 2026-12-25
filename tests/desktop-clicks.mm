@@ -528,11 +528,15 @@ static void checkRegionGestures(){
  auto source=findKey(strip,RelayKey::Action,0);
  auto name=findKey(strip,RelayKey::Track,0);
  assert(source&&name&&!source.hidden);
+ NSRect originalName=name.frame;
+ assert(NSMaxX(strip.meter.frame)<NSMinX(lane.frame)&&NSHeight(strip.meter.frame)>NSWidth(strip.meter.frame));
+ assert(NSMaxX(lane.frame)==NSWidth(strip.bounds));
+ for(NSView *view in strip.subviews)if(view!=lane)assert(NSMaxX(view.frame)<=NSMinX(lane.frame));
  assert(NSHeight(lane.frame)==NSHeight(strip.bounds));
  auto initial=engine.project.document;
  auto action=@{@"action":@"add",@"track":track,@"id":@"a",@"startFrame":@12000,@"lengthFrames":@24000};
  assert(submitRegionEdit(action,documentRevision,@96000));
- assert(source.hidden&&NSMidY(name.frame)==NSMidY(strip.bounds));
+ assert(source.hidden&&NSWidth(name.frame)>NSWidth(originalName)&&NSMaxY(name.frame)<=NSMinY(mixerFace(0)));
  assert(arrangementLength()==3840);
  [ruler zoomControl:nil];
  assert(lane.duration==3840);
@@ -587,7 +591,9 @@ static void checkRegionGestures(){
  auto raster=laneBitmap(lane.bounds.size,2,[&]{[lane paintPage:2 at:0];});
  auto pixels=CGDataProviderCopyData(CGImageGetDataProvider(raster));
  auto alpha=[&](unsigned x){return CFDataGetBytePtr(pixels)[60*CGImageGetBytesPerRow(raster)+4*x+3];};
- assert(alpha(31)==0&&alpha(213)==255&&alpha(617)==0);
+ // Sample inside the gaps, clear of the beat-grid lines.
+ auto pixel=[&](unsigned frame){return unsigned(round(CGImageGetWidth(raster)*frame/96000.));};
+ assert(alpha(pixel(5300))==0&&alpha(pixel(23000))==255&&alpha(pixel(41000))==0);
  CFRelease(pixels);CGImageRelease(raster);
  drag(24000,35700);
  assert(!engine.transport.position());
@@ -610,8 +616,8 @@ static void checkRegionGestures(){
  assert([rows()[0][@"color"] isEqual:@"#112233"]&&!rows()[1][@"color"]);
  raster=laneBitmap(lane.bounds.size,2,[&]{[lane paintPage:2 at:0];});
  pixels=CGDataProviderCopyData(CGImageGetDataProvider(raster));
- for(unsigned x=504;x<=510;x++)assert(alpha(x)==255);
- // A 42-point clip must still render a name when zoomed out.
+ for(unsigned x=pixel(36000)-3;x<=pixel(36000)+3;x++)assert(alpha(x)==255);
+ // A short clip must still render a name when zoomed out.
  assert(submitRegionEdit(@{@"action":@"rename",@"track":track,@"region":@"a",
                            @"name":@"Afterglow extended take"},documentRevision));
  auto renamed=laneBitmap(lane.bounds.size,2,[&]{[lane paintPage:2 at:0];});
@@ -637,7 +643,7 @@ static void checkRegionGestures(){
  assert([result[@"regionSelection"][@"track"] isEqual:track]&&[engine.project.selected isEqual:route]);
  while(history.undo.count)[studio undoArrangement:nil];
  assert([engine.project.document isEqual:initial]&&!engine.voices[0]->regions.loop);
- assert(!source.hidden&&NSMidY(name.frame)<NSMidY(source.frame));
+ assert(!source.hidden&&NSEqualRects(name.frame,originalName));
  [ruler setViewport:Timeline{}];dirty=NO;mainWindow.documentEdited=NO;
  puts("PASS: clip cue via Play and Space, repeated regions, explicit seek override, uninterrupted selection");
  puts("PASS: region gaps, snapped drag, both trims, double-click split, menu duplicate/delete, undo and MIDI isolation");
@@ -868,8 +874,8 @@ int main(){@autoreleasepool{
  editTrack(@{@"op":@"track-mix",@"gain":@0.5,@"pan":@-0.25,@"mute":@NO,@"solo":@NO,@"loop":@YES},1);
  assert([loop.title isEqual:@"Loop on"]);
  assert(!findKey(strip,RelayKey::Mute,2).state&&!findKey(strip,RelayKey::Solo,3).state);
- assert([[(NSTextField*)[strip viewWithTag:1000] stringValue] isEqual:mixReadout(false,0.5)]);
- assert([[(NSTextField*)[strip viewWithTag:1001] stringValue] isEqual:mixReadout(true,-0.25)]);
+ assert([[(RelayFader*)[strip viewWithTag:2] readout] isEqual:mixReadout(false,0.5)]);
+ assert([[(RelayFader*)[strip viewWithTag:3] readout] isEqual:mixReadout(true,-0.25)]);
  editTrack(@{@"op":@"track-rename",@"name":@"Test"},1);
  assert([findKey(strip,RelayKey::Track,1).title isEqual:@"Test"]);
  editTrack(@{@"op":@"sampler-set",@"divisions":@4},1);

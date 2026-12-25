@@ -72,16 +72,23 @@ void counter(NSString *value,NSRect rect){
  text(value,rect,16,Text,true,NSFontWeightRegular,NSTextAlignmentCenter,-.45);
 }
 void meter(NSRect rect,double left,double right){
- const CGFloat gap=2;
- rect.size.height=(rect.size.height-gap)/2;
+ bool vertical=NSHeight(rect)>NSWidth(rect);
+ if(vertical)rect.size.width=(rect.size.width-1)/2;
+ else rect.size.height=(rect.size.height-2)/2;
  for(double value:{left,right}){
   [ink(Rule)setFill];NSRectFill(rect);
   NSRect level=rect;
-  level.size.width*=std::clamp(value,0.,1.);
-  if(level.size.width>0){
-   [ink(value>=1?0xcd403c:Secondary)setFill];NSRectFill(level);
+  double amount=std::clamp(value,0.,1.);
+  if(vertical){
+   level.size.height*=amount;
+   level.origin.y=NSMaxY(rect)-level.size.height;
+   rect.origin.x+=rect.size.width+1;
+  }else{
+   level.size.width*=amount;
+   rect.origin.y+=rect.size.height+2;
   }
-  rect.origin.y+=rect.size.height+gap;
+  [ink(value>=1?0xcd403c:vertical?(dark()?0x66d4c3:0x00786e):Secondary)setFill];
+  NSRectFill(level);
  }
 }
 }
@@ -125,11 +132,7 @@ static bool isTransport(RelayKey role){
  bool on=(!transport&&self.highlighted)||(_role!=RelayKey::Action&&self.state==NSControlStateValueOn);
  unsigned color=self.enabled?Text:Secondary;
  if(_role==RelayKey::Track){
-  [ink(_trackColor)setFill];
-  CGFloat heights[]={5,13,20,9,14,6};
-  for(int i=0;i<6;i++)NSRectFill(NSMakeRect(NSMinX(r)+4+i*3,NSMidY(r)-heights[i]/2,2,heights[i]));
-  r.origin.x+=24;r.size.width-=24;
-  text(self.title,NSInsetRect(r,5,0),13,color,true,NSFontWeightMedium,NSTextAlignmentLeft,-.35);
+  text(self.title,r,12,color,true,NSFontWeightMedium,NSTextAlignmentLeft,-.35);
   return;
  }
  if(!transport){
@@ -137,8 +140,9 @@ static bool isTransport(RelayKey role){
   if(on){
    fill(r,mix?(_role==RelayKey::Mute?0xc63b39:0xf4c34d):Selected,4);
    if(mix)color=_role==RelayKey::Mute?0xffffff:0x382803;
-  }else if(mix)color=Secondary;
-  text(self.title,r,12,color,false,mix?NSFontWeightSemibold:NSFontWeightMedium);
+  }else if(mix){fill(r,Rule,2);color=Text;}
+  if(_compactTitle&&self.contentTintColor)color=Accent;
+  text(_compactTitle?:self.title,r,mix||_compactTitle?11:12,color,false,mix?NSFontWeightSemibold:NSFontWeightMedium);
   return;
  }
  if(_role!=RelayKey::Stop){fill(r,Text,NSHeight(r)/2);color=Surface;}
@@ -167,7 +171,6 @@ static bool isTransport(RelayKey role){
 -(void)drawBarInside:(NSRect)rect flipped:(BOOL)flipped{
  auto b=self.controlView.bounds;
  double y=_pan?NSMaxY(b)-4:NSMidY(b)-1;
- if(((RelayFader*)self.controlView).overMeter)return;
  fill(NSMakeRect(0,y,NSWidth(b),2),Rail);
  if(_pan){
   double x=NSMidX([self knobRectFlipped:flipped]);
@@ -179,21 +182,50 @@ static bool isTransport(RelayKey role){
 }
 @end
 @implementation RelayFader
+-(void)drawRect:(NSRect)dirty{
+ if(!_readout){[super drawRect:dirty];return;}
+ NSRect box=self.bounds;
+ bool pan=((RelayFaderCell*)self.cell).pan;
+ unsigned color=_sendTarget&&self.doubleValue>0?(dark()?0x66d4c3:0x00786e):Text;
+ fill(box,CanvasFill,2);
+ double width=NSWidth(box);
+ double x=width*std::clamp((self.doubleValue+_visualOffset-self.minValue)/(self.maxValue-self.minValue),0.,1.);
+ double base=pan?width/2:0;
+ CGFloat y=self.isFlipped?NSMaxY(box)-2:0;
+ fill(NSMakeRect(0,y,width,2),Rule);
+ fill(NSMakeRect(std::min(base,x),y,std::max(pan?1.:0.,fabs(x-base)),2),color);
+ text(_readout,box,11,color,true);
+}
+-(void)setReadout:(NSString*)value{
+ if([_readout isEqual:value])return;
+ _readout=[value copy];self.needsDisplay=YES;
+}
 -(void)mouseDown:(NSEvent*)event{
  _editGesture=[NSObject new];
  @try{[self trackFader:event];}
  @finally{_editGesture=nil;}
 }
 -(void)trackFader:(NSEvent*)event{
- if(!((RelayFaderCell*)self.cell).pan||!self.enabled){[super mouseDown:event];return;}
+ if(!_readout||!self.enabled){[super mouseDown:event];return;}
  if(event.clickCount==2){
   self.doubleValue=0;[self sendAction:self.action to:self.target];return;
  }
- double origin=event.locationInWindow.x,start=self.doubleValue;
+ NSPoint origin=event.locationInWindow;
+ // Lock the first direction for the whole gesture so diagonal drift
+ // cannot reverse an adjustment. Shift changes sensitivity incrementally.
+ NSInteger axis=0;
+ double position=self.doubleValue;
  while(self.window){
   NSEvent *next=[self.window nextEventMatchingMask:NSEventMaskLeftMouseDragged|NSEventMaskLeftMouseUp];
   if(!next||next.type==NSEventTypeLeftMouseUp)break;
-  double value=std::clamp(round(start+(next.locationInWindow.x-origin)/2),-50.,50.);
+  NSPoint point=next.locationInWindow;
+  double dx=point.x-origin.x,dy=point.y-origin.y;
+  origin=point;
+  if(!axis&&(dx||dy))axis=fabs(dx)>fabs(dy)?1:2;
+  double delta=axis==1?dx:dy;
+  double scale=(next.modifierFlags&NSEventModifierFlagShift)?.05:.5;
+  position=std::clamp(position+delta*scale,self.minValue,self.maxValue);
+  double value=((RelayFaderCell*)self.cell).pan?round(position):round(position*10)/10;
   if(value!=self.doubleValue){self.doubleValue=value;[self sendAction:self.action to:self.target];}
  }
 }

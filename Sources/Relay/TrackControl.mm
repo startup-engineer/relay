@@ -36,6 +36,7 @@ static void renameTrack(unsigned i,NSString *name,HistoryEdit edit){
   renameTrack(trackIndex(e.entry),e.entry[@"values"][@"name"],e);
  });
  [scroll.rows[i] showName:name];
+ if(engine.voices[i]->isReturn)bindSendColumns();
  if(engine.selected()==i){[editorPanel bindSelection];refreshDevices();}
 }
 static void reorderTrack(unsigned i,unsigned to,HistoryEdit edit){

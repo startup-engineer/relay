@@ -4,6 +4,18 @@ static void submitSend(NSDictionary *command){
  NSDictionary *result=desktopCommand(command);
  if(result[@"error"]){showIssue(result[@"error"]);NSBeep();}
 }
+@implementation TrackStrip (SendEditing)
+-(void)adjustSend:(RelayFader*)slider{
+ unsigned i=self.wave.index;
+ if(i>=scroll.rows.count||scroll.rows[i]!=self)return;
+ @try{
+  editSend(@{@"track":engine.project.tracks[i][@"id"],@"target":slider.sendTarget,
+             @"gain":@(slider.doubleValue/100.)},{nil,nil,false,slider.editGesture});
+ }@catch(NSException *error){
+  [self syncSends];showIssue(error.reason);
+ }
+}
+@end
 @implementation Studio (SendEditing)
 -(void)applySendItem:(NSMenuItem*)item{submitSend(item.representedObject);}
 -(void)promptSendItem:(NSMenuItem*)item{

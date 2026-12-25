@@ -253,6 +253,8 @@ static void redrawTheme(NSView *view){
  auto timing=uiStats.measure(DesktopStats::Refresh);
  cancelMotion();
  scroll.rows=nil; // Ignore bounds notifications until the new document is positioned.
+ if(pages)firstSend=0;
+ bindSendColumns();
  if(pages){ruler.following=NO;[ruler setViewport:Timeline{}];}
  [header syncMode];
  titleLabel.stringValue=currentPath?currentPath.lastPathComponent.stringByDeletingPathExtension:@"Untitled session";
@@ -340,14 +342,15 @@ static void redrawTheme(NSView *view){
  redrawTheme(mainWindow.contentView);
 }
 -(void)loops:(RelayButton*)key{requestTransport(key.role);}
+-(void)pageSends:(id)sender{
+ firstSend+=2;
+ bindSendColumns();
+}
 -(void)slide:(RelayFader*)s{
- auto readout=(NSTextField*)[s.superview viewWithTag:1000+s.tag%2];
  bool pan=s.tag%2;
  double value=mixerValue(pan,s.doubleValue);
- readout.stringValue=mixReadout(pan,value);
+ s.readout=mixReadout(pan,value);
  applyMix(s.tag/2,@{(pan?@"pan":@"gain"):@(value)},{nil,nil,false,s.editGesture});
- auto t=engine.project.tracks[s.tag/2];
- activity.stringValue=[NSString stringWithFormat:@"%@    /    %@  %@",t[@"name"],pan?@"Pan":@"Level (dB)",readout.stringValue];
 }
 -(void)toggle:(NSButton*)b{
  applyMix(b.tag/2,@{(b.tag%2?@"solo":@"mute"):@(b.state==NSControlStateValueOn)},{});
@@ -590,6 +593,8 @@ static void discoverInstruments(NSPopUpButton *menu){
  closeEditor=cap(v,@"Hide editor",NSMakeRect(767,69,94,31),@selector(closeEditorPanel:));
  followKey=keyFace(v,RelayKey::Mode,@"Follow",NSMakeRect(868,72,72,25),@selector(followTimeline:));
  ruler=[[Ruler alloc]initWithFrame:NSMakeRect(0,top-25,width,24)];[v addSubview:ruler];
+ nextSends=keyFace(ruler,RelayKey::Action,@"›",NSMakeRect(193,2,18,20),@selector(pageSends:));
+ nextSends.toolTip=@"Next pair of send destinations";nextSends.accessibilityLabel=nextSends.toolTip;
  ruler.toolTip=@"Click to seek · Option-click for free placement · Drag to pan or zoom";
  for(int i=0;i<3;i++){
   auto key=cap(v,(@[@"−",@"Fit",@"+"])[i],NSMakeRect(953+29*i+(i==2?8:0),69,i==1?37:29,31),@selector(zoomControl:),i-1);

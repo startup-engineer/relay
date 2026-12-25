@@ -1100,6 +1100,42 @@ static void checkSendControl(NSString *dir,NSString *sample){
  finishOperation(beginOperation(@{@"op":@"project-save-as",@"path":path,@"revision":revision()}));
  finishOperation(beginOperation(@{@"op":@"project-open",@"path":path,@"revision":revision()}));
  assert([routed isEqual:engine.project.document]);checkMix(.75f);
+ // Exercise the native event loop, including multiple updates in one drag.
+ auto findSend=[](unsigned index,NSString *target)->RelayFader*{
+  auto strip=scroll.rows[index];[strip prepareControls];
+  for(NSView *v in strip.subviews)
+   if([v isKindOfClass:RelayFader.class]&&[((RelayFader*)v).sendTarget isEqual:target])return (RelayFader*)v;
+  return nil;
+ };
+ auto knob=findSend(0,room);
+ assert(knob&&knob.doubleValue==75&&!findSend(1,room));
+ auto mouse=[&](NSEventType type,int dx,int clicks){
+  NSPoint point=[knob convertPoint:NSMakePoint(10+dx,10) toView:nil];
+  return [NSEvent mouseEventWithType:type location:point modifierFlags:0 timestamp:0
+          windowNumber:mainWindow.windowNumber context:nil eventNumber:1 clickCount:clicks pressure:1];
+ };
+ auto plan=engine.routes.get();
+ auto previous=history.undo.count;
+ [NSApp postEvent:mouse(NSEventTypeLeftMouseUp,-50,1) atStart:YES];
+ [NSApp postEvent:mouse(NSEventTypeLeftMouseDragged,-50,1) atStart:YES];
+ [NSApp postEvent:mouse(NSEventTypeLeftMouseDragged,-20,1) atStart:YES];
+ [knob mouseDown:mouse(NSEventTypeLeftMouseDown,0,1)];
+ assert(engine.routes.get()==plan&&history.undo.count==previous+1);
+ assert(knob.doubleValue==50&&[knob.readout isEqual:@"50%"]);checkMix(.5f);
+ undo();assert(knob.doubleValue==75);checkMix(.75f);
+ redo();checkMix(.5f);
+ [knob mouseDown:mouse(NSEventTypeLeftMouseDown,0,2)];
+ assert(!trackState(source)[@"sends"][room]);checkMix(0);
+ undo();undo();checkMix(.75f);
+ NSString *third=add(@"Hall");
+ assert(!nextSends.hidden&&!findSend(0,third));
+ [studio pageSends:nil];
+ assert(findSend(0,third)&&!findSend(0,room));
+ success(@{@"op":@"track-rename",@"track":third,@"name":@"Hall FX",@"revision":revision()});
+ assert([findSend(0,third).toolTip isEqual:@"Send to Hall FX"]);
+ undo();undo();
+ assert(nextSends.hidden&&findSend(0,room)&&[routed isEqual:engine.project.document]);
+ puts("PASS: compact send drag, in-place level update, double-click reset, history and return paging");
  puts("PASS: post-fader sends, track menu, conflict, attribution, cycle and busy rollback, undo and reopen");
 }
 // A deterministic AU property handler exercises compensation without a

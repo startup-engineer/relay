@@ -1,12 +1,23 @@
 // Only the sparse map for this track belongs to the history entry. Compile
-// the whole topology first so a cycle or busy graph cannot leave a half edit.
-static void applySends(unsigned index,NSDictionary *values,HistoryEdit edit){
+// new connections before publication. Level-only changes reuse the live plan.
+static void applySends(unsigned index,NSDictionary *values,HistoryEdit edit,NSNumber *destination=nil,float gain=0){
  auto before=inverseFields(index,values);
  auto draft=[engine.project draft];
  require([draft update:index values:values],@"Invalid send routing");
- auto next=prepareRoutes(draft,engine.voices);
- publishArrangement([&]() noexcept {engine.routes.swap(next);});
+ if(destination&&gain>0){
+  unsigned to=destination.unsignedIntValue;
+  bool updated=false;
+  publishArrangement([&]() noexcept {
+   auto plan=engine.routes.get();
+   updated=plan&&relay_routes_set_gain(plan,index,to,gain);
+  });
+  require(updated,@"Send is no longer connected");
+ }else{
+  auto next=prepareRoutes(draft,engine.voices);
+  publishArrangement([&]() noexcept {engine.routes.swap(next);});
+ }
  engine.project=draft;
+ if(index<scroll.rows.count)[scroll.rows[index] syncSends];
  history.commit(edit,@"send",before,@"Updated send",[](HistoryEdit e){
   applySends(trackIndex(e.entry),e.entry[@"values"],e);
  });
@@ -26,5 +37,5 @@ static void editSend(NSDictionary *q,HistoryEdit edit){
  NSMutableDictionary *sends=[current mutableCopy]?:[NSMutableDictionary dictionary];
  if(gain.doubleValue>0)sends[target]=gain;
  else [sends removeObjectForKey:target];
- applySends(index,@{@"sends":sends.count?(id)sends:NSNull.null},edit);
+ applySends(index,@{@"sends":sends.count?(id)sends:NSNull.null},edit,current[target]?@(destination):nil,gain.floatValue);
 }

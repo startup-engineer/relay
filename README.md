@@ -36,6 +36,12 @@ Double-click Relay.app in the checkout. Keep the bundle here so the local contro
 
 Desktop validation included launch at 44.1 kHz with three MIDI sources, saving and reopening a Serum2 and XO project, and reading Serum parameters. The test suite checks mixer arithmetic, synthetic MIDI event handling, decoding a silent test fixture and saving and reopening sample references. Audible output, sustain behavior across controllers, and full state restoration for other plug-ins require hardware testing. The legacy CLI notes below apply to single-instrument sessions.
 
+## Track controls
+
+The left track header holds gain in dB, pan, mute, solo and vertical stereo peak meters. Drag a value horizontally or vertically. Hold Shift for fine adjustment. Double-click to restore unity gain, center pan or disconnect a send. A drag is one undo step.
+
+Right-click a track name and use **Sends → New Return Track…**. The destination name appears above its send column. Drag the dash to connect a send. Use **›** to cycle through pairs when there are more than two returns. A return cannot send to itself. The **Sends** menu also offers exact percentages. **↻** toggles an unarranged sampler loop and **AU** opens the instrument editor.
+
 ## Device inspector
 
 Select a track and click **FX**, or choose **View → Devices** (⇧⌘D). **+ Audio Effect** lists installed AUv2 effects. Relay tries the selected effect in stereo before adding it to the chain. **Bypass** preserves its position. The arrows move it earlier or later, and **Editor** opens the plug-in controls. Use **Remove** to delete an effect and **⌘Z** to restore it. The [control interface](CONTROL.md#stereo-insert-effects) uses the same edit path.
