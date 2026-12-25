@@ -25,6 +25,7 @@
  source=label(self,@"",NSMakeRect(16,82,174,20),12,muted);
  add=cap(self,@"+ Audio Effect",NSMakeRect(14,116,160,33),@selector(choose:));
  add.target=self;add.enabled=NO;
+ cap(self,@"Sends…",NSMakeRect(14,154,160,33),@selector(chooseSend:)).target=self;
  label(self,@"Insert order",NSMakeRect(sidebar,17,240,22),13,muted);
  list=[[NSScrollView alloc]initWithFrame:NSMakeRect(sidebar,46,width-sidebar-14,editorHeight-58)];
  list.drawsBackground=NO;list.hasHorizontalScroller=NO;list.hasVerticalScroller=YES;
@@ -61,6 +62,10 @@
 }
 -(void)choose:(NSButton*)sender{
  [self.deviceMenu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0,NSHeight(sender.bounds)) inView:sender];
+}
+-(void)chooseSend:(NSButton*)sender{
+ if(![track isEqual:engine.project.selected])return;
+ [sendMenu(track) popUpMenuPositioningItem:nil atLocation:NSMakePoint(0,NSHeight(sender.bounds)) inView:sender];
 }
 -(void)addDevice:(NSMenuItem*)item{
  NSDictionary *choice=item.representedObject;

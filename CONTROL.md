@@ -86,6 +86,7 @@ Prefix each entry with `./relay`. TRACK is an ID, REV a project revision, CLIP_R
 | track-remove TRACK REV | track, revision | Remove a track including its unsaved state |
 | track-rename TRACK REV NAME | track, revision, name | Nonblank display name |
 | track-move TRACK REV INDEX | track, revision, index | Move to zero-based final position, retaining object identity and selection |
+| send-set TRACK REV JSON | track, revision, target, gain | Set a post-fader send to a return. Zero removes this send. |
 | track-mix TRACK REV JSON | track, revision and patch fields | Set one or more of gain (linear 0–1), pan (−1–1), mute, solo and loop (booleans). Enabling a sampler loop starts transport |
 | sampler-set TRACK REV JSON | track, revision and patch fields | Set cuts or divisions, rootKey and/or choke |
 | sampler-preview TRACK REV SLICE | track, revision, slice | Queue a zero-based slice audition. Rapid pending requests coalesce |
@@ -117,6 +118,14 @@ Use `./relay effects` to list installed AUv2 effect candidates. Availability dep
 - Track and project readback include ordered insert summaries. Device IDs survive reorder, undo, track restoration and reopen. Insert edits and explicit parameter changes use shared history. Restoring a removed insert or a track with inserts can return an asynchronous operation. Check for an operation ID and wait before issuing dependent edits.
 - Projects containing inserts use version 5. Native editor changes are captured on save and removal. Keep the plug-ins installed. Opening fails safely if a required component is unavailable. As with instruments, an active effect can require a save prompt even if the dirty indicator is clear.
 
+## Post-fader sends
+
+Right-click a track name and choose **Sends → New Return Track…**. On the source track choose **Sends**, the return, then a percentage or **Custom…**. The Devices panel opens the same menu with **Sends…**. The menu shows the current send level for each return. **Off** disconnects the send.
+
+For agents, `./relay send-set "$source" "$revision" '{"target":"return-id","gain":0.25}'` sets a 25% send. Use stable track IDs from `project`. The linear gain must be between 0 and 1. The source still feeds the master. Its sends follow the track mix. Multiple sends can be active at once and a return may send to another return. Relay rejects feedback cycles before changing playback or history.
+
+Read the source track’s `sends` map by destination ID. Missing entries are off. Each changed level adds one `send` undo step. Repeating the current value leaves the revision unchanged.
+
 ## Multitrack time ranges
 
 Use stable track IDs from `project` and absolute integer ticks (960 per quarter note). A selection includes its start and excludes its end. Selecting a range cues Play without writing the project or undo history.
@@ -146,7 +155,7 @@ Native editor gestures and entire preset recalls are outside history. Successful
 
 Read `historyMediaBytes` and `historyMediaLimit` for the shared retention budget (256 MiB). It counts each retained primary or region asset’s PCM and waveform buffers once across both directions, including assets shared with live tracks. It also counts serialized AU track archives. Other metadata, live plug-ins and the rest of the project are outside this budget. Crossing either limit evicts the farthest actions on the growing side. If one action alone exceeds the budget it still takes effect, but the path back through it is discarded.
 
-1. Read `./relay project`. Inspect `undoDepth`, `redoDepth`, `undoKind` and `redoKind`. Kinds are `regions`, `midi`, `colors`, `mix`, `sampler`, `rename`, `move`, `range`, `tempo`, `track`, `parameter`, `insert` or null for an empty direction. `regionUndoDepth` remains an alias for the shared undo depth.
+1. Read `./relay project`. Inspect `undoDepth`, `redoDepth`, `undoKind` and `redoKind`. Kinds are `regions`, `midi`, `colors`, `mix`, `sampler`, `rename`, `move`, `range`, `tempo`, `track`, `parameter`, `insert`, `send` or null for an empty direction. `regionUndoDepth` remains an alias for the shared undo depth.
 2. Run `./relay project-undo "$revision"` or send `{"op":"project-undo","revision":"…"}`. To redo, use `./relay project-redo "$new_revision"` with the revision returned by undo. Every successful replay advances the revision exactly once.
 3. Check for an `operation` field. Restoring a removed AU or redoing an instrument addition prepares a new instance on a worker. Call `./relay wait ID` with the receipt’s operation ID. On success, read `./relay project` again. Discovery lists these two commands under `conditionalAsync`. An unavailable plug-in or failed state restore leaves the project and history cursor untouched.
 4. Inspect the returned project. `undoClient` and `redoClient` are the original self-reported client labels for the next step in each direction, null when absent. `control-state` identifies the most recent external action, which can be a different client replaying that step.

@@ -976,6 +976,89 @@ static void checkInstrumentLifecycle(NSString *source){
  puts("PASS: AU removal, asynchronous restoration, parameter replay across a new instance and redo");
 }
 
+static void checkSendControl(NSString *dir,NSString *sample){
+ finishOperation(beginOperation(@{@"op":@"project-new",@"revision":revision(),@"discard":@YES}));
+ auto schema=success(@{@"op":@"commands"});
+ assert([schema[@"requiresRevision"] containsObject:@"send-set"]);
+ assert([schema[@"fields"][@"send-set"] containsObject:@"target"]);
+ finishOperation(beginOperation(addSample(sample)));
+ NSString *source=engine.project.selected;
+ auto sendsMenu=[&](){return [trackMenu(source) itemWithTitle:@"Sends"].submenu;};
+ assert([sendsMenu() itemWithTitle:@"New Return Track…"]);
+ auto add=[](NSString *name){
+  success(@{@"op":@"return-add",@"revision":revision(),@"name":name});
+  return engine.project.tracks.lastObject[@"id"];
+ };
+ NSString *room=add(@"Room"),*echo=add(@"Echo");
+ auto send=[](NSString *from,NSString *to,id gain){
+  return @{@"op":@"send-set",@"revision":revision(),@"track":from,@"target":to,@"gain":gain,@"client":@"mixer"};
+ };
+ auto undo=[](){success(@{@"op":@"project-undo",@"revision":revision()});};
+ auto redo=[](){success(@{@"op":@"project-redo",@"revision":revision()});};
+ auto original=engine.project.document;
+ for(id invalid in @[@NO,@-1,@1.1,NSNull.null,@"0.5"])
+  rejected(send(source,room,invalid),@"invalid_request");
+ rejected(send(source,@"missing",@1),@"not_found");
+ rejected(send(room,source,@1),@"invalid_request");
+ rejected(send(room,room,@1),@"invalid_request");
+ auto menu=sendsMenu();
+ auto half=[[menu itemAtIndex:0].submenu itemWithTitle:@"50%"];
+ assert(half&&[half.representedObject[@"target"] isEqual:room]);
+ auto stale=send(source,echo,@1);
+ assert([NSApp sendAction:half.action to:half.target from:half]);
+ assert([trackState(source)[@"sends"][room] isEqual:@.5]);
+ rejected(stale,@"conflict");
+ auto edited=engine.project.document;
+ undo();assert([engine.project.document isEqual:original]);
+ redo();assert([engine.project.document isEqual:edited]);
+ auto rev=revision();
+ success(send(source,room,@.5));
+ assert([rev isEqual:revision()]);
+ auto result=success(send(source,echo,@.375));
+ assert([result[@"undoKind"] isEqual:@"send"]&&[result[@"undoClient"] isEqual:@"mixer"]);
+ assert([result[@"tracks"][0][@"sends"] count]==2);
+ success(send(room,echo,@1));
+ // Menus retain both identities and the revision at opening. A stale
+ // level command cannot overwrite a newer edit from the control channel.
+ success(send(source,room,@.75));
+ rejected(half.representedObject,@"conflict");
+ assert([trackState(source)[@"sends"][room] isEqual:@.75]);
+ auto routed=engine.project.document;
+ auto depth=history.undo.count;
+ rejected(send(echo,room,@.25),@"invalid_request");
+ rejected(@{@"op":@"track-remove",@"track":room,@"revision":revision()});
+ {
+  RenderAccess::Claim claim(renderAccess);assert(claim);
+  rejected(send(source,room,@0),@"busy");
+  rejected(@{@"op":@"project-undo",@"revision":revision()},@"busy");
+ }
+ assert([routed isEqual:engine.project.document]&&history.undo.count==depth);
+ // Probe the compiled route with a single left impulse in the silent fixture.
+ // Dry + room + direct echo + echo fed by the room, both returns at unity.
+ auto checkMix=[&](float roomGain){
+  auto &voice=*engine.voices[trackIndex(@{@"track":source})];
+  assert(!voice.playing&&voice.sample.pcm[0]==0);
+  voice.sample.pcm[0]=.125f;voice.playing=true;
+  RenderBlock block{{{0,true,false,120}},nullptr,1,engine.scratch};
+  float l,r;
+  engine.voices.render(block,engine.routes,1,&l,&r);
+  voice.sample.pcm[0]=0;voice.playing=false;
+  assert(std::abs(l-.125f*voice.mix.gain.load()*(1+roomGain+.375f+roomGain))<1e-6f&&r==0);
+ };
+ checkMix(.75f);
+ success(@{@"op":@"track-move",@"track":echo,@"index":@0,@"revision":revision()});
+ checkMix(.75f);undo();
+ success(send(source,room,@0));
+ checkMix(0);
+ assert(!trackState(source)[@"sends"][room]&&[trackState(source)[@"sends"][echo] isEqual:@.375]);
+ undo();assert([routed isEqual:engine.project.document]);checkMix(.75f);
+ NSString *path=[dir stringByAppendingPathComponent:@"Sends.relayproject"];
+ finishOperation(beginOperation(@{@"op":@"project-save-as",@"path":path,@"revision":revision()}));
+ finishOperation(beginOperation(@{@"op":@"project-open",@"path":path,@"revision":revision()}));
+ assert([routed isEqual:engine.project.document]);checkMix(.75f);
+ puts("PASS: post-fader sends, track menu, conflict, attribution, cycle and busy rollback, undo and reopen");
+}
+
 int main(){@autoreleasepool{
  [NSApplication sharedApplication];
  engine.project=[RelayProject new];studio=[Studio new];NSApp.delegate=studio;
@@ -1005,6 +1088,7 @@ int main(){@autoreleasepool{
   checkTrackHistory(dir);
   checkMissingInstrument();
   checkMediaBudget();
+  checkSendControl(dir,sample);
   checkParameterHistory();
   checkReturnTrack();
   checkDeviceHistory(dir,sample);
