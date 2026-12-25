@@ -26,7 +26,6 @@ struct Track {
  MixChannel mix;
  SampleData sample;
  RegionSchedule regions;
- std::vector<SliceMap> history;
  SliceMap slices; // main thread only
  uint64_t laneRevision=0; // main-thread clip and slice edits only
  std::unique_ptr<Sampler> sampler;
@@ -212,9 +211,7 @@ void setMix(unsigned i,NSDictionary *values){
  syncMix(v,row);
  if(values[@"loopEnabled"])v.playing=[row[@"loopEnabled"] boolValue];
 }
-bool setSampler(unsigned i,const SliceMap *map,NSNumber *choke){
- auto &v=*voices[i];
- if(!v.sampler||(map&&!map->valid(v.length())))return false;
+static NSDictionary *samplerFields(const SliceMap *map,NSNumber *choke){
  NSMutableDictionary *values=[NSMutableDictionary dictionary];
  if(map){
   NSMutableArray *cuts=[NSMutableArray array];
@@ -222,10 +219,29 @@ bool setSampler(unsigned i,const SliceMap *map,NSNumber *choke){
   values[@"cuts"]=cuts;values[@"rootKey"]=@(map->root);
  }
  if(choke)values[@"choke"]=choke;
+ return values;
+}
+bool applySamplerFields(unsigned i,NSDictionary *values){
+ auto &v=*voices[i];
+ if(!v.sampler)return false;
+ SliceMap map;
+ // An absent mapping in an older file means one slice at the default key.
+ if(values[@"cuts"]&&values[@"cuts"]!=NSNull.null){
+  NSArray *cuts=values[@"cuts"];
+  if(cuts.count<2||cuts.count>SliceMap::limit+1)return false;
+  map.root=[values[@"rootKey"] unsignedIntValue];
+  map.count=unsigned(cuts.count-1);
+  for(unsigned j=0;j<cuts.count;j++)map.edge[j]=[cuts[j] doubleValue];
+ }
+ if(values[@"cuts"]&&!map.valid(v.length()))return false;
  if(![project update:i values:values])return false;
- if(map)v.edit(*map);
- if(choke)v.sampler->choke=choke.boolValue;
+ if(values[@"cuts"])v.edit(map);
+ if(values[@"choke"])v.sampler->choke=[project.tracks[i][@"choke"] boolValue];
  return true;
+}
+bool setSampler(unsigned i,const SliceMap *map,NSNumber *choke){
+ if(map&&!map->valid(voices[i]->length()))return false;
+ return applySamplerFields(i,samplerFields(map,choke));
 }
 void setClip(unsigned i,NSDictionary *doc){
  require(i<voices.size(),@"Unknown track");

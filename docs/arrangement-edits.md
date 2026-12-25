@@ -27,6 +27,6 @@ Use half-open [startTick, endTick) ranges at 960 PPQ with explicit track IDs. Sn
 ## Parallel delivery gates
 
 - Range planning owns pure selection, mapping, collision detection and tests. A preview must have no side effects. Enable writes only after testing atomic publication and one-step undo for a mixed batch.
-- History owns the cursor, inverse capture, replay, menus and revision-checked commands. Start with regions, MIDI and colors. Extend coverage to mixer, sampler and track lifecycle in subsequent slices.
+- History owns the cursor, inverse capture, replay, menus and revision-checked commands. Regions, MIDI, colors, mixer, sampler, track names and ordering share the cursor. Track creation and removal still need resource-safe replay.
 - Performance owns measurement and resource accounting. Separate worker time, main-thread install, first display and steady-state paint. Compare matched fixtures and report cold runs separately. Change ownership or cache eviction only with evidence and safe retention through undo.
 - Integration owns the shared commit boundary. Test both engines with late failure in a multi-track batch, stale client revisions, exact undo/redo, save/reopen, sparse and dense lanes, and callback timing. Keep the running production session out of agent tests.

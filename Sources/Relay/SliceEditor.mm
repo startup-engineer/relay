@@ -4,15 +4,8 @@ static NSString *noteName(unsigned key){
  return [NSString stringWithFormat:@"%@%d",names[key%12],int(key/12)-1];
 }
 
-// UI gestures and external edits share one undo history per sampler.
-static bool commitSlices(unsigned i,const SliceMap &map,NSNumber *choke=nil){
- auto &track=*engine.voices[i];
- auto before=track.slices;
- if(!engine.setSampler(i,&map,choke))return false;
- if(track.history.size()>=64)track.history.erase(track.history.begin());
- track.history.push_back(before);
- return true;
-}
+static bool commitSampler(unsigned i,NSDictionary *values,HistoryEdit edit);
+static void replayEdit(bool redo,NSString *kind);
 
 @interface SliceEditor : Canvas {
  uint64_t trackID;
@@ -34,8 +27,10 @@ static bool commitSlices(unsigned i,const SliceMap &map,NSNumber *choke=nil){
 -(void)prepareControls;
 -(void)bindSelection;
 -(void)tick;
+-(void)syncUndo;
 @end
 static SliceEditor *editorPanel;
+static void updateSamplerUndo(){[editorPanel syncUndo];}
 @implementation SliceEditor
 -(Track*)track{
  auto t=engine.current();
@@ -145,7 +140,7 @@ static SliceEditor *editorPanel;
  heading.stringValue=[NSString stringWithFormat:@"%@   ·   %.2f s",engine.project.tracks[engine.selected()][@"name"],t->length()/rate];
  chokeButton.state=t->sampler->choke.load()?NSControlStateValueOn:NSControlStateValueOff;
  [self updateKeyCount:129-t->slices.count];
- [first selectItemAtIndex:t->slices.root];undo.enabled=!t->history.empty();
+ [first selectItemAtIndex:t->slices.root];[self syncUndo];
  self.needsDisplay=YES;[self tick];
 }
 -(void)tick{
@@ -169,22 +164,23 @@ static SliceEditor *editorPanel;
 }
 -(void)commit:(const SliceMap&)map{
  auto t=[self track];if(!t)return;
- if(!commitSlices(engine.selected(),map)){
+ if(!map.valid(t->length())||!commitSampler(engine.selected(),Engine::samplerFields(&map,nil),{})){
   showIssue(@"Choose a lower first key or leave more space between cuts.");NSBeep();[self bindSelection];return;
  }
- changed([NSString stringWithFormat:@"Sampler   /   %u %@ mapped from %@",map.count,map.count==1?@"chop":@"chops",noteName(map.root)]);
  [self bindSelection];
 }
+-(void)syncUndo{
+ auto action=history.undo.lastObject;
+ undo.enabled=[action.kind isEqual:@"sampler"]&&[action.patch[@"track"] isEqual:engine.project.selected];
+}
 -(void)undoCut:(id)sender{
- auto t=[self track];if(!t||t->history.empty())return;
- if(engine.setSampler(engine.selected(),&t->history.back(),nil))t->history.pop_back();
- changed(@"Undid sampler edit");[self bindSelection];
+ [self syncUndo];if(!undo.enabled)return;
+ @try{replayEdit(false,@"sampler");}
+ @catch(NSException *e){showIssue(e.reason);NSBeep();}
 }
 -(void)toggleChoke:(NSButton*)sender{
- auto t=[self track];if(!t)return;
- const bool enabled=sender.state==NSControlStateValueOn;
- engine.setSampler(engine.selected(),nullptr,@(enabled));
- changed(enabled?@"Choke on   /   One chop at a time on this sampler":@"Choke off   /   Chops can overlap on this sampler");
+ if(![self track])return;
+ commitSampler(engine.selected(),@{@"choke":@(sender.state==NSControlStateValueOn)},{});
 }
 -(void)rootChanged:(id)sender{
  auto t=[self track];if(!t)return;

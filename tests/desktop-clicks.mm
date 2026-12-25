@@ -601,6 +601,7 @@ int main(){@autoreleasepool{
  auto strip=scroll.rows[1];
  auto selected=engine.selected();
  auto viewport=scroll.documentVisibleRect;
+ auto beforeTrackEdits=engine.project.document;
  editTrack(@{@"op":@"track-mix",@"gain":@0.5,@"pan":@-0.25,@"mute":@NO,@"solo":@NO,@"loop":@YES},1);
  assert([loop.title isEqual:@"Loop on"]);
  assert(!findKey(strip,RelayKey::Mute,2).state&&!findKey(strip,RelayKey::Solo,3).state);
@@ -609,7 +610,14 @@ int main(){@autoreleasepool{
  editTrack(@{@"op":@"track-rename",@"name":@"Test"},1);
  assert([findKey(strip,RelayKey::Track,1).title isEqual:@"Test"]);
  editTrack(@{@"op":@"sampler-set",@"divisions":@4},1);
- assert(engine.voices[1]->history.size()==1);
+ assert([history.undo.lastObject.kind isEqual:@"sampler"]);
+ auto afterTrackEdits=engine.project.document;
+ for(int i=0;i<3;++i)[studio undoArrangement:nil];
+ assert([engine.project.document isEqual:beforeTrackEdits]);
+ assert(findKey(strip,RelayKey::Mute,2).state&&findKey(strip,RelayKey::Solo,3).state);
+ for(int i=0;i<3;++i)[studio redoArrangement:nil];
+ assert([engine.project.document isEqual:afterTrackEdits]);
+ assert([loop.title isEqual:@"Loop on"]&&[findKey(strip,RelayKey::Track,1).title isEqual:@"Test"]);
  assert(scroll.rows[1]==strip&&engine.selected()==selected&&NSEqualRects(viewport,scroll.documentVisibleRect));
  puts("PASS: remote mixer, rename and sampler edits preserve scroll, focus and strip identity");
  scrollPlayback();

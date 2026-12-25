@@ -42,8 +42,9 @@ static BOOL dirty;
 static NSDictionary *regionSelection;
 static NSData *savedBytes;
 static uint64_t documentRevision;
+static void updateSamplerUndo();
 static void notifyChange(NSString *message,bool edited){
- ++documentRevision;dirty=edited;mainWindow.documentEdited=edited;activity.stringValue=message;
+ ++documentRevision;updateSamplerUndo();dirty=edited;mainWindow.documentEdited=edited;activity.stringValue=message;
 }
 #include "ArrangementHistory.mm"
 static void alert(NSString *message){
@@ -288,9 +289,9 @@ static void redrawTheme(NSView *view){
   @catch(NSException *e){alert(e.reason);}
  }else{
   if(v.regions.loop)return;
-  applyMix(unsigned(b.tag),@{@"loopEnabled":@(!v.playing)});
+  applyMix(unsigned(b.tag),@{@"loopEnabled":@(!v.playing)},{});
   [scroll.rows[b.tag] syncMix];
-  changed(v.playing?@"Full loop enabled":@"Full loop disabled   /   Keyboard chops remain active");
+  activity.stringValue=v.playing?@"Full loop enabled":@"Full loop disabled   /   Keyboard chops remain active";
  }
 }
 -(void)removeTrack:(id)sender{
@@ -324,18 +325,17 @@ static void redrawTheme(NSView *view){
  redrawTheme(mainWindow.contentView);
 }
 -(void)loops:(RelayButton*)key{requestTransport(key.role);}
--(void)slide:(NSSlider*)s{
+-(void)slide:(RelayFader*)s{
  auto readout=(NSTextField*)[s.superview viewWithTag:1000+s.tag%2];
  bool pan=s.tag%2;
  double value=mixerValue(pan,s.doubleValue);
  readout.stringValue=mixReadout(pan,value);
- engine.setMix(s.tag/2,@{(pan?@"pan":@"gain"):@(value)});
+ applyMix(s.tag/2,@{(pan?@"pan":@"gain"):@(value)},{nil,nil,false,s.editGesture});
  auto t=engine.project.tracks[s.tag/2];
- changed([NSString stringWithFormat:@"%@    /    %@  %@",t[@"name"],pan?@"Pan":@"Level (dB)",readout.stringValue]);
+ activity.stringValue=[NSString stringWithFormat:@"%@    /    %@  %@",t[@"name"],pan?@"Pan":@"Level (dB)",readout.stringValue];
 }
 -(void)toggle:(NSButton*)b{
- engine.setMix(b.tag/2,@{(b.tag%2?@"solo":@"mute"):@(b.state==NSControlStateValueOn)});
- changed(@"Updated mix");
+ applyMix(b.tag/2,@{(b.tag%2?@"solo":@"mute"):@(b.state==NSControlStateValueOn)},{});
 }
 -(void)importSample:(NSString*)path completion:(MediaCompletion)done{
  const double sampleRate=rate;
@@ -697,8 +697,8 @@ static int desktopMain(){
  [menu addItemWithTitle:@"File" action:NULL keyEquivalent:@""].submenu=projectMenu(studio);
  NSMenuItem *edit=[menu addItemWithTitle:@"Edit" action:NULL keyEquivalent:@""];
  edit.submenu=[[NSMenu alloc]initWithTitle:@"Edit"];
- [edit.submenu addItemWithTitle:@"Undo Arrangement Edit" action:@selector(undoArrangement:) keyEquivalent:@"z"].target=studio;
- auto redo=[edit.submenu addItemWithTitle:@"Redo Arrangement Edit" action:@selector(redoArrangement:) keyEquivalent:@"z"];
+ [edit.submenu addItemWithTitle:@"Undo Project Edit" action:@selector(undoArrangement:) keyEquivalent:@"z"].target=studio;
+ auto redo=[edit.submenu addItemWithTitle:@"Redo Project Edit" action:@selector(redoArrangement:) keyEquivalent:@"z"];
  redo.target=studio;redo.keyEquivalentModifierMask=NSEventModifierFlagCommand|NSEventModifierFlagShift;
  [edit.submenu addItem:NSMenuItem.separatorItem];
  [edit.submenu addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];

@@ -12,7 +12,7 @@ Rust is the default for `make`, `make app`, `make test`, `make test-desktop`, `m
 
 Relay bundles IBM Plex Mono Medium and SemiBold under the [SIL Open Font License](Resources/Fonts/OFL.txt). The desktop starts with the Mac appearance. Use the sun or moon to switch and remember a preference. Select **Sampler** or **Sequencer** to open the detail view. Drag Pan horizontally from −50 to +50 or double-click to center it. The control API keeps its normalized −1 to +1 range.
 
-Right-click a track name, audio region or sequencer clip for the palette, a custom hex value or reset. Adjacent clips touch. Clip names truncate with an ellipsis as space narrows. A thin line marks edits, and empty space represents a real gap. Track and clip colors travel with the project. The sampler stays neutral. Choose **Edit → Undo Arrangement Edit** (⌘Z) or **Redo Arrangement Edit** (⇧⌘Z) for audio regions, MIDI clips and colors. The desktop and control API share [32 steps of arrangement history](CONTROL.md#arrangement-history).
+Right-click a track name, audio region or sequencer clip for the palette, a custom hex value or reset. Adjacent clips touch. Clip names truncate with an ellipsis as space narrows. A thin line marks edits, and empty space represents a real gap. Track and clip colors travel with the project. The sampler stays neutral. Choose **Edit → Undo Project Edit** (⌘Z) or **Redo Project Edit** (⇧⌘Z) for audio regions, MIDI clips, colors, mixing, sampler settings, renaming and reordering tracks. The desktop and control API share [32 steps of arrangement history](CONTROL.md#arrangement-history).
 
 ## Local macOS signing
 
@@ -56,7 +56,7 @@ select it without changing MIDI focus. Drag its body to move it or an edge
 to trim. Double-click inside to split. Edits snap to sixteenths unless you
 hold Option. Right-click for duplicate into the next available gap, delete,
 place a source in a gap, or return to sampler mode. Use **Edit → Undo
-Arrangement Edit** (⌘Z) to undo a batch. Dragging turns Follow off. Overlaps and trims
+Project Edit** (⌘Z) to undo a batch. Dragging turns Follow off. Overlaps and trims
 beyond the source are rejected.
 
 Right-click a gap and choose **Place Audio File Here…** to add another file
@@ -159,7 +159,7 @@ The default output buffer measured 512 frames, about 11.6 ms of scheduling lookb
 
 **Full** shows both channels of the decoded sample. **Slice** fits the selected region. **Attack** focuses on its first 800 frames or fewer. Scroll vertically or pinch to zoom around the pointer and horizontally to pan. Display gain changes the drawing only. Each physical pixel column preserves both extrema per channel. At one or fewer frames per pixel the trace connects individual samples.
 
-Load a sample, select its track and choose **4**, **8**, **16** or **32** to divide the entire file equally. Reset restores a single region. Option-click inside the large waveform to split, drag a marker to move it, or right-click a marker to merge. Click inside a region to audition. Undo reverses up to 64 sampler edits per track during the session.
+Load a sample, select its track and choose **4**, **8**, **16** or **32** to divide the entire file equally. Reset restores a single region. Option-click inside the large waveform to split, drag a marker to move it, or right-click a marker to merge. Click inside a region to audition. Sampler Undo is available when the latest shared action belongs to that sampler.
 
 The first key defaults to MIDI 48 (C3 with middle C named C4). The following chromatic keys play successive chops. Press a key and click **Use last key** to remap, or choose the first key from the menu. Each velocity-sensitive trigger plays through to its end with short edge fades. Enable **Choke** in a sampler to have each mapped key or waveform audition replace its previous chop with a roughly 1 ms fade. This switch is saved per sampler and leaves full loops, other tracks and instruments alone. With Choke off (the default), up to 16 hits can overlap per track. Additional hits replace the oldest. Edits stop active hits on the affected track. Loop mode is independent and can layer full-file playback with keyboard hits.
 

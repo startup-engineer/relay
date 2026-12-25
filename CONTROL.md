@@ -97,17 +97,17 @@ Project rows include ID, index, kind, name, source, gain, pan, mute, solo, clip 
 
 ## Arrangement history
 
-The Edit menu and control channel share up to 32 actions across both directions. Each committed region or color batch, file placement, MIDI lane or piano roll edit contributes one step. This includes `clip-set` and `clip-double`. Mixer, sampler, tempo, track lifecycle and instrument changes have no project undo yet. The sampler's own Undo remains separate.
+The Edit menu and control channel share up to 32 actions across both directions. Each committed region or color batch, file placement, MIDI lane or piano roll edit contributes one step. This includes `clip-set` and `clip-double`. Mixer edits (including source loop), sampler mappings and choke, track renaming and reordering also participate. A fader drag contributes one step while each update advances the revision. Replaying loop state leaves transport alone. The sampler Undo button only replays the latest step if it belongs to that sampler. Track creation and deletion, tempo and instrument changes still have no project undo.
 
 Read `historyMediaBytes` and `historyMediaLimit` for the shared decoded-media budget (256 MiB). It counts each referenced region asset’s PCM and waveform buffers once across both directions, including assets also used by live tracks. This excludes metadata, plug-in memory and the rest of the project. Crossing either limit evicts the farthest actions on the growing side. If one action alone exceeds the budget it still takes effect, but the path back through it is discarded.
 
-1. Read `./relay project`. Inspect `undoDepth`, `redoDepth`, `undoKind` and `redoKind`. Kinds are `regions`, `midi`, `colors` or null for an empty direction. `regionUndoDepth` remains an alias for the shared undo depth.
+1. Read `./relay project`. Inspect `undoDepth`, `redoDepth`, `undoKind` and `redoKind`. Kinds are `regions`, `midi`, `colors`, `mix`, `sampler`, `rename`, `move` or null for an empty direction. `regionUndoDepth` remains an alias for the shared undo depth.
 2. Run `./relay project-undo "$revision"` or send `{"op":"project-undo","revision":"…"}`. To redo, use `./relay project-redo "$new_revision"` with the revision returned by undo. Every successful replay advances the revision exactly once.
 3. Inspect the returned project. `undoClient` and `redoClient` are the original self-reported client labels for the next step in each direction, null when absent. `control-state` identifies the most recent external action, which can be a different client replaying that step.
 
 `regions-undo`, `midi-undo` and `colors-undo` require the latest action to match. A mismatch or empty direction returns `empty_history`. Validation failures, stale revisions and busy gates leave the document and both stacks intact. Re-read before deciding whether to retry.
 
-A new document edit clears redo. Unrelated settings survive replay. A source-loop toggle after detaching regions discards history through the last conflicting region action on that track, preserving newer independent edits. Project replacement and track removal clear history. Selection, view navigation, playback and saving preserve redo. Returning to the saved history position clears the dirty flag when there have been no unrelated document edits. Selection and AU safeguards may still require a save prompt.
+A new document edit clears redo. Unrelated settings survive replay. Project replacement and track removal clear history. Selection, view navigation, playback and saving preserve redo. Returning to the saved history position clears the dirty flag when there have been no unrelated document edits. Selection and AU safeguards may still require a save prompt.
 
 History is session-local. Shared decoded assets stay available for both directions without copying PCM or rereading files. Keep the original media available for reopening saved projects. The current limit counts actions, with no retained-byte limit yet.
 

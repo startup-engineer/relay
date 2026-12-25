@@ -115,6 +115,7 @@ static void checkConflicts(NSString *dir,NSString *sample){
 }
 
 static void checkSampler(NSString *key){
+ auto initial=engine.project.document;
  NSString *before=revision();
  success(@{@"op":@"track-rename",@"track":key,@"revision":before,@"name":@"Test slices"});
  rejected(@{@"op":@"track-remove",@"track":key,@"revision":before},@"conflict");
@@ -145,7 +146,27 @@ static void checkSampler(NSString *key){
  success(@{@"op":@"sampler-preview",@"track":key,@"revision":revision(),@"slice":@0});
  assert([revision() isEqual:viewRevision]);
  rejected(@{@"op":@"sampler-preview",@"track":key,@"revision":revision(),@"slice":@3});
- puts("PASS: stale edits, mixer validation, custom cuts, key range and preview bounds");
+ auto final=engine.project.document;
+ auto replay=[](NSString *op){
+  return success(@{@"op":op,@"revision":revision()});
+ };
+ replay(@"project-undo");
+ assert(engine.voices[0]->slices.count==4&&!engine.voices[0]->sampler->choke);
+ auto state=replay(@"project-undo");
+ assert([state[@"undoKind"] isEqual:@"mix"]&&[state[@"undoClient"] isEqual:@"mix"]);
+ replay(@"project-undo");
+ replay(@"project-undo");
+ assert([initial isEqual:engine.project.document]);
+ for(int i=0;i<4;i++)replay(@"project-redo");
+ assert([final isEqual:engine.project.document]);
+ assert(engine.voices[0]->sampler->choke&&engine.voices[0]->slices.count==3&&engine.voices[0]->playing);
+ auto depth=history.undo.count;
+ NSObject *gesture=[NSObject new];
+ for(unsigned k=0;k<100;k++)applyMix(0,@{@"pan":@(k*.01)},{nil,nil,false,gesture});
+ assert(history.undo.count==depth+1);
+ replay(@"project-undo");
+ assert([final isEqual:engine.project.document]&&engine.voices[0]->mix.pan==-0.5f);
+ puts("PASS: exact mixer, sampler and rename replay, attribution and one action per gesture");
 }
 
 // Drive the actual Python client through the same mailbox in this process.
@@ -327,6 +348,10 @@ static void checkProject(NSString *dir,NSString *sample){
  assert(![first isEqual:second]);
  success(@{@"op":@"track-move",@"track":second,@"revision":revision(),@"index":@0});
  assert([projectState()[@"selected"] isEqual:second]);
+ success(@{@"op":@"project-undo",@"revision":revision()});
+ assert([engine.project.tracks[0][@"id"] isEqual:first]&&[engine.project.selected isEqual:second]);
+ success(@{@"op":@"project-redo",@"revision":revision()});
+ assert([engine.project.tracks[0][@"id"] isEqual:second]&&[engine.project.selected isEqual:second]);
  NSArray *rows=projectState()[@"tracks"];
  assert(rows.count==2&&[rows[0][@"id"] isEqual:second]&&[rows[1][@"id"] isEqual:first]);
  rejected(@{@"op":@"track-move",@"track":first,@"revision":revision(),@"index":@2});
@@ -485,8 +510,11 @@ static void checkHistory(NSString *dir){
  step(@"project-undo");step(@"project-redo");
  assert(dirty&&[trackState(@"t")[@"gain"] floatValue]==0.35f);
  success(@{@"op":@"track-mix",@"track":@"t",@"revision":revision(),@"loop":@YES});
- step(@"project-undo");
- rejected(@{@"op":@"project-undo",@"revision":revision()},@"empty_history");
+ step(@"project-undo");assert(!engine.voices[0]->playing);
+ step(@"project-undo");assert(!dirty&&[saved isEqual:engine.project.document]);
+ step(@"project-undo");step(@"project-undo");
+ assert([original isEqual:engine.project.document]&&engine.voices[0]->regions.loop);
+ for(int i=0;i<4;i++)step(@"project-redo");
  assert(engine.voices[0]->playing&&!engine.voices[0]->regions.loop);
  for(int i=0;i<33;i++)paint(i%2?@"#123456":@"#abcdef");
  assert([projectState()[@"undoDepth"] intValue]==32);

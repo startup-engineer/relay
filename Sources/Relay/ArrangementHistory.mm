@@ -4,6 +4,7 @@ struct HistoryEdit {
  NSString *client=nil;
  NSDictionary *entry=nil;
  bool redo=false;
+ NSObject *gesture=nil;
 };
 
 // Each domain supplies a non-capturing replay function. Only immutable input
@@ -12,6 +13,7 @@ using HistoryReplay=void(*)(HistoryEdit);
 @interface HistoryAction : NSObject
 @property(nonatomic,copy) NSString *kind,*client;
 @property(nonatomic,copy) NSDictionary *patch;
+@property(nonatomic,strong) NSObject *gesture;
 @property(nonatomic) HistoryReplay replay;
 @property(nonatomic,copy) NSArray<RegionAsset*> *assets;
 @end
@@ -42,17 +44,16 @@ struct ArrangementHistory {
  void diverge(){
   clear(redo);saved=-1;
  }
- void loopChanged(NSString *track){
-  for(NSUInteger n=undo.count;n>0;--n){
-   HistoryAction *entry=undo[n-1];
-   if(![entry.kind isEqual:@"regions"]||!entry.patch[@"changes"][track])continue;
-   while(n--)remove(undo,0);
-   break;
-  }
- }
  void commit(HistoryEdit edit,NSString *kind,NSDictionary *patch,NSString *message,
              HistoryReplay replay,NSArray<RegionAsset*> *assets=nil){
+  // Each drag has a unique identity. An intervening edit, replay or save
+  // ends the group. Every live update still advances the conflict revision.
+  if(edit.gesture&&undo.lastObject.gesture==edit.gesture&&!redo.count&&saved!=NSInteger(undo.count)){
+   notifyChange(message,true);
+   return;
+  }
   HistoryAction *action=[HistoryAction new];
+  action.gesture=edit.gesture;
   action.kind=kind;action.client=edit.client;action.patch=patch;
   action.replay=replay;action.assets=assets;
   Stack *destination=undo;
