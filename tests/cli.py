@@ -79,6 +79,11 @@ with tempfile.TemporaryDirectory() as tmp:
     project = {**rev, "path": str(home / "One.relayproject")}
     check(["ui", "automation", "on", "--track", "abc", "--parameter", '{"kind":"pan"}'],
           [({"op": "ui", "action": "automation", "mode": "on", "track": "abc", "target": {"kind": "pan"}}, rev)])
+    check(["record-state"], [({"op":"record-state"}, rev)])
+    for op in ("record-start", "record-stop", "record-commit", "record-cancel"):
+        check([op, "0001"], [({"op":op, **rev}, project)])
+    check(["record-commit", "0001", '{"startTick":3840}'],
+          [({"op":"record-commit", **rev, "startTick":3840}, project)])
     check(["track-arm", "abc", "0001", '{"armed":true,"additive":true}'],
           [({"op":"track-arm", **track, "armed":True, "additive":True}, project)])
     check(["automation-targets", "abc"], [({"op": "automation-targets", "track": "abc"}, rev)])

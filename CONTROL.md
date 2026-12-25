@@ -435,3 +435,22 @@ Playback reports one entry per lane in each track’s `automationStatus`. Match 
 Manual gain, pan, mute and send edits disable the matching lane in the same undo step. Use an enable action or `automation-reset` to resume. Disable an active AU lane before writing that parameter directly, and disable instrument lanes before using instrument snapshots. Full project save and recall preserve manual bases independently.
 
 Use `./relay ui automation on` or `off` to change the arrangement view. To choose a lane use `./relay ui automation on --track "$track" --parameter '{"kind":"pan"}'`. The JSON equivalent is `{"op":"ui","action":"automation","mode":"on","track":"t0","target":{"kind":"pan"}}`. UI state includes `automationMode` and each strip’s `automationTarget` (null if hidden). Use `ui reveal` separately to scroll. These commands leave the selection, project revision and audio unchanged.
+
+## MIDI recording
+
+All connected MIDI inputs feed the explicitly armed instruments and samplers. Every physical event enters one shared take before fan-out. Arm state is temporary and survives selection and reordering. Opening a project clears it. With no arms, keyboard audition follows selection and recording requires an arm.
+
+| CLI | Behavior |
+| --- | --- |
+| `track-arm TRACK REV '{"armed":true}'` | Select and exclusively arm. Add `"additive":true` to preserve other arms. Set armed to false to release one destination. |
+| `record-start REV` | Start at the cursor or join running playback. Freeze the armed destinations and tempo. |
+| `record-state` | Read revision and recording state. A valid pending take includes notes with local ticks. |
+| `record-stop REV` | End the take and attempt one atomic commit. Playback continues. Pause or Stop also ends recording. |
+| `record-commit REV [JSON]` | Retry a pending take. Supply `{"startTick":7680}` or `{"atCursor":true}` to relocate. |
+| `record-cancel REV` | Discard the active or pending take and leave the existing arrangement intact. |
+
+Use the CLI verb as the JSON op, with `track`, `revision` and any JSON fields at the top level. Read the new revision after every command. Project and status include a recording summary. Inspect `recording.state` (idle, recording, pending), destination IDs in `tracks`, client attribution, noteCount and failed. A placement conflict returns an error with the new revision and pending state. Read record-state before retrying. An empty pass creates no history. A successful multitrack take is one project undo.
+
+Timing uses 960 ticks per beat without grid quantization. CC64 extends note lengths. Other controller gestures, channel information and pitch bends are not stored. Same-pitch retriggers shorten the preceding note and simultaneous strikes merge at the strongest velocity. Held notes end at stop. The take holds up to 65,536 attacks and 262,144 supported events. Overflow or input drops invalidate the take.
+
+This release supports linear recording. Turn off range audition before recording. Existing MIDI plays alongside monitored input. Choose an empty destination for each track. Looping or disabled MIDI lanes, placement collisions and concurrent MIDI edits keep the take pending. Resolve these before retrying. The editor requires whole-bar placements up to 16 bars and 256 notes each. A sustained note across a required split retriggers. A single bar exceeding 256 notes requires external recovery from record-state. Pending takes live in memory only. Commit or cancel before saving, replacing the project or quitting.

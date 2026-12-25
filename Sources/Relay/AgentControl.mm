@@ -127,7 +127,7 @@ static NSDictionary *readProject(){
  NSMutableArray *rows=[NSMutableArray array];
  for(unsigned i=0;i<engine.voices.size();i++)[rows addObject:readTrack(i,false)];
  NSDictionary *status=legacyCommand(@{@"op":@"status"});
- return @{@"audio":status[@"audio"],@"audioRestartError":status[@"audioRestartError"],
+ return @{@"recording":status[@"recording"],@"audio":status[@"audio"],@"audioRestartError":status[@"audioRestartError"],
           @"transport":[status dictionaryWithValuesForKeys:@[@"transportMode",@"transportFrame",@"bar",@"beat",@"tick",@"running"]],
           @"revision":projectRevision(),@"path":currentPath?:@"",@"selected":engine.project.selected,
           @"tracks":rows,@"dirty":@(dirty),@"needsSave":@(needsSavePrompt()),@"bpm":@(engine.project.bpm),
@@ -278,7 +278,9 @@ static NSDictionary *operationReceipt(NSString *token){
 
 #include "DeviceControl.mm"
 #include "AutomationControl.mm"
+#include "RecordingControl.mm"
 static void armTrack(NSDictionary *q){
+ expect(!recording,@"busy",@"Finish or discard the take before changing arm");
  checkFields(q,@[@"armed",@"additive"]);
  unsigned index=trackIndex(q);
  require(!engine.voices[index]->isReturn,@"Return tracks cannot record MIDI");
@@ -296,11 +298,11 @@ static void armTrack(NSDictionary *q){
 static id dispatchDesktop(NSDictionary *q,NSString *client){
  NSString *op=textField(q,@"op");
  NSArray *files=@[@"regions-place",@"regions-import",@"project-new",@"project-open",@"project-save",@"project-save-as",@"track-add"];
- NSArray *edits=@[@"track-arm",@"automation-edit",@"automation-reset",@"return-add",@"device-edit",@"range-select",@"range-clear",@"range-preview",@"range-duplicate",@"range-loop",@"project-undo",@"project-redo",@"midi-edit",@"midi-undo",@"colors-set",@"colors-undo",@"regions-edit",@"regions-undo",@"track-rename",@"track-remove",@"track-move",@"track-mix",@"send-set",@"sampler-set",@"sampler-preview"];
+ NSArray *edits=@[@"record-start",@"record-stop",@"record-cancel",@"record-commit",@"track-arm",@"automation-edit",@"automation-reset",@"return-add",@"device-edit",@"range-select",@"range-clear",@"range-preview",@"range-duplicate",@"range-loop",@"project-undo",@"project-redo",@"midi-edit",@"midi-undo",@"colors-set",@"colors-undo",@"regions-edit",@"regions-undo",@"track-rename",@"track-remove",@"track-move",@"track-mix",@"send-set",@"sampler-set",@"sampler-preview"];
  NSArray *legacy=@[@"status",@"tracks",@"seek",@"play",@"pause",@"stop",@"tempo",@"panic",@"select",@"clip",@"clip-set",@"clip-double",
                    @"list",@"get",@"set",@"save",@"restore",@"capture",@"quit"];
  if([op isEqual:@"commands"]){
-  NSMutableArray *names=[@[@"commands",@"automation-targets",@"effects",@"device",@"range-state",@"control-state",@"colors",@"project",@"track",@"operation",@"ui"] mutableCopy];
+  NSMutableArray *names=[@[@"commands",@"record-state",@"automation-targets",@"effects",@"device",@"range-state",@"control-state",@"colors",@"project",@"track",@"operation",@"ui"] mutableCopy];
   [names addObjectsFromArray:files];[names addObjectsFromArray:edits];[names addObjectsFromArray:legacy];
   return @{@"commands":names,@"async":files,@"conditionalAsync":@[@"device-edit",@"project-undo",@"project-redo"],@"requiresRevision":[files arrayByAddingObjectsFromArray:edits],
            @"clipRevision":@[@"clip-set",@"clip-double"],@"version":@1,
@@ -319,6 +321,7 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
              @"track-add":@[@"kind",@"source"],@"track-rename":@[@"track",@"name"],@"track-move":@[@"track",@"index"],
              @"track":@[@"track"],@"track-remove":@[@"track"],@"sampler-preview":@[@"track",@"slice"],
              @"send-set":@[@"track",@"target",@"gain"],
+             @"record-start":@[],@"record-stop":@[],@"record-cancel":@[],@"record-commit":@[@"startTick?",@"atCursor?"],@"record-state":@[],
              @"track-arm":@[@"track",@"armed",@"additive?"],
              @"track-mix":@[@"track",@"gain?",@"pan?",@"mute?",@"solo?",@"loop?",@"duration?",@"beats?",@"ease?"],
              @"sampler-set":@[@"track",@"cuts?",@"divisions?",@"rootKey?",@"choke?"],@"operation":@[@"operation"]}};
@@ -352,6 +355,10 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
   expect(false,@"not_found",@"Unknown or expired operation");
  }
  if([op isEqual:@"colors"])return colorPalette();
+ if([op isEqual:@"record-state"]){
+  checkFields(q,@[]);
+  return @{@"revision":projectRevision(),@"recording":recordingState(true)};
+ }
  if([op isEqual:@"project"])return readProject();
  if([op isEqual:@"track"])return readTrack(trackIndex(q),true);
  if([legacy containsObject:op]){
@@ -373,7 +380,9 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
  expect([files containsObject:op]||[edits containsObject:op],@"unknown_command",@"Unknown command. Use commands for discovery.");
  expect([projectRevision() isEqual:q[@"revision"]],@"conflict",@"Missing or stale revision. Read project again before editing.");
  expect(!fileOperationPending(),@"busy",@"Wait for the active file operation");
+ if([op hasPrefix:@"record-"])return recordCommand(q,client);
  if([op isEqual:@"track-arm"]){armTrack(q);return readProject();}
+ if(recording&&[files containsObject:op])expect(false,@"busy",@"Finish or discard the MIDI take first");
  if([op isEqual:@"return-add"]){
   checkFields(q,@[@"name"]);
   NSString *name=[textField(q,@"name") stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
