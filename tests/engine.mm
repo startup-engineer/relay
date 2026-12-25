@@ -485,7 +485,36 @@ static void testReturnGraph(){
  puts("PASS: delayed return cancellation, topological render, post-pan and solo feeder paths");
 }
 
+#include "../Sources/Relay/AudioPass.h"
+static void audioPassTest(){
+ NSString *base=[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+ NSString *raw=[base stringByAppendingString:@".wav"],*mix=[base stringByAppendingString:@"-mix.wav"];
+ AudioPass pass;
+ assert(pass.startStream(AudioFeed::Left,raw.fileSystemRepresentation,48000));
+ assert(pass.startStream(AudioFeed::Master,mix.fileSystemRepresentation,48000));
+ Transport::Plan plan{};plan.block.running=true;plan.block.start=512;
+ float l[8]={0,0,0,1},r[8]={0,0,.5};
+ pass.render(plan,8,{l,r},3,{l,r});
+ assert(!pass.failed&&pass.length==8&&pass.start==512);
+ pass.stopping=true;
+ plan.block.running=false;
+ pass.render(plan,8,{l,r},3,{l,r});
+ assert(pass.drained&&pass.finish());
+ auto a=decodeSample(raw,48000),b=decodeSample(mix,48000);
+ assert(a.pcm.size()==16&&b.pcm.size()==16);
+ assert(a.pcm[0]==1&&a.pcm[1]==1&&b.pcm[5]==.5&&b.pcm[6]==1);
+ for(NSString *path in @[raw,mix])assert([NSFileManager.defaultManager removeItemAtPath:path error:nil]);
+ AudioPass missing;
+ assert(missing.startStream(AudioFeed::Stereo,raw.fileSystemRepresentation,48000));
+ plan.block.running=true;
+ missing.render(plan,8,{},0,{l,r});
+ assert(missing.failed);
+ missing.cancel();
+ assert(![NSFileManager.defaultManager fileExistsAtPath:raw]);
+ puts("PASS: audio capture, impulse latency alignment, master resample, input loss and cancellation");
+}
 int main(int argc,char **argv){@autoreleasepool{
+ audioPassTest();
  testInsertOrder();
  testMixAutomation();
  testReturnGraph();
