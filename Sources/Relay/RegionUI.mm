@@ -3,13 +3,9 @@
 static bool submitRegionEdit(NSDictionary *edit,uint64_t revision,NSNumber *loop=nil){
  @try{
   checkRevision(revision);
-  if(edit){
-   NSMutableDictionary *q=[@{@"op":@"regions-edit",@"edits":@[edit]} mutableCopy];
-   if(loop)q[@"loopFrames"]=loop;
-   editRegions(q);
-  }else if(regionHistory.lastObject[@"midi"])editMidi(@{@"op":@"midi-undo"});
-  else if(regionHistory.lastObject[@"colors"])editColors(@{@"op":@"colors-undo"});
-  else editRegions(@{@"op":@"regions-undo"});
+  NSMutableDictionary *q=[@{@"op":@"regions-edit",@"edits":@[edit]} mutableCopy];
+  if(loop)q[@"loopFrames"]=loop;
+  editRegions(q);
   return true;
  }@catch(NSException *e){showIssue(e.reason);NSBeep();return false;}
 }

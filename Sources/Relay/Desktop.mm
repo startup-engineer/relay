@@ -39,13 +39,13 @@ static RelayButton *themeKey,*followKey,*closeEditor;
 static NSPopUpButton *picker;
 static NSString *currentPath,*savedSelection;
 static BOOL dirty;
-static NSMutableArray *regionHistory;
 static NSDictionary *regionSelection;
 static NSData *savedBytes;
 static uint64_t documentRevision;
-static void changed(NSString *message){
- ++documentRevision;dirty=YES;mainWindow.documentEdited=YES;activity.stringValue=message;
+static void notifyChange(NSString *message,bool edited){
+ ++documentRevision;dirty=edited;mainWindow.documentEdited=edited;activity.stringValue=message;
 }
+#include "ArrangementHistory.mm"
 static void alert(NSString *message){
  NSAlert *a=[NSAlert new];a.messageText=@"Relay";a.informativeText=message;[a runModal];
 }
@@ -74,7 +74,7 @@ static Monitor *masterMeter;
 #include "Motion.mm"
 #include "Arrangement.mm"
 #include "SliceEditor.mm"
-static void commitMidi(unsigned i,NSDictionary *lane,NSString *focus,bool undo=false);
+static void commitMidi(unsigned i,NSDictionary *lane,NSString *focus,HistoryEdit edit={});
 #include "PianoRoll.mm"
 static NSDictionary *lastExternalAction();
 #include "Diagnostics.mm"
@@ -107,11 +107,11 @@ static NSString *const renderBackend=@"native";
 #endif
 static NSString *projectRevision();
 static id desktopCommand(NSDictionary *q);
-static id legacyCommand(NSDictionary *q){
+static id legacyCommand(NSDictionary *q,NSString *client=nil){
  NSString *op=q[@"op"];
  auto track=engine.current();
  auto au=track?&track->instrument:nullptr;
- if([op isEqual:@"clip"]||[op isEqual:@"clip-set"]||[op isEqual:@"clip-double"])return clipCommand(q);
+ if([op isEqual:@"clip"]||[op isEqual:@"clip-set"]||[op isEqual:@"clip-double"])return clipCommand(q,client);
  if([op isEqual:@"seek"]){
   require(integerIn(q[@"tick"],0,UINT32_MAX),@"Provide a nonnegative timeline tick");
   BeatClock clock{rate,double(engine.transport.bpm())};
@@ -192,10 +192,11 @@ struct ProjectOpen {
 static void installProject(PreparedProject &media,uint64_t expectedRevision){
  require(expectedRevision==documentRevision,@"The session changed during loading. Open the project again to continue.");
  engine.installGraph(media.project,media.staged);
- regionHistory=nil;regionSelection=nil;
+ history.reset();regionSelection=nil;
  ++documentRevision;
 }
 static void markSaved(NSString *path,NSData *bytes=nil){
+ history.saved=history.undo.count;
  savedBytes=bytes;
  currentPath=path;
  savedSelection=engine.project.selected;
@@ -287,7 +288,7 @@ static void redrawTheme(NSView *view){
   @catch(NSException *e){alert(e.reason);}
  }else{
   if(v.regions.loop)return;
-  setSampleLoop(unsigned(b.tag),!v.playing);
+  applyMix(unsigned(b.tag),@{@"loopEnabled":@(!v.playing)});
   [scroll.rows[b.tag] syncMix];
   changed(v.playing?@"Full loop enabled":@"Full loop disabled   /   Keyboard chops remain active");
  }
@@ -298,7 +299,7 @@ static void redrawTheme(NSView *view){
  [a addButtonWithTitle:@"Cancel"];[a addButtonWithTitle:@"Remove"];
  if([a runModal]!=NSAlertSecondButtonReturn)return;
  @try{
-  engine.removeTrack(i);regionHistory=nil;regionSelection=nil;[self refresh];changed(@"Track removed");
+  engine.removeTrack(i);history.reset();regionSelection=nil;[self refresh];changed(@"Track removed");
  }@catch(NSException *e){alert(e.reason);}
 }
 -(void)followTimeline:(id)sender{
@@ -422,9 +423,19 @@ static void redrawTheme(NSView *view){
                      (installed-start)*1000,(refreshed-installed)*1000},refreshed);
  },done);
 }
--(void)undoRegions:(id)sender{submitRegionEdit(nil,documentRevision);}
+-(void)undoArrangement:(id)sender{
+ @try{replayEdit(false);}
+ @catch(NSException *e){showIssue(e.reason);NSBeep();}
+}
+-(void)redoArrangement:(id)sender{
+ @try{replayEdit(true);}
+ @catch(NSException *e){showIssue(e.reason);NSBeep();}
+}
 -(BOOL)validateMenuItem:(NSMenuItem*)item{
- if(item.action==@selector(undoRegions:))return regionHistory.count&&![mainWindow.firstResponder isKindOfClass:NSText.class];
+ if(item.action==@selector(undoArrangement:)||item.action==@selector(redoArrangement:)){
+  auto stack=item.action==@selector(undoArrangement:)?history.undo:history.redo;
+  return stack.count&&!fileOperationPending()&&![mainWindow.firstResponder isKindOfClass:NSText.class];
+ }
  if(item.action==@selector(newProject:)||item.action==@selector(openProject:))return canStartImport();
  if(item.action==@selector(save:)||item.action==@selector(saveAs:))return !agentSaving;
  return YES;
@@ -686,7 +697,9 @@ static int desktopMain(){
  [menu addItemWithTitle:@"File" action:NULL keyEquivalent:@""].submenu=projectMenu(studio);
  NSMenuItem *edit=[menu addItemWithTitle:@"Edit" action:NULL keyEquivalent:@""];
  edit.submenu=[[NSMenu alloc]initWithTitle:@"Edit"];
- [edit.submenu addItemWithTitle:@"Undo Arrangement Edit" action:@selector(undoRegions:) keyEquivalent:@"z"].target=studio;
+ [edit.submenu addItemWithTitle:@"Undo Arrangement Edit" action:@selector(undoArrangement:) keyEquivalent:@"z"].target=studio;
+ auto redo=[edit.submenu addItemWithTitle:@"Redo Arrangement Edit" action:@selector(redoArrangement:) keyEquivalent:@"z"];
+ redo.target=studio;redo.keyEquivalentModifierMask=NSEventModifierFlagCommand|NSEventModifierFlagShift;
  [edit.submenu addItem:NSMenuItem.separatorItem];
  [edit.submenu addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
  [edit.submenu addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];

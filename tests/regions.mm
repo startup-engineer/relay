@@ -123,7 +123,7 @@ int main(){@autoreleasepool{
    auto split=@{@"action":@"split",@"track":track[@"id"],@"region":first[@"id"],@"atFrame":@(at)};
    editRegions(@{@"op":@"regions-edit",@"edits":@[split]});
    assert(engine.voices[0]->regions.spans[1].start==at);
-   editRegions(@{@"op":@"regions-undo"});
+   replayEdit(false,@"regions");
    assert([engine.project.document isEqual:reopened.document]&&engine.transport.running());
    rate=48000;
    auto converted=loadSamples(reopened.tracks,rate);

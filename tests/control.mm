@@ -337,6 +337,7 @@ static void checkProject(NSString *dir,NSString *sample){
  assert(saved.length);
  success(@{@"op":@"track-remove",@"track":second,@"revision":revision()});
  assert([projectState()[@"dirty"] boolValue]&&[projectState()[@"tracks"] count]==1);
+ assert(!history.undo.count&&!history.redo.count);
  rejected(@{@"op":@"project-new",@"revision":revision()},@"unsaved");
  rejected(@{@"op":@"project-open",@"revision":revision(),@"path":path},@"unsaved");
  rejected(@{@"op":@"project-save-as",@"revision":revision(),@"path":path},@"exists");
@@ -423,7 +424,79 @@ static void checkPlacement(NSString *dir){
   if(!j)assert(lane.sources.count==1&&lane.spans[2].source==7100);
  }
  assert(!lane.sources&&[engine.project.document isEqual:original]);
- puts("PASS: multiple region sources, failed placement rollback, deduplication, trim, versioning, round trip and offline undo");
+ assert([projectState()[@"redoClient"] isEqual:@"fixture"]);
+ for(int j=0;j<5;j++){
+  success(@{@"op":@"project-redo",@"revision":revision()});
+  if(!j)assert(lane.sources.count==1&&lane.spans[1].asset);
+  if(j==3)assert(lane.sources.count==1&&lane.spans[2].source==7100);
+ }
+ assert(!lane.sources);
+ for(int j=0;j<5;j++)success(@{@"op":@"project-undo",@"revision":revision()});
+ assert([engine.project.document isEqual:original]);
+ puts("PASS: multiple region sources, failed placement rollback, deduplication, trim, versioning, round trip and offline undo/redo");
+}
+
+static void checkHistory(NSString *dir){
+ auto step=[](NSString *op){
+  auto before=documentRevision;
+  auto reply=success(@{@"op":op,@"revision":revision(),@"client":@"reviewer"});
+  assert(documentRevision==before+1);
+  return reply;
+ };
+ auto paint=[](NSString *color){
+  return success(@{@"op":@"colors-set",@"revision":revision(),@"edits":@[@{@"track":@"t",@"color":color}]});
+ };
+ auto detach=[](){
+  success(@{@"op":@"regions-edit",@"revision":revision(),@"edits":@[@{@"track":@"t",@"action":@"detach"}]});
+ };
+ auto original=engine.project.document;
+ auto stale=revision();
+ detach();
+ auto detached=engine.project.document;
+ paint(@"#112233");
+ NSString *path=[dir stringByAppendingPathComponent:@"history.relayproject"];
+ finishOperation(beginOperation(@{@"op":@"project-save-as",@"revision":revision(),@"path":path}));
+ auto saved=engine.project.document;
+ auto state=success(@{@"op":@"midi-edit",@"track":@"t",@"revision":revision(),@"client":@"arranger",
+                      @"action":@"add",@"startTick":@0});
+ auto final=engine.project.document;
+ assert([state[@"undoClient"] isEqual:@"arranger"]&&[state[@"undoKind"] isEqual:@"midi"]);
+ rejected(@{@"op":@"project-undo",@"revision":stale},@"conflict");
+ rejected(@{@"op":@"colors-undo",@"revision":revision()},@"empty_history");
+ auto undo=step(@"project-undo");
+ assert(!dirty&&[saved isEqual:engine.project.document]&&[undo[@"redoClient"] isEqual:@"arranger"]);
+ step(@"colors-undo");assert(dirty&&[detached isEqual:engine.project.document]);
+ auto cursor=projectState();
+ {
+  RenderAccess::Claim callback(renderAccess);assert(callback);
+  rejected(@{@"op":@"project-undo",@"revision":revision()},@"busy");
+ }
+ assert(!engine.voices[0]->regions.loop&&[engine.project.document isEqual:detached]);
+ assert([cursor[@"undoDepth"] isEqual:projectState()[@"undoDepth"]]&&[cursor[@"redoDepth"] isEqual:projectState()[@"redoDepth"]]);
+ step(@"project-undo");assert([original isEqual:engine.project.document]);
+ success(@{@"op":@"ui",@"action":@"fit"});
+ rejected(@{@"op":@"project-redo",@"revision":stale},@"conflict");
+ step(@"project-redo");assert(dirty&&[detached isEqual:engine.project.document]);
+ step(@"project-redo");assert(!dirty&&[saved isEqual:engine.project.document]);
+ auto redo=step(@"project-redo");assert(dirty&&[final isEqual:engine.project.document]&&[redo[@"undoClient"] isEqual:@"arranger"]);
+ step(@"midi-undo");
+ success(@{@"op":@"track-mix",@"track":@"t",@"revision":revision(),@"gain":@0.35});
+ rejected(@{@"op":@"project-redo",@"revision":revision()},@"empty_history");
+ step(@"project-undo");step(@"project-redo");
+ assert(dirty&&[trackState(@"t")[@"gain"] floatValue]==0.35f);
+ success(@{@"op":@"track-mix",@"track":@"t",@"revision":revision(),@"loop":@YES});
+ step(@"project-undo");
+ rejected(@{@"op":@"project-undo",@"revision":revision()},@"empty_history");
+ assert(engine.voices[0]->playing&&!engine.voices[0]->regions.loop);
+ for(int i=0;i<33;i++)paint(i%2?@"#123456":@"#abcdef");
+ assert([projectState()[@"undoDepth"] intValue]==32);
+ for(int i=0;i<32;i++)step(@"project-undo");
+ assert([projectState()[@"redoDepth"] intValue]==32&&dirty);
+ paint(@"#ABCDEF");
+ assert([projectState()[@"redoDepth"] intValue]==0);
+ finishOperation(beginOperation(@{@"op":@"project-open",@"revision":revision(),@"path":path,@"discard":@YES}));
+ assert(!dirty&&[engine.project.document isEqual:saved]&&!history.undo.count&&!history.redo.count);
+ puts("PASS: shared history, busy rollback, stale guards, savepoint, exact replay, attribution, branching, loop safety and eviction");
 }
 
 static void checkRegionControl(NSString *dir,NSString *sample){
@@ -529,6 +602,7 @@ int main(){@autoreleasepool{
   checkConflicts(dir,sample);
   checkProject(dir,sample);
   checkRegionControl(dir,sample);
+  checkHistory(dir);
  }@finally{
   engine.shutdown();
   assert([files removeItemAtPath:dir error:nil]);

@@ -73,6 +73,8 @@ Prefix each entry with `./relay`. TRACK is an ID, REV a project revision, CLIP_R
 | commands | none | Supported operations, revision requirements, fields and async names |
 | project | none | Document version, revision, path, dirty, needsSave, selected, bpm, ppq, rate, transport and ordered tracks |
 | track TRACK | track | Single row with project revision and detailed AU parameters if present |
+| project-undo REV | revision | Undo the latest supported arrangement action and return the updated project |
+| project-redo REV | revision | Reapply the next undone arrangement action and return the updated project |
 | project-new REV [--discard] | revision, optional discard | Create untitled session |
 | project-open REV PATH [--discard] | revision, path, optional discard | Stage a trusted project and samples, then replace the graph |
 | project-save REV | revision | Save to the current path if its previous contents still match |
@@ -92,6 +94,20 @@ Prefix each entry with `./relay`. TRACK is an ID, REV a project revision, CLIP_R
 A patch is flat on the wire. `{"op":"sampler-set","track":"…","revision":"…","cuts":[0,0.25,0.6,1],"rootKey":48,"choke":true}` sets three regions. Cuts increase strictly from 0 to 1 and each region needs a sample frame. Use divisions from 1 to 32 for equal regions. Mapping is contiguous by slice from rootKey, within MIDI keys 0–127. Choke applies to that sampler. Loop controls the full source independently of its clip. Muting does not stop transport.
 
 Project rows include ID, index, kind, name, source, gain, pan, mute, solo, clip and clipRevision, peak and MIDI, render and trigger counters. Samplers add decoded frame count, loop, cuts, mapping, rootKey, choke, cursor, active voices and mask, triggers, lastKey and lastSlice (zero-based, −1 before a trigger). The legacy status sampler uses a one-based lastSlice. Instruments include override values, editor visibility and parameter count. The single-track response reads each exposed parameter with metadata, current value or read error. Opaque AU binary state is preserved in project files and snapshots. Project files reference sample paths and installed plug-ins. Keep those sources available. Limit 32 tracks.
+
+## Arrangement history
+
+The Edit menu and control channel share up to 32 actions across both directions. Each committed region or color batch, file placement, MIDI lane or piano roll edit contributes one step. This includes `clip-set` and `clip-double`. Mixer, sampler, tempo, track lifecycle and instrument changes have no project undo yet. The sampler's own Undo remains separate.
+
+1. Read `./relay project`. Inspect `undoDepth`, `redoDepth`, `undoKind` and `redoKind`. Kinds are `regions`, `midi`, `colors` or null for an empty direction. `regionUndoDepth` remains an alias for the shared undo depth.
+2. Run `./relay project-undo "$revision"` or send `{"op":"project-undo","revision":"…"}`. To redo, use `./relay project-redo "$new_revision"` with the revision returned by undo. Every successful replay advances the revision exactly once.
+3. Inspect the returned project. `undoClient` and `redoClient` are the original self-reported client labels for the next step in each direction, null when absent. `control-state` identifies the most recent external action, which can be a different client replaying that step.
+
+`regions-undo`, `midi-undo` and `colors-undo` require the latest action to match. A mismatch or empty direction returns `empty_history`. Validation failures, stale revisions and busy gates leave the document and both stacks intact. Re-read before deciding whether to retry.
+
+A new document edit clears redo. Unrelated settings survive replay. A source-loop toggle after detaching regions discards history through the last conflicting region action on that track, preserving newer independent edits. Project replacement and track removal clear history. Selection, view navigation, playback and saving preserve redo. Returning to the saved history position clears the dirty flag when there have been no unrelated document edits. Selection and AU safeguards may still require a save prompt.
+
+History is session-local. Shared decoded assets stay available for both directions without copying PCM or rereading files. Keep the original media available for reopening saved projects. The current limit counts actions, with no retained-byte limit yet.
 
 ## Existing interface
 
@@ -256,7 +272,7 @@ the project after completion. Missing files, overlaps, invalid offsets and
 stale revisions leave the arrangement untouched.
 
 Projects store extra paths in version 4. Additional audio stays decoded in
-memory while referenced by the live arrangement or its undo history. Repeated
+memory while referenced by the live arrangement or its undo or redo history. Repeated
 placements share the same decoded extra file by exact absolute path. Each
 file has the sampler's two-minute limit. When the device rate differs,
 converted EOF can round one frame short. The renderer preserves the source
@@ -283,9 +299,7 @@ musical grid, default zero. Lengths and offsets are never snapped.
 Final placements must be non-overlapping, inside the loop and inside the
 source, with at most 4096 regions per track. A batch commits once or fails
 as a whole. The reply is updated project state including generated IDs.
-`regions-undo` takes only the current revision. History holds 32 region
-transactions in memory, resets on project replacement or track removal,
-and preserves unrelated mix, note and sampler edits. A conflict requires
+`regions-undo` takes only the current revision. See [arrangement history](#arrangement-history) for replay and retention. A conflict requires
 a fresh read. A busy audio boundary can be retried after checking state.
 
 All saved coordinates use `arrangement.sampleRate`. Tempo changes move the
@@ -319,7 +333,7 @@ or the repeating source / sequencer clip with `clip:true`. Null restores
 automatic track color or inheritance. The track readback includes `color`,
 `effectiveColor` (resolved track), and `clipColor`. A region's optional `color`
 overrides the track. The project stores overrides independently of appearance.
-Region and color edits share the 32-entry arrangement history. Check `undoKind`
+Region, MIDI and color edits share the 32-entry arrangement history. Check `undoKind`
 before issuing `regions-undo` or `colors-undo` with the latest revision.
 `regionUndoDepth` counts the shared history. A mismatched undo is rejected.
 

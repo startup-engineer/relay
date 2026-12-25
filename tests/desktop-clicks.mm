@@ -350,7 +350,10 @@ static void checkMidiGestures(){
  assert([parts()[0][@"enabled"] boolValue]&&![parts()[1][@"enabled"] boolValue]);
  choose(1.5,@"Delete MIDI Clip");
  assert(parts().count==1);
- while(regionHistory.count)[studio undoRegions:nil];
+ auto deleted=engine.project.document;
+ [studio undoArrangement:nil];assert(parts().count==2);
+ [studio redoArrangement:nil];assert([deleted isEqual:engine.project.document]);
+ while(history.undo.count)[studio undoArrangement:nil];
  assert([before isEqual:engine.project.document]);
  presentEditor(false);dirty=NO;mainWindow.documentEdited=NO;
  puts("PASS: native MIDI insert, duplicate, drag, focused piano roll, delete and undo");
@@ -413,11 +416,11 @@ static void checkRegionGestures(){
  auto renamedPixels=CGDataProviderCopyData(CGImageGetDataProvider(renamed));
  assert(!CFEqual(pixels,renamedPixels));
  CFRelease(renamedPixels);CGImageRelease(renamed);
- [studio undoRegions:nil];
+ [studio undoArrangement:nil];
  CFRelease(pixels);CGImageRelease(raster);
- [studio undoRegions:nil];
+ [studio undoArrangement:nil];
  assert(rows().count==2&&!rows()[0][@"color"]);
- [studio undoRegions:nil];
+ [studio undoArrangement:nil];
  assert(rows().count==1);
  auto gapMenu=[lane menuForEvent:mouse(NSEventTypeRightMouseDown,60000)];
  NSDictionary *placement=[gapMenu itemWithTitle:@"Place Audio File Here…"].representedObject;
@@ -430,7 +433,7 @@ static void checkRegionGestures(){
  assert(rows().count==1&&!regionSelection);
  NSDictionary *result=desktopCommand(@{@"op":@"ui",@"action":@"region",@"track":track,@"region":rows()[0][@"id"]});
  assert([result[@"regionSelection"][@"track"] isEqual:track]&&[engine.project.selected isEqual:route]);
- while(regionHistory.count)[studio undoRegions:nil];
+ while(history.undo.count)[studio undoArrangement:nil];
  assert([engine.project.document isEqual:initial]&&!engine.voices[0]->regions.loop);
  assert(!source.hidden&&NSMidY(name.frame)<NSMidY(source.frame));
  [ruler setViewport:Timeline{}];dirty=NO;mainWindow.documentEdited=NO;
