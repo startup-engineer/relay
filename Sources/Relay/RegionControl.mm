@@ -199,7 +199,7 @@ static void placeRegion(NSDictionary *q,MediaCompletion done,NSString *client=ni
   job.asset=existing?:decodeRegionSource(path,deviceRate);
  },^(Placement &job){
   checkRevision(revision);
-  unsigned frames=regionFrame(primary?:job.asset->sample.pcm.size()/2,deviceRate,hz);
+  unsigned frames=regionFrame(primary?:job.asset->sample.frames(),deviceRate,hz);
   require(offset<frames,@"Offset exceeds source audio");
   NSNumber *length=q[@"lengthFrames"]?:@(std::min(frames-offset,end-start));
   NSMutableDictionary *edit=[@{@"action":@"add",@"track":q[@"track"],@"startFrame":@(start),

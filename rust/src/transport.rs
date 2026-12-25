@@ -269,6 +269,18 @@ impl RenderCursor {
 
     /// The sole writer of presentation data. No allocation, locking or retry.
     pub fn plan(&mut self, frames: u32, presentation: u64) -> Plan {
+        self.plan_when(frames, presentation, |_| true)
+    }
+
+    /// At start or seek, allow the media graph to defer the first block
+    /// without consuming transport time. Already-running playback never
+    /// waits for disk. The host must bound retries for unavailable media.
+    pub fn plan_when(
+        &mut self,
+        frames: u32,
+        presentation: u64,
+        ready: impl FnOnce(&Plan) -> bool,
+    ) -> Plan {
         let old = self.request;
         self.reader.claim(&mut self.request);
         let request = self.request;
@@ -289,12 +301,18 @@ impl RenderCursor {
         } else {
             Window::default()
         };
-        let plan = Plan {
+        let mut plan = Plan {
             block,
             window,
             wrapped: self.wrapped,
         };
         let anchor = rewind || !self.was_running || old.window != request.window;
+        if block.running && (rewind || !self.was_running) && !ready(&plan) {
+            plan.block.running = false;
+            plan.window = Window::default();
+        }
+        let block = plan.block;
+        let window = plan.window;
         self.was_running = block.running;
         // Keep the last playing anchor while buffered audio drains on pause.
         if !block.running && !rewind {

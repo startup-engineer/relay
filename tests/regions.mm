@@ -4,6 +4,38 @@
 #undef main
 #include <cassert>
 
+// Arbitrary seek into a streamed source, crossing both the PCM page edge
+// and a short arrangement wrap. The render path never opens a file.
+static void streamedRegionTest(){
+ NSString *path=[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+ constexpr unsigned hz=8000,total=32*hz,offset=8192*23-41;
+ AudioWriter writer;
+ assert(writer.start(path.fileSystemRepresentation,hz));
+ float left[1024],right[1024];
+ for(unsigned i=0;i<total;i+=1024){
+  for(unsigned j=0;j<1024;j++){left[j]=float(i+j)/total;right[j]=-left[j];}
+  assert(writer.push(left,right,1024));
+  if(i%32768==0)usleep(12000);
+ }
+ assert(writer.finish());
+ auto asset=decodeRegionSource(path,hz);
+ assert(asset->sample.pcm.empty()&&asset->reader&&asset->direct);
+ assert(asset->sample.frames()==total);
+ auto row=@{@"id":@"stream",@"source":path,@"sourceOffsetFrames":@(offset),@"startFrame":@7,@"lengthFrames":@256};
+ auto plan=compileRegions(@[row],@{@"sampleRate":@(hz),@"loopFrames":@270},hz,0,@{path:asset});
+ for(int i=0;i<500&&!plan.prime(0,540);i++)usleep(1000);
+ assert(plan.prime(0,540));
+ plan.read(nullptr,0,left,right,540);
+ assert(!asset->reader->misses()&&!asset->reader->failed());
+ for(unsigned j=0;j<540;j++){
+  auto t=j%270;
+  float expected=t>=7&&t<263?float(offset+t-7)/total:0;
+  assert(left[j]==expected&&right[j]==-expected);
+ }
+ assert([NSFileManager.defaultManager removeItemAtPath:path error:nil]);
+ puts("PASS: stereo stream across page boundaries, trimmed offsets, silence and repeated wraps");
+}
+
 static void audioPlacementTests(){
  auto source=[](unsigned count,float first){
   auto asset=[RegionAsset new];
@@ -196,7 +228,7 @@ static void verify(NSDictionary *fixture,NSString *directory){
 }
 int main(){@autoreleasepool{
  @try{
-  rate=44100;engine.project=[RelayProject new];scheduleTests();audioPlacementTests();
+  rate=44100;engine.project=[RelayProject new];scheduleTests();audioPlacementTests();streamedRegionTest();
   NSDictionary *env=NSProcessInfo.processInfo.environment;
   NSString *path=env[@"RELAY_REGIONS_FIXTURE"];
   if(path.length){

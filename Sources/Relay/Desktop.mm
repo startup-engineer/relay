@@ -153,7 +153,7 @@ static id legacyCommand(NSDictionary *q,NSString *client=nil){
   NSDictionary *render=@{@"loadPercent":@(renderStats.loadPermille.load()/10.),
    @"peakPercent":@(renderStats.peakPermille.load()/10.),@"bufferFrames":@(renderStats.blockSize.load()),
    @"overruns":@(renderStats.overruns.load()),@"errors":@(renderStats.failures.load())};
-  return @{@"audioInput":inputState(),@"recording":recordingState(),@"backend":renderBackend,@"revision":projectRevision(),@"path":currentPath?:@"",@"recentTimelineGaps":uiStats.recent?:@[],@"startingDevices":@(startingDevices),
+  return @{@"streamPrimingBlocks":@(engine.delayedBlocks.load()),@"audioInput":inputState(),@"recording":recordingState(),@"backend":renderBackend,@"revision":projectRevision(),@"path":currentPath?:@"",@"recentTimelineGaps":uiStats.recent?:@[],@"startingDevices":@(startingDevices),
    @"loadMs":uiStats.timings(),@"uiStages":uiStats.stageStats(),@"workerStages":workerStages?:@{},@"timelineGapsOver50ms":@(uiStats.gaps),@"lastTimelineGapMs":@(uiStats.lastGap),
    @"choosingFile":@(fileChooser!=nil),@"loadingSamples":@(loadingSamples),@"render":render,@"rollRefreshHz":@(roll.refreshHz),@"bpm":@(engine.transport.bpm()),@"bar":@(p.bar),@"beat":@(p.beat),@"tick":@(p.tick),@"sampler":sampler,@"transportMode":state,@"running":@(mode==Transport::Mode::Playing),@"transportFrame":@(frame),@"midiOn":@(box?box->on.load():0),@"midiOff":@(box?box->off.load():0),
    @"midiDrops":@(input.drops.load()),@"held":@(input.held.load()),@"unmatched":@(input.unmatched.load()),@"resets":@(input.resets.load()),@"midiErrors":@(box?box->failures.load():0),@"peak":@(engine.masterPeak.load()),@"tracks":rows,@"selected":engine.project.selected,@"plugin":au&&au->plugin?au->plugin:@"",@"parameters":@(au?au->params.count:0),@"audio":@(engine.audio.available()),@"audioRestartError":@(engine.audio.restartError),@"rate":@(rate),@"frames":@(frames.load()),@"midiSources":@(sources),@"pid":@(getpid()),@"dirty":@(dirty)};
@@ -683,6 +683,7 @@ static void discoverInstruments(NSPopUpButton *menu){
   if(now<nextMeterUpdate)return;
   nextMeterUpdate=now+.06;
   pollAudioInput();
+  refreshStreamDetail();
   if(isRecording())[recordPanel updateCount];
   if(!editorPanel.hidden)[editorPanel tick];
   auto pos=clock.position(uint64_t(frame));

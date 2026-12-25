@@ -172,6 +172,11 @@ struct RenderBlock {
    if(timeline.rewind){v.position=0;v.sampler->stop();}
    const bool idle=v.sampler->idle();
    if(timeline.running&&v.regions.loop){
+    // The reader streams contiguous pages itself. Also warm unrelated
+    // sources on the far side of an edit or a transport loop boundary.
+    if(v.regions.streamed())plan.read(n+8192,[&](uint64_t frame,unsigned,unsigned count){
+     v.regions.prime(frame,count);
+    });
     plan.read(n,[&](uint64_t frame,unsigned offset,unsigned count){
      v.regions.read(v.sample.pcm.data(),frame,a+offset,b+offset,count);
     });
@@ -224,6 +229,23 @@ struct Engine {
   }
  }
 
+unsigned primingFrames=0;
+std::atomic<uint64_t> delayedBlocks{0};
+bool primePlayback(const Transport::Plan &plan,unsigned n)noexcept{
+ bool ready=true;
+ for(unsigned i=0;i<voices.size();i++){
+  auto &lane=voices[i]->regions;
+  if(lane.streamed())plan.read(n,[&](uint64_t frame,unsigned,unsigned count){
+   ready&=lane.prime(frame,count);
+  });
+ }
+ // Never wedge the transport if the disk stalls or a pathological edit
+ // exceeds cache capacity. After 250 ms report misses and play through.
+ if(ready||primingFrames>=rate/4){primingFrames=0;return true;}
+ primingFrames+=n;
+ ++delayedBlocks;
+ return false;
+}
 float scratch[4][blockLimit]{};
 std::atomic<float> masterPeak{0};
 MeterPeak masterMeters[2];
@@ -232,13 +254,15 @@ OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n
  float *left=(float*)io->mBuffers[0].mData,*right=(float*)io->mBuffers[1].mData;
  if(!left||!right||io->mBuffers[0].mDataByteSize<n*sizeof(float)||
     io->mBuffers[1].mDataByteSize<n*sizeof(float))return kAudio_ParamError;
- RenderBlock block{transport.plan(n,ts&&(ts->mFlags&kAudioTimeStampHostTimeValid)?ts->mHostTime:0),ts,n,scratch};
+ auto stamp=ts&&(ts->mFlags&kAudioTimeStampHostTimeValid)?ts->mHostTime:0;
+ auto plan=transport.planWhen(n,stamp,[&](const auto &p){return primePlayback(p,n);});
+ RenderBlock block{plan,ts,n,scratch};
  block.capture=capture;
  if(deviceInput.available()&&deviceInput.read(external[0],external[1],n,ts))
   block.inputPair={external[0],external[1]};
  block.recordingAudio=audioPass&&!audioPass->stopping;
  const auto [highL,highR]=voices.render(block,routes,n,left,right);
- if(audioPass)audioPass->render(block.plan,n,block.inputPair,deviceInput.lagFrames(),{left,right});
+ if(audioPass&&(plan.block.running||audioPass->stopping||audioPass->length.load()))audioPass->render(block.plan,n,block.inputPair,deviceInput.lagFrames(),{left,right});
  masterPeak=std::max(highL,highR);
  masterMeters[0].publish(highL);masterMeters[1].publish(highR);
  return noErr;

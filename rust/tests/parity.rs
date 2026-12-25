@@ -453,3 +453,26 @@ fn audition_loop_is_atomic_and_display_follows_presented_samples() {
     cursor.advance(5096, 22616);
     assert_eq!(control.position(), 1000);
 }
+
+#[test]
+fn cold_media_defers_start_without_losing_a_seek_or_advancing_the_clock() {
+    let (mut control, mut cursor) = transport();
+    assert!(control.play_from(8193));
+    for _ in 0..4 {
+        let plan = cursor.plan_when(128, 0, |_| false);
+        assert!(!plan.block.running);
+        assert_eq!(control.position(), 8193);
+    }
+    assert!(control.play_from(4097));
+    let first = cursor.plan_when(128, 0, |plan| plan.block.start == 4097);
+    assert!(first.block.running && first.block.rewind);
+    assert_eq!(control.position(), 4225);
+    assert!(cursor.plan_when(128, 0, |_| unreachable!()).block.running);
+    control.pause();
+    assert!(!cursor.plan_when(128, 0, |_| unreachable!()).block.running);
+    control.play();
+    assert!(!cursor.plan_when(128, 0, |_| false).block.running);
+    assert_eq!(control.position(), 4353);
+    control.stop();
+    assert_eq!(cursor.advance(128, 0).start, 0);
+}
