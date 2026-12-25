@@ -105,7 +105,7 @@ static bool isTransport(RelayKey role){
 @implementation RelayKeyCell
 -(NSInteger)nextState{
  RelayButton *button=(RelayButton*)self.controlView;
- return button&&(isTransport(button.role)||button.role==RelayKey::Arm)?self.state:[super nextState];
+ return button&&(isTransport(button.role)||button.role==RelayKey::Arm||button.role==RelayKey::Overdub)?self.state:[super nextState];
 }
 @end
 
@@ -131,6 +131,13 @@ static bool isTransport(RelayKey role){
  bool transport=isTransport(_role);
  bool on=(!transport&&self.highlighted)||(_role!=RelayKey::Action&&self.state==NSControlStateValueOn);
  unsigned color=self.enabled?Text:Secondary;
+ if(_role==RelayKey::Overdub){
+  fill(r,on?Text:Rule,NSHeight(r)/2);
+  [ink(on?Surface:color)setFill];
+  NSRectFill(NSMakeRect(NSMidX(r)-6,NSMidY(r)-1,12,2));
+  NSRectFill(NSMakeRect(NSMidX(r)-1,NSMidY(r)-6,2,12));
+  return;
+ }
  if(_role==RelayKey::Arm||_role==RelayKey::Record){
   const bool strip=_role==RelayKey::Arm;
   unsigned red=dark()?0xff6661:0xc63b39;

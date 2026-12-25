@@ -2,7 +2,7 @@
 
 [Product roadmap](ROADMAP.md) · [Control API](CONTROL.md) · [Arrangement edit contract](docs/arrangement-edits.md)
 
-## Checkpoint after linear MIDI recording
+## Checkpoint after MIDI loop recording
 
 Relay includes the [device chain](docs/device-chains.md) and all four [automation phases](docs/automation.md). Rust is the sole engine. AppKit, Core Audio, Core MIDI and AUv2 integration remain in the macOS host. Keep producer and agent workflows on the same project, revision and undo path.
 
@@ -27,7 +27,9 @@ The MIDI portion of [#30](https://github.com/startup-engineer/relay/issues/30) s
 
 A virtual CoreMIDI source drove Serum2 and a sampler simultaneously. Both clips preserved note timing, velocity and sustain through undo, redo, save, reopen and replay. The soloed instrument produced a nonzero master signal. Hardware keyboard feel and subjective audio quality remain unverified.
 
-Follow-up work includes loop passes, overdub, source and channel filtering, richer controller data, recording latency calibration and recovery across process interruption. Keep the current pending take safe on placement conflicts. Before supporting loop recording, define how each pass maps to a take and how producers choose or layer passes.
+Loop recording uses a [continuous capture clock](https://github.com/startup-engineer/relay/pull/85), [atomic placement](https://github.com/startup-engineer/relay/pull/86) and [bounded preview](https://github.com/startup-engineer/relay/pull/87). Overdub layers passes. Replace keeps the last visit to each position. The transport + control and record-mode share one preference. The last chronological take remains available through record-take in memory.
+
+Follow-up work includes persistent take lanes and comping, source and channel filtering, richer controller data, recording latency calibration and recovery across process interruption.
 
 ### 2. Record audio takes
 

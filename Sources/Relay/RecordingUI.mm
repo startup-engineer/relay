@@ -1,11 +1,12 @@
 // Record and arm commands always go through the same revision-checked
 // controller as external clients. No timers write transport or project state.
-static RelayButton *recordKey;
+static RelayButton *recordKey,*overdubKey;
 
 @interface RecordingPanel:Canvas{
  NSTextField *count;
  RelayButton *retry,*relocate;
- unsigned lastCount;
+ unsigned lastCount,lastPass;
+ bool lastOverload;
 }
 -(void)sync;
 -(void)updateCount;
@@ -28,20 +29,30 @@ static RecordingPanel *recordPanel;
  bool pending=hasPendingTake();
  self.hidden=!pending&&!isRecording();
  retry.hidden=relocate.hidden=!pending;
+ [count setFrameSize:NSMakeSize(pending?90:194,21)];
  lastCount=UINT_MAX;
  if(!self.hidden)[self updateCount];
 }
 -(void)updateCount{
  unsigned notes=recordedNotes();
- if(lastCount==notes)return;
- lastCount=notes;
- count.stringValue=[NSString stringWithFormat:@"%@ · %u",hasPendingTake()?@"Pending":@"REC",notes];
- count.accessibilityLabel=[NSString stringWithFormat:@"%@ · %u notes",hasPendingTake()?@"Pending take":@"Recording",notes];
+ if(!recording)return;
+ unsigned pass=recording->loopEnd?std::max(1u,recording->capture.pass.load()):0;
+ bool overload=recording->capture.replay.overloaded();
+ if(lastCount==notes&&lastPass==pass&&lastOverload==overload)return;
+ lastCount=notes;lastPass=pass;lastOverload=overload;
+ NSString *mode=hasPendingTake()?@"Pending":overload?@"Preview off":recording->mode.capitalizedString;
+ NSString *prefix=pass&&!hasPendingTake()?[NSString stringWithFormat:@"%@ · Pass %u",mode,pass]:mode;
+ count.stringValue=[NSString stringWithFormat:@"%@ · %u",prefix,notes];
+ count.accessibilityLabel=[count.stringValue stringByAppendingString:@" notes"];
 }
 @end
 
 static void syncRecordingUI(){
  if(!recordKey)return;
+ NSString *mode=recording?recording->mode:recordMode;
+ overdubKey.state=[mode isEqual:@"overdub"];
+ overdubKey.enabled=!recording;
+ overdubKey.toolTip=[NSString stringWithFormat:@"MIDI Arrangement Overdub · Current mode %@",mode.capitalizedString];
  recordKey.state=isRecording();
  recordKey.toolTip=hasPendingTake()?@"Retry pending MIDI take · F9":
                    isRecording()?@"Finish recording · F9":@"Arrangement Record · F9";
@@ -54,6 +65,7 @@ static void syncRecordingUI(){
 }
 static void buildRecordingUI(){
  recordKey=keyFace(header,RelayKey::Record,@"Arrangement Record",NSMakeRect(477,13.5,37,37),@selector(toggleRecord:));
+ overdubKey=keyFace(header,RelayKey::Overdub,@"MIDI Arrangement Overdub",NSMakeRect(518,19,26,26),@selector(toggleOverdub:));
  recordPanel=[[RecordingPanel alloc]initWithFrame:NSMakeRect(119,32,265,26)];
  [header addSubview:recordPanel];
  syncRecordingUI();
@@ -74,6 +86,10 @@ static void armStrip(RelayButton *key,NSEventModifierFlags modifiers){
 }
 @implementation Studio (Recording)
 -(void)armTrack:(RelayButton*)key{armStrip(key,NSApp.currentEvent.modifierFlags);}
+-(void)toggleOverdub:(id)sender{
+ submitRecord(@{@"op":@"record-mode",@"revision":projectRevision(),
+                @"mode":[recordMode isEqual:@"overdub"]?@"replace":@"overdub"});
+}
 -(void)toggleRecord:(id)sender{
  NSString *op=hasPendingTake()?@"record-commit":isRecording()?@"record-stop":@"record-start";
  submitRecord(@{@"op":op,@"revision":projectRevision()});

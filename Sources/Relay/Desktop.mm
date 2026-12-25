@@ -593,7 +593,7 @@ static void discoverInstruments(NSPopUpButton *menu){
  label(header,@"Relay",NSMakeRect(47,19,69,28),19,graphite).font=RelayStyle::plex(19,true);
  titleLabel=label(header,@"",NSMakeRect(123,23,254,22),13,graphite);titleLabel.font=RelayStyle::plex(13);
  issueLabel=label(header,@"",NSMakeRect(123,23,254,22),12,graphite);issueLabel.hidden=YES;
- clockLabel=[[TransportClock alloc]initWithFrame:NSMakeRect(519,12,132,40)];
+ clockLabel=[[TransportClock alloc]initWithFrame:NSMakeRect(548,12,128,40)];
  clockLabel.position=@"001.1.000";[header addSubview:clockLabel];
  constexpr RelayKey roles[]={RelayKey::Play,RelayKey::Pause,RelayKey::Stop};
  for(int i=0;i<3;i++){

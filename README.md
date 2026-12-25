@@ -15,11 +15,13 @@ Use **⌘Z** and **⇧⌘Z** for [project undo and redo](CONTROL.md#arrangement-
 ## Record MIDI
 
 1. Add an instrument or sampler. Click the round **Arm** control beside Solo. Command-click additional arms to layer tracks. Arming selects the track. Selecting another track leaves the armed inputs alone.
-2. Choose an empty section of the timeline. Turn off **Audition Loop** with ⌘L if active. A repeating MIDI track needs **Play MIDI Lane Once** before a linear take can be placed. For an older single clip, choose **Arrange MIDI Clip** first.
-3. Press **F9** or click the transport’s record circle. Recording begins at the cursor or joins playback. Play a connected MIDI keyboard. The header counts note attacks.
-4. Press **F9** again to finish and keep playing, or use Pause, Space or Stop to finish with transport. Double-click a recorded clip to edit it. Undo reverses the whole take across tracks.
+2. For a loop, select a time range and press **⌘L**. Recording uses those boundaries on every armed track. A cursor inside the loop starts a partial first pass. A cursor outside starts at the left edge.
+3. Turn on **+** beside Record for **MIDI Arrangement Overdub**. You'll hear existing MIDI and earlier passes as you layer notes. Leave **+** off for **Replace**. Replace silences the armed sequence during recording and writes the last visit to each point, including rests. An entirely empty performance changes nothing.
+4. Press **F9** or click Record to start or join playback. The header shows the mode, pass and number of attacks. Press **F9** again to finish and keep playing, or pause or stop. Double-click the resulting clip to edit. Undo reverses one complete take across tracks.
 
-A collision leaves the take pending. Pause, move the playhead to free space and choose **At cursor**. **Retry** uses the original position. **Discard** requires confirmation. Resolve the take before saving or closing. Recording is linear. Loop passes, overdub, pitch bends and controller lanes are future work. Sustain is reflected in note lengths. See [MIDI recording commands](CONTROL.md#midi-recording).
+A repeating pattern changes everywhere it repeats. Align the recording range within one pattern cycle or use **Play MIDI Lane Once**. If placement fails, pause, move the playhead to free space and choose **At cursor** to lay out all passes in order. **Retry** uses the original position. **Discard** requires confirmation. Resolve the take before saving or closing.
+
+Sustain extends recorded notes. Pitch bends, controller lanes and persistent take lanes remain future work. The [control API](CONTROL.md#midi-recording) can read the last committed performance pass by pass until another take replaces it or the project closes.
 
 ## Desktop appearance
 
