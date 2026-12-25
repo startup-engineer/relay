@@ -57,7 +57,7 @@ static double revealOffset(NSDictionary *q){
  double y=NSMinY(scroll.rows[i].frame)-extra*([align isEqual:@"top"]?0:[align isEqual:@"bottom"]?1:.5);
  return std::clamp(y,0.,std::max(0.,NSHeight(scroll.documentView.bounds)-NSHeight(scroll.contentView.bounds)));
 }
-static NSString *navigate(NSString *action,NSDictionary *q,Timing timing){
+static NSString *navigate(NSString *action,NSDictionary *q,Timing timing,NSString *client){
  bool reveal=q[@"track"]||[action isEqual:@"reveal"];
  require(!q[@"align"]||reveal,@"Alignment requires a track");
  double y=reveal?revealOffset(q):scroll.documentVisibleRect.origin.y;
@@ -80,9 +80,9 @@ static NSString *navigate(NSString *action,NSDictionary *q,Timing timing){
   if(horizontal)[ruler setViewport:Timeline{interpolate(start.first,view.first,t),
                                            round(interpolate(start.duration,view.duration,t))}];
   if(reveal)scrollTracks(interpolate(top,y,t));
- },^{interpolatingScale=false;});
+ },^{interpolatingScale=false;},client);
 }
-static NSDictionary *uiCommand(NSDictionary *q){
+static NSDictionary *uiCommand(NSDictionary *q,NSString *client){
  expect(mainWindow&&scroll&&ruler,@"unavailable",@"No desktop window");
  NSString *action=textField(q,@"action");
  NSArray *fields=uiFields()[action];
@@ -130,7 +130,7 @@ static NSDictionary *uiCommand(NSDictionary *q){
    unsigned end=unsigned(round(interpolate(from.start+from.count,to.start+to.count,t)));
    [editorPanel showFrames:WaveView{start,std::max(1u,end-start)}];
    if(t>=1&&preset>=0)[editorPanel showZoom:preset];
-  });
+  },nil,client);
  }else if([action isEqual:@"plugin"]){
   require([@[@"open",@"close"] containsObject:mode],@"Use open or close");
   showPlugin(*engine.voices[uiTrack(textField(q,@"track"))],[mode isEqual:@"open"]);
@@ -139,7 +139,7 @@ static NSDictionary *uiCommand(NSDictionary *q){
   cancelMotion(ruler);
   ruler.following=[mode isEqual:@"on"];
   [ruler showTick:displayedFrame()/BeatClock{rate,double(engine.transport.bpm())}.framesPerTick() force:YES];
- }else operation=navigate(action,q,timing);
+ }else operation=navigate(action,q,timing,client);
  if(operation)return motionReceipt(operation);
  return uiState();
 }

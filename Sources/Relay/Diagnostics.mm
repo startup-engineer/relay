@@ -20,7 +20,7 @@
 @end
 
 @interface Diagnostics:NSPopover {
- NSTextField *dsp,*device,*overruns,*midi,*notes;
+ NSTextField *dsp,*device,*overruns,*midi,*notes,*external;
  double nextUpdate;
 }
 -(void)refreshStats;
@@ -30,7 +30,7 @@
 -(instancetype)init{
  if(!(self=[super init]))return nil;
  self.behavior=NSPopoverBehaviorTransient;
- auto view=[[Canvas alloc]initWithFrame:NSMakeRect(0,0,318,234)];
+ auto view=[[Canvas alloc]initWithFrame:NSMakeRect(0,0,318,269)];
  auto controller=[NSViewController new];
  controller.view=view;self.contentViewController=controller;
  label(view,@"Diagnostics",NSMakeRect(18,15,280,22),15,Layout::graphite).font=RelayStyle::plex(15,true);
@@ -45,7 +45,9 @@
  overruns=row(@"Overruns",99);
  midi=row(@"MIDI inputs",134);
  notes=row(@"Selected track",159);
- activity=label(view,@"Session ready",NSMakeRect(18,195,282,22),12,Layout::muted);
+ external=row(@"Last external",194);
+ external.lineBreakMode=NSLineBreakByTruncatingMiddle;
+ activity=label(view,@"Session ready",NSMakeRect(18,230,282,22),12,Layout::muted);
  return self;
 }
 -(void)refreshStats{
@@ -55,6 +57,11 @@
  updateLabel(midi,@(midiSourceCount.load()).stringValue);
  auto track=engine.current();
  updateLabel(notes,track?[NSString stringWithFormat:@"%u on · %u off",track->port.on.load(),track->port.off.load()]:@"—");
+ NSDictionary *last=lastExternalAction();
+ NSString *client=last[@"client"]==NSNull.null?@"Unnamed":last[@"client"];
+ NSString *command=last[@"action"]?:last[@"command"];
+ updateLabel(external,last?[NSString stringWithFormat:@"%@ · %@",client,command]:@"—");
+ external.toolTip=last?[NSString stringWithFormat:@"%@ · %@ · %@",client,command,last[@"status"]]:nil;
  activity.toolTip=activity.stringValue;
 }
 -(void)tick:(double)now{
