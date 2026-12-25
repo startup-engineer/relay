@@ -16,16 +16,18 @@ The [milestones](https://github.com/startup-engineer/relay/milestones) track del
 ### Shipped
 
 - [Multiple MIDI clips per track](https://github.com/startup-engineer/relay/issues/23) and [multiple audio sources per track](https://github.com/startup-engineer/relay/issues/24) use project format 4.
-- [Shared history](CONTROL.md#arrangement-history) covers regions, MIDI, colors, mixer and sampler edits, renaming and track order. A fader drag is one action. Undo and redo share a 32-action limit and a 256 MiB budget for referenced region media.
+- [Shared history](CONTROL.md#arrangement-history) covers regions, MIDI, colors, mixer and sampler edits, tempo, renaming and track order. A fader drag is one action. Undo and redo share a 32-action limit and a 256 MiB budget for referenced region media.
 - [Multitrack ranges](https://github.com/startup-engineer/relay/issues/25) support snapped or free selection, mixed audio and MIDI duplication in one undo step, and transient loop audition. Desktop and [agent actions](CONTROL.md#multitrack-time-ranges) share validation and playback publication.
 
 ### Next
 
-1. [Project-wide undo and redo](https://github.com/startup-engineer/relay/issues/26). Track creation, deletion, tempo and instrument state still need coverage. Test restoring track identity, order, media and plug-in settings after removal. If a device cannot be restored, preserve the current session and history position.
+1. [Project-wide undo and redo](https://github.com/startup-engineer/relay/issues/26). Track creation, deletion and instrument state still need coverage. Test restoring track identity, order, media and plug-in settings after removal. If a device cannot be restored, preserve the current session and history position.
 
 The [arrangement edit contract](docs/arrangement-edits.md) describes how both efforts share validation and playback publication.
 
 ## 2. Device chains and routing
+
+See the [device-chain proposal](docs/device-chains.md) for the signal path, ownership and verification gates.
 
 - [Ordered AU effect inserts, bypass and recall](https://github.com/startup-engineer/relay/issues/27)
 - [Latency compensation, sends and returns](https://github.com/startup-engineer/relay/issues/28)

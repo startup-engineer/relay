@@ -528,6 +528,30 @@ static void checkHistory(NSString *dir){
  puts("PASS: shared history, busy rollback, stale guards, savepoint, exact replay, attribution, branching, loop safety and eviction");
 }
 
+static void checkTempoHistory(){
+ auto initial=engine.project.document;
+ auto rev=revision();
+ auto set=@{@"op":@"tempo",@"bpm":@137,@"client":@"tempo-test",@"revision":rev};
+ engine.transport.play();
+ success(set);
+ assert(engine.transport.bpm()==137&&engine.project.bpm==137&&!engine.transport.running());
+ assert(history.undo.count==1&&[history.undo.lastObject.client isEqual:@"tempo-test"]);
+ auto changedRevision=revision();
+ rejected(set,@"conflict");
+ rejected(@{@"op":@"tempo",@"bpm":@301},@"invalid_request");
+ success(@{@"op":@"tempo",@"bpm":@137});
+ assert([revision() isEqual:changedRevision]&&history.undo.count==1);
+ success(@{@"op":@"project-undo",@"revision":revision()});
+ assert([initial isEqual:engine.project.document]&&engine.transport.bpm()==120);
+ assert([projectState()[@"redoKind"] isEqual:@"tempo"]);
+ success(@{@"op":@"project-redo",@"revision":revision()});
+ assert(engine.transport.bpm()==137&&engine.project.bpm==137);
+ success(@{@"op":@"project-undo",@"revision":revision()});
+ changeTempo(140);
+ assert(!history.redo.count&&history.undo.count==1);
+ puts("PASS: tempo history, attribution, validation, rewind, no-op and divergence");
+}
+
 static void checkRangeSelection(){
  auto rev=revision();
  auto before=engine.project.document;
@@ -805,6 +829,8 @@ int main(){@autoreleasepool{
   finishOperation(beginOperation(@{@"op":@"project-new",@"revision":revision()}));
   assert(success(@{@"op":@"commands"})[@"commands"]);
   assert([projectState()[@"bpm"] intValue]==120);
+  checkTempoHistory();
+  finishOperation(beginOperation(@{@"op":@"project-new",@"discard":@YES,@"revision":revision()}));
   checkConflicts(dir,sample);
   checkProject(dir,sample);
   checkRegionControl(dir,sample);

@@ -120,7 +120,7 @@ static id legacyCommand(NSDictionary *q,NSString *client=nil){
  }
  if([op isEqual:@"tempo"]){
   require(integerIn(q[@"bpm"],30,300),@"Use an integer tempo from 30 to 300");
-  changeTempo([q[@"bpm"] unsignedIntValue]);changed(@"Agent   /   Tempo updated");[roll bind];
+  changeTempo([q[@"bpm"] unsignedIntValue],{client});
   return desktopCommand(@{@"op":@"status"});
  }
  if([op isEqual:@"play"]||[op isEqual:@"pause"]||[op isEqual:@"stop"]){
