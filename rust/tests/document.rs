@@ -120,3 +120,40 @@ fn validate_cuts_and_patterns() {
     p.replace(0, sample(1)).unwrap();
     assert!(p.tracks()[0].clip.is_none());
 }
+
+#[test]
+fn automation_follows_return_and_insert_ids() {
+    use relay_engine::{automation::Target, project::Insert};
+    let mut p = Project::default();
+    let mut source = sample(1);
+    let fx = Insert {
+        id: [1; 16],
+        kind: u32::from_be_bytes(*b"aufx"),
+        subtype: 2,
+        manufacturer: 3,
+        bypass: false,
+    };
+    source.inserts = vec![fx, Insert { id: [2; 16], ..fx }];
+    let mut bus = sample(2);
+    bus.device = Device::Return;
+    p.append(source.clone()).unwrap();
+    p.append(bus).unwrap();
+    let send = Target::Send {
+        return_id: "2".into(),
+    };
+    let filter = Target::Insert {
+        device_id: fx.id,
+        parameter: 7,
+    };
+    assert!(!send.exists(&p, "2"));
+    assert!(!filter.exists(&p, "2"));
+    assert!(!Target::Instrument { parameter: 7 }.exists(&p, "1"));
+    p.move_track(1, 0).unwrap();
+    source.inserts.reverse();
+    p.replace(1, source.clone()).unwrap();
+    assert!(send.exists(&p, "1") && filter.exists(&p, "1"));
+    source.inserts.pop();
+    p.replace(1, source).unwrap();
+    p.remove(0).unwrap();
+    assert!(!send.exists(&p, "1") && !filter.exists(&p, "1"));
+}
