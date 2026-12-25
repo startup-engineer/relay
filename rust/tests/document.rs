@@ -6,6 +6,7 @@ use relay_engine::{
 
 fn sample(id: usize) -> Track {
     Track {
+        inserts: Vec::new(),
         id: id.to_string(),
         name: "音".into(),
         source: "fixture.wav".into(),
