@@ -329,10 +329,28 @@ sampler mapping and live MIDI routing, and adds one undoable edit. Re-read
 the project after completion. Missing files, overlaps, invalid offsets and
 stale revisions leave the arrangement untouched.
 
-Projects store extra paths in version 4. Additional audio stays decoded in
-memory while referenced by the live arrangement or its undo or redo history. Repeated
-placements share the same decoded extra file by exact absolute path. Each
-file has the sampler's two-minute limit. When the device rate differs,
+Projects store extra paths starting in version 4. Use `audio-add` then
+`regions-place` with an absolute path for files up to one hour. The first
+placement on an empty audio lane defaults to a one-hour timeline with a
+content-based zoom extent when there is no arrangement header. Existing
+arrangement loop lengths still constrain placement. Interchange stems
+over two minutes import as audio lanes. Playable sampler instruments stay
+resident and retain their two-minute limit.
+
+Additional sources share media by exact path. Files up to 30 seconds stay
+resident. Longer files use a bounded page cache (16 × 8,192 stereo frames,
+1 MiB per reader). Compatible native-rate stereo float WAV and RF64 files
+stream directly. Other formats or rates may require temporary disk space
+for the entire converted stereo float file. The loader scans the audio
+for a bounded waveform overview and fetches fine detail asynchronously.
+Undo and redo can retain readers, overview data and temporary files.
+
+Track readback exposes `regionSourceFrames` and `streams` keyed by source path.
+Each streamed entry reports `direct`, `cacheBytes`, `waveformBytes`, `misses`
+and `failed`. Status reports `streamPrimingBlocks`. Cold starts and seeks
+can hold the transport for up to 250 ms while pages arrive. During playback
+missing data produces silence and increments the miss counter. The render
+callback never waits on disk. When the device rate differs,
 converted EOF can round one frame short. The renderer preserves the source
 start and fills fractional boundary shortages with silence.
 
@@ -487,4 +505,4 @@ Use the CLI verb as the JSON op. Pass fields at the top level and wait with `./r
 
 External recording uses dry mono (duplicated) or stereo input at the output rate. Auto monitors while armed, In always monitors, Off leaves monitoring to your interface. Use headphones to avoid feedback. The first timestamped input/output lag determines the leading frames to skip and the corresponding tail to drain. Independent device clocks can drift. A detected discontinuity, overrun or missing tail fails the take. Resampling excludes the recording destinations and taps the final stereo output.
 
-Relay writes unique stereo float WAVs in `<project stem> Media/Recorded` beside a saved project or `~/Music/Relay/Recorded` for an unsaved project. A feed shared by several tracks is written once. Keep these files with the project. Save As retains absolute references. Publication requires a local filesystem with hard links. Failed writes may leave a recoverable .partial file. Audio recording is capped at 120 seconds per continuous performance by the current decoded-source limit. Loop recording retains the complete WAV and places the last visit to each position. One undo restores all destination regions.
+Relay writes unique stereo float WAVs in `<project stem> Media/Recorded` beside a saved project or `~/Music/Relay/Recorded` for an unsaved project. A feed shared by several tracks is written once. Keep these files with the project. Save As retains absolute references. Publication requires a local filesystem with hard links. Failed writes may leave a recoverable .partial file. Linear recording ends at the one-hour timeline boundary. Looped takes can write one hour total. The writer switches to RF64 for large files. Allow about 1.38 GB per hour per distinct feed at 48 kHz. Loop recording retains the complete WAV and places the last visit to each position. One undo restores all destination regions.

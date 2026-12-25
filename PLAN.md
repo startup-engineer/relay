@@ -39,7 +39,7 @@ Follow-up work includes persistent take lanes and comping, source and channel fi
 
 Live resampling captured 105,472 frames at 44.1 kHz. After undo, redo, save and reopen, the soloed 38,912-frame loop matched both recorded channels exactly at quarter gain with no reported overruns. Across 12 alternating offline runs, full sampler p99 at 128 frames was 24.00 µs before and 24.11 µs after. All tested buffer sizes met their deadlines. The physical microphone remained off.
 
-Remaining work includes physical input and loopback calibration, longer disk-streamed sources beyond the 120-second decoded-source cap, persistent take lanes, mixed audio and MIDI takes and device drift correction. Keep the same atomic placement boundary for future modes.
+Long takes now use bounded disk streaming with the existing one-hour arrangement horizon. Remaining work includes physical input and loopback calibration, aggregate media budgets, persistent take lanes, mixed audio and MIDI takes and device drift correction. Keep the same atomic placement boundary for future modes.
 
 ### 3. Render mixes and stems, then freeze
 

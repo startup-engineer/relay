@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <vector>
+#include "Transport.h"
 #include "StreamReader.h"
 #include "StreamMedia.h"
 
@@ -90,6 +91,16 @@ struct RegionSchedule {
    }
    offset+=n;count-=n;at=0;
   }
+ }
+ // Sequential reads already queue the next two pages. Only discontinuities
+ // need additional requests. A short audition loop needs at most one cycle.
+ void prefetchEdits(const TransportPlan &plan,unsigned horizon)const noexcept{
+  if(plan.end)horizon=unsigned(std::min<uint64_t>(horizon,plan.end-plan.start));
+  plan.read(horizon,[&](uint64_t frame,unsigned segment,unsigned count){
+   visit(frame,std::min(count,loop),[&](const Span &span,unsigned source,unsigned offset,unsigned){
+    if(span.reader&&(segment||offset||source==span.source))span.reader->prefetch(source);
+   });
+  });
  }
  bool prime(uint64_t frame,unsigned count)const noexcept{
   bool ready=true;

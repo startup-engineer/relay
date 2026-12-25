@@ -9,7 +9,7 @@ namespace {
 constexpr unsigned trials=3000;
 using Clock=std::chrono::steady_clock;
 
-void measure(const char *name,unsigned n,unsigned voices=0,bool midi=false,bool overdub=false){
+void measure(const char *name,unsigned n,unsigned voices=0,bool midi=false,bool overdub=false,bool paced=false){
     float left[256],right[256];
     struct {UInt32 count; AudioBuffer channels[2];} buffer={
         2,{{1,n*4,left},{1,n*4,right}}
@@ -41,6 +41,7 @@ void measure(const char *name,unsigned n,unsigned voices=0,bool midi=false,bool 
         OSStatus error=render(nullptr,nullptr,&ts,0,n,(AudioBufferList*)&buffer);
         double us=std::chrono::duration<double,std::micro>(Clock::now()-start).count();
         assert(!error);
+        if(paced)usleep(500); // Excluded from callback timing. Let the reader refill.
         if(block>=100)times[block-100]=us;
         for(unsigned i=0;i<engine.voices.size();++i){
             auto &track=*engine.voices[i];
@@ -66,6 +67,39 @@ void resample(unsigned n){
     engine.audioPass=nullptr;
     assert(!pass.failed&&pass.length==uint64_t(trials+100)*n);
     pass.cancel();
+}
+
+// Exercise independent reader caches on the same backing file. This
+// measures callback cost and refill scheduling, not cold SSD throughput.
+void streaming(){
+    rate=48000;
+    NSString *path=[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    AudioWriter writer;
+    assert(writer.start(path.fileSystemRepresentation,48000));
+    constexpr unsigned total=32*48000;
+    float pcm[1024]={.001f};
+    for(unsigned i=0;i<total;i+=1024){
+        assert(writer.push(pcm,pcm,1024));
+        if(i%32768==0)usleep(8000);
+    }
+    assert(writer.finish());
+    auto row=@{@"id":@"stream",@"source":path,@"sourceOffsetFrames":@0,@"startFrame":@0,@"lengthFrames":@(total)};
+    for(unsigned i=0;i<32;i++){
+        auto track=std::make_unique<Track>(engine.nextID++);
+        track->sampler=std::make_unique<Sampler>();
+        track->audioLane=true;
+        auto asset=decodeRegionSource(path,rate);
+        assert(asset->reader&&asset->sample.pcm.empty());
+        track->regions=compileRegions(@[row],linearArrangement(48000),48000,0,@{path:asset});
+        engine.voices.append(std::move(track));
+    }
+    assert([NSFileManager.defaultManager removeItemAtPath:path error:nil]);
+    measure("stream32",128,0,false,false,true);
+    assert(engine.transport.position()>=trials*128);
+    for(unsigned i=0;i<32;i++){
+        auto asset=engine.voices[i]->regions.sources[path];
+        assert(!asset->reader->failed()&&!asset->reader->misses());
+    }
 }
 
 void samples(bool recording,bool audio=false){
@@ -133,6 +167,7 @@ int main(int argc,char **argv){@autoreleasepool{
     ring.configure(48000*30);
     puts("workload,frames,median_us,p99_us,max_us,budget_us,misses");
     if(argc==1)samples(false);
+    else if(argc==2&&!strcmp(argv[1],"--streaming"))streaming();
     else if(argc==2&&!strcmp(argv[1],"--audio-recording"))samples(false,true);
     else if(argc==2&&!strcmp(argv[1],"--recording"))samples(true);
     else @try{

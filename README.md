@@ -19,7 +19,7 @@ Use **⌘Z** and **⇧⌘Z** for [project undo and redo](CONTROL.md#arrangement-
 3. Choose **Monitor Auto** to listen while armed, **In** to listen continuously, or **Off** for hardware monitoring. Arm the track. Command-click additional audio arms to record together.
 4. Set the playhead, or select a time range and press **⌘L** for a loop. Press **F9** to record. Press it again to finish while playing, or stop transport. After finalization the waveform is an editable region. **⌘Z** undoes the entire take.
 
-Audio replaces only the interval covered. The most recent pass at each point wins and earlier passes remain in the underlying WAV. Takes stop at **120 seconds**. Record audio and MIDI separately. Files stay beside a saved project in its Media/Recorded folder or in **~/Music/Relay/Recorded** for unsaved projects. Keep the media when moving the project. See [recording controls and recovery](CONTROL.md#audio-recording).
+Audio replaces only the interval covered. The most recent pass at each point wins and earlier passes remain in the underlying WAV. Linear takes can run to the one-hour arrangement boundary. Loop takes can capture up to an hour across passes. Short region files stay in RAM. Longer files stream from disk. Use an audio lane to place a long file, or **+ Sample** for a playable instrument. Record audio and MIDI separately. Files stay beside a saved project in its Media/Recorded folder or in **~/Music/Relay/Recorded** for unsaved projects. Keep the media when moving the project. See [recording controls and recovery](CONTROL.md#audio-recording).
 
 ## Record MIDI
 
