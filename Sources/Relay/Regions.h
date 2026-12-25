@@ -7,8 +7,12 @@
 @interface RegionAsset : NSObject {
  @public SampleData sample;
 }
+-(size_t)storageBytes;
 @end
 @implementation RegionAsset
+-(size_t)storageBytes{
+ return sample.pcm.capacity()*sizeof(float)+sample.waveform.storageBytes();
+}
 @end
 typedef NSDictionary<NSString *,RegionAsset *> RegionSources;
 

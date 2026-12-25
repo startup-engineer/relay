@@ -158,7 +158,9 @@ static void editRegions(NSDictionary *q,HistoryEdit context={},RegionSources *st
    [scroll.rows[i] wave].needsDisplay=YES;
   }
  }
- history.commit(context,@"regions",entry,@"Updated audio regions");
+ NSMutableArray *assets=[NSMutableArray array];
+ for(RegionSources *sources in inverseSources.allValues)[assets addObjectsFromArray:sources.allValues];
+ history.commit(context,@"regions",entry,@"Updated audio regions",[](HistoryEdit e){editRegions(nil,e);},assets);
 }
 
 // A placement is an ordinary add with a prepared asset. Decoding never

@@ -16,7 +16,9 @@ RelayProject is the committed document. The desktop main thread serializes edits
 
 Record one reversible action per committed gesture or agent batch. Store exact changed fields and shared media handles needed in each direction. Never retain playback pointers or duplicate decoded PCM. Undo and redo use the same validation and publication as forward edits. Move the history cursor only after success. New edits invalidate redo. Replaying an action advances the revision even when restoring identical content.
 
-Keep the existing 32-entry bound initially. Add a retained-byte budget counting shared assets once before expanding it. Track savepoints separately from monotonic conflict revisions. Opening a different project resets history. Unsupported destructive edits must invalidate incompatible history. Preserve kind-specific undo commands and reject attempts to skip a newer action. Track lifecycle undo needs restorable device and instrument state before it can ship.
+Actions carry an immutable inverse patch and a domain replay function. The shared cursor never selects an implementation from a string tag. Add a new action by implementing its validated apply path, capturing the inverse before mutation and registering replay at the successful commit. Replay must produce the next inverse. A compound edit needs its own atomic apply path. Calling several independent actions and grouping the history afterwards cannot guarantee rollback.
+
+Keep the 32-entry bound and the 256 MiB shared region-media budget. Include explicit media handles with every inverse that retains them. A future large payload type (for example an AU state blob) needs its own measured storage cost before enabling it. Track savepoints separately from monotonic conflict revisions. Opening a different project resets history. Unsupported destructive edits must invalidate incompatible history. Preserve kind-specific undo commands and reject attempts to skip a newer action. Track lifecycle undo needs restorable device and instrument state before it can ship.
 
 ## Time and identity
 

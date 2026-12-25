@@ -575,6 +575,35 @@ static void checkWire(NSString *dir){
  puts("PASS: isolated request.json, response correlation, invalid JSON and stale writes");
 }
 
+static void checkMediaBudget(){
+ ArrangementHistory ledger;
+ RegionAsset *a=[RegionAsset new],*b=[RegionAsset new];
+ for(RegionAsset *asset in @[a,b]){
+  asset->sample.pcm.resize(2048);
+  asset->sample.waveform.build(asset->sample.pcm);
+ }
+ assert(a.storageBytes>2048*sizeof(float));
+ ledger.mediaLimit=a.storageBytes;
+ auto push=[&](RegionAsset *asset,HistoryEdit edit={}){
+  ledger.commit(edit,@"fixture",@{},@"",[](HistoryEdit){},@[asset]);
+ };
+ push(a);push(a);
+ assert(ledger.mediaBytes==a.storageBytes&&ledger.undo.count==2);
+ ledger.saved=2;
+ push(b);
+ assert(ledger.mediaBytes==b.storageBytes&&ledger.undo.count==1&&ledger.saved==0);
+ push(a,{nil,@{},false});
+ assert(ledger.redo.count==1&&ledger.mediaBytes==a.storageBytes&&!dirty);
+ push(b);
+ assert(!ledger.redo.count&&ledger.mediaBytes==b.storageBytes);
+ ledger.reset();
+ assert(!ledger.mediaBytes&&!ledger.retained.count);
+ ledger.mediaLimit=1;
+ push(a);
+ assert(!ledger.undo.count&&!ledger.mediaBytes&&dirty);
+ puts("PASS: shared media accounting, eviction, savepoints and oversized actions");
+}
+
 int main(){@autoreleasepool{
  [NSApplication sharedApplication];
  engine.project=[RelayProject new];studio=[Studio new];NSApp.delegate=studio;
@@ -603,6 +632,7 @@ int main(){@autoreleasepool{
   checkProject(dir,sample);
   checkRegionControl(dir,sample);
   checkHistory(dir);
+  checkMediaBudget();
  }@finally{
   engine.shutdown();
   assert([files removeItemAtPath:dir error:nil]);

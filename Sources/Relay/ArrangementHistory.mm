@@ -6,42 +6,77 @@ struct HistoryEdit {
  bool redo=false;
 };
 
+// Each domain supplies a non-capturing replay function. Only immutable input
+// and explicit shared asset references survive a commit, never UI or DSP objects.
+using HistoryReplay=void(*)(HistoryEdit);
+@interface HistoryAction : NSObject
+@property(nonatomic,copy) NSString *kind,*client;
+@property(nonatomic,copy) NSDictionary *patch;
+@property(nonatomic) HistoryReplay replay;
+@property(nonatomic,copy) NSArray<RegionAsset*> *assets;
+@end
+@implementation HistoryAction
+@end
+
 struct ArrangementHistory {
- NSMutableArray<NSDictionary*> *undo=[NSMutableArray array],*redo=[NSMutableArray array];
- // Index of the saved document in the current branch. A save never rewinds
- // conflict revisions, and an unreachable savepoint must never appear clean.
+ using Stack=NSMutableArray<HistoryAction*>;
+ Stack *undo=[NSMutableArray array],*redo=[NSMutableArray array];
  NSInteger saved=0;
+ static constexpr NSUInteger actionLimit=32;
+ size_t mediaLimit=256ull*1024*1024,mediaBytes=0;
+ NSCountedSet *retained=[NSCountedSet set];
+
+ void remove(Stack *stack,NSUInteger i){
+  for(RegionAsset *asset in stack[i].assets){
+   [retained removeObject:asset];
+   if(![retained countForObject:asset])mediaBytes-=asset.storageBytes;
+  }
+  [stack removeObjectAtIndex:i];
+ }
+ void clear(Stack *stack){
+  while(stack.count)remove(stack,stack.count-1);
+ }
  void reset(){
-  [undo removeAllObjects];[redo removeAllObjects];saved=-1;
+  clear(undo);clear(redo);saved=-1;
  }
  void diverge(){
-  [redo removeAllObjects];saved=-1;
+  clear(redo);saved=-1;
  }
- // A source-loop edit after detach conflicts with restoring region mode.
- // Keep newer independent edits, but never replay past that dependency.
  void loopChanged(NSString *track){
   for(NSUInteger n=undo.count;n>0;--n){
-   auto entry=undo[n-1];
-   if(![entry[@"kind"] isEqual:@"regions"]||!entry[@"patch"][@"changes"][track])continue;
-   [undo removeObjectsInRange:NSMakeRange(0,n)];
+   HistoryAction *entry=undo[n-1];
+   if(![entry.kind isEqual:@"regions"]||!entry.patch[@"changes"][track])continue;
+   while(n--)remove(undo,0);
    break;
   }
  }
- void commit(HistoryEdit edit,NSString *kind,NSDictionary *patch,NSString *message){
-  NSMutableArray *destination=undo;
+ void commit(HistoryEdit edit,NSString *kind,NSDictionary *patch,NSString *message,
+             HistoryReplay replay,NSArray<RegionAsset*> *assets=nil){
+  HistoryAction *action=[HistoryAction new];
+  action.kind=kind;action.client=edit.client;action.patch=patch;
+  action.replay=replay;action.assets=assets;
+  Stack *destination=undo;
   if(edit.entry){
-   if(edit.redo)[redo removeLastObject];
-   else{[undo removeLastObject];destination=redo;}
-   message=edit.redo?@"Redid arrangement edit":@"Undid arrangement edit";
+   Stack *source=edit.redo?redo:undo;
+   remove(source,source.count-1);
+   if(!edit.redo)destination=redo;
+   message=edit.redo?@"Redid project edit":@"Undid project edit";
   }else{
    if(saved>NSInteger(undo.count))saved=-1;
-   [redo removeAllObjects];
-   if(undo.count>=32){
-    [undo removeObjectAtIndex:0];
-    if(saved>=0)--saved;
-   }
+   clear(redo);
   }
-  [destination addObject:@{@"kind":kind,@"patch":patch,@"client":edit.client?:NSNull.null}];
+  for(RegionAsset *asset in action.assets){
+   if(![retained countForObject:asset])mediaBytes+=asset.storageBytes;
+   [retained addObject:asset];
+  }
+  [destination addObject:action];
+  // Drop only the far end of this path. Skipping a middle edge would
+  // allow replay against a document it was never prepared for.
+  while(destination.count>actionLimit||mediaBytes>mediaLimit){
+   remove(destination,0);
+   if(destination==undo&&saved>=0)--saved;
+   if(saved>NSInteger(undo.count+redo.count))saved=-1;
+  }
   notifyChange(message,saved!=NSInteger(undo.count));
  }
 };

@@ -99,6 +99,8 @@ Project rows include ID, index, kind, name, source, gain, pan, mute, solo, clip 
 
 The Edit menu and control channel share up to 32 actions across both directions. Each committed region or color batch, file placement, MIDI lane or piano roll edit contributes one step. This includes `clip-set` and `clip-double`. Mixer, sampler, tempo, track lifecycle and instrument changes have no project undo yet. The sampler's own Undo remains separate.
 
+Read `historyMediaBytes` and `historyMediaLimit` for the shared decoded-media budget (256 MiB). It counts each referenced region asset’s PCM and waveform buffers once across both directions, including assets also used by live tracks. This excludes metadata, plug-in memory and the rest of the project. Crossing either limit evicts the farthest actions on the growing side. If one action alone exceeds the budget it still takes effect, but the path back through it is discarded.
+
 1. Read `./relay project`. Inspect `undoDepth`, `redoDepth`, `undoKind` and `redoKind`. Kinds are `regions`, `midi`, `colors` or null for an empty direction. `regionUndoDepth` remains an alias for the shared undo depth.
 2. Run `./relay project-undo "$revision"` or send `{"op":"project-undo","revision":"…"}`. To redo, use `./relay project-redo "$new_revision"` with the revision returned by undo. Every successful replay advances the revision exactly once.
 3. Inspect the returned project. `undoClient` and `redoClient` are the original self-reported client labels for the next step in each direction, null when absent. `control-state` identifies the most recent external action, which can be a different client replaying that step.
