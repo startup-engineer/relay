@@ -77,6 +77,10 @@ with tempfile.TemporaryDirectory() as tmp:
     rev = {"revision": "0001"}
     track = {"track": "abc", **rev}
     project = {**rev, "path": str(home / "One.relayproject")}
+    check(["automation-targets", "abc"], [({"op": "automation-targets", "track": "abc"}, rev)])
+    lane = {"action": "replace", "target": {"kind": "gain"}, "points": [{"tick": 0, "shape": "linear", "value": .5}]}
+    check(["automation-edit", "abc", "0001", json.dumps(lane)], [({"op": "automation-edit", **track, **lane}, project)])
+    check(["automation-reset", "abc", "0001"], [({"op": "automation-reset", **track}, project)])
     send = {"target": "room", "gain": .375}
     check(["send-set", "abc", "0001", json.dumps(send)], [({"op": "send-set", **track, **send}, project)])
     selection = {"tracks": ["a", "b"], "startTick": 0, "endTick": 3840}

@@ -412,3 +412,19 @@ Read `./relay project` for the project revision and `./relay clip TRACK` for the
 | lane | At least one of bars, loop, enabled | |
 
 The version 4 lane holds `bars`, `loop`, `enabled` and sorted, non-overlapping `placements`. Each placement has a unique string ID, name, absolute startTick (960 ticks per beat), 1–16 bars, enabled flag and up to 256 notes with local ticks. New clips default to one enabled, empty bar named after the track. Adding to a populated legacy clip preserves it as `original`. The lane grows to fit edits. Use `lane` to shorten it without cutting off clips. Deleting the final placement clears the lane. Use duplicate in place of legacy `clip-double`. MIDI and region edits share the arrangement undo stack.
+
+## Arrangement automation
+
+Use `./relay automation-targets TRACK` to discover addresses, names, ranges, current values and stepped controls. Append a JSON object with a single `target` to query one address. Copy that target exactly. Track gain and sends use 0–1 amplitude, pan uses −1 to 1 and mute uses 0 or 1. A send includes a stable return track ID. Instrument and insert parameters use native units and numeric parameter IDs. Insert addresses also require the device instance UUID.
+
+```sh
+./relay automation-edit "$track" "$revision" '{"action":"replace","target":{"kind":"gain"},"points":[{"tick":0,"value":0.2,"shape":"linear"},{"tick":3840,"value":0.6,"shape":"hold"}]}'
+```
+
+Read the new revision after every change. Each track's `automation` array contains targets, points and enabled flags. To change one point, replace the lane using its current revision. Each point controls the segment to its right. Use increasing integer ticks at 960 PPQ and either linear or hold. Stepped targets require integral values and hold. The first and last values extend to the arrangement boundaries.
+
+- `automation-edit TRACK REV JSON` accepts replace (points and optional enabled), enable (enabled boolean), or delete. Each action requires target. A replace retains the existing enabled state by default.
+- Pass an object containing an `edits` array instead for an atomic group on that track. One revision and one undo step cover the batch.
+- `automation-reset TRACK REV` re-enables all lanes on that track.
+- Queries and edits use the same operations on the JSON channel. Target examples include `{"kind":"send","return":"t4"}`, `{"kind":"instrument","parameter":7}` and `{"kind":"insert","device":"UUID","parameter":0}`.
+- Version 6 stores up to 128 lanes and 131072 points total per track. Delete lanes before removing their destination return or effect. Disabled send lanes reserve their routing dependencies. Projects without automation keep their previous minimum format.

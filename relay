@@ -29,6 +29,8 @@ arguments = {
     "project-save": "revision", "project-save-as": "revision path",
     "track-add": "revision kind source", "track-remove": "track revision",
     "track-rename": "track revision name", "track-move": "track revision index",
+    "automation-targets": "track patch", "automation-edit": "track revision patch",
+    "automation-reset": "track revision",
     "send-set": "track revision patch",
     "track-mix": "track revision patch", "sampler-set": "track revision patch",
     "sampler-preview": "track revision slice",
@@ -111,7 +113,7 @@ def command(op, args):
     if discard:
         args = args.copy()
         args.remove("--discard")
-    if op == "device" and len(args) == 2:
+    if (op == "device" and len(args) == 2) or (op == "automation-targets" and len(args) == 1):
         args = [*args, "{}"]
     fields = arguments[op].split()
     if len(args) != len(fields):

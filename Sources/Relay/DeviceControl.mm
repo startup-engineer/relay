@@ -31,6 +31,9 @@ static void commitInsert(NSDictionary *q,HistoryEdit edit,EffectHandle added={})
  auto &voice=*engine.voices[i];
  NSString *key=q[@"device"],*action=q[@"action"];
  NSArray *order=engine.project.tracks[i][@"inserts"]?:@[];
+ if([action isEqual:@"remove"])
+  for(NSDictionary *lane in engine.project.tracks[i][@"automation"])
+   require(![lane[@"target"][@"device"] isEqual:key],@"Delete this effect’s automation before removing it");
  auto plan=planInsert(order,action,key,q);
  if([plan.order isEqual:order])return;
  auto project=[engine.project draft];

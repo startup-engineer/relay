@@ -102,7 +102,14 @@ NSArray *catalog(){
   NSString *label=(p.flags&kAudioUnitParameterFlag_HasCFNameString)&&p.cfNameString?[(__bridge NSString*)p.cfNameString copy]:[NSString stringWithUTF8String:p.name];
   if(p.cfNameString&&(p.flags&kAudioUnitParameterFlag_CFNameRelease))CFRelease(p.cfNameString);
   if(!std::isfinite(p.minValue)||!std::isfinite(p.maxValue))continue;
-  [out addObject:@{@"id":@(i),@"name":label?:@"?",@"min":@(p.minValue),@"max":@(p.maxValue),@"unit":@(p.unit),@"write":@((bool)(p.flags&kAudioUnitParameterFlag_IsWritable))}];
+  bool writable=p.flags&kAudioUnitParameterFlag_IsWritable;
+  bool automated=writable&&(p.flags&kAudioUnitParameterFlag_IsReadable)&&
+     !(p.flags&(kAudioUnitParameterFlag_NonRealTime|kAudioUnitParameterFlag_MeterReadOnly))&&p.minValue<p.maxValue;
+  bool discrete=p.unit==kAudioUnitParameterUnit_Boolean||p.unit==kAudioUnitParameterUnit_Indexed;
+  bool ramp=automated&&!discrete&&(p.flags&kAudioUnitParameterFlag_CanRamp);
+  [out addObject:@{@"id":@(i),@"name":label?:@"?",@"min":@(p.minValue),@"max":@(p.maxValue),
+                   @"unit":@(p.unit),@"write":@(writable),@"automatable":@(automated),
+                   @"discrete":@(discrete),@"ramp":@(ramp)}];
  }
  return out;
 }

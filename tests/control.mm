@@ -780,6 +780,7 @@ static void checkRangeCommit(NSString *dir,NSString *sample){
 }
 
 #include "track-history.mm"
+#include "automation-control.mm"
 
 static void checkMediaBudget(){
  ArrangementHistory ledger;
@@ -923,6 +924,19 @@ static void checkDelayReturn(NSString *dir,NSString *sample,NSDictionary *delay)
  }
  assert(peak>.01f&&peak<=.16f);
  engine.transport.stop();
+ auto target=@{@"kind":@"insert",@"device":key,@"parameter":@(kDelayParam_WetDryMix)};
+ auto info=success(@{@"op":@"automation-targets",@"track":bus,@"target":target});
+ assert([info[@"targets"][0][@"max"] intValue]==100);
+ auto lane=[&](double value){
+  return @{@"op":@"automation-edit",@"track":bus,@"revision":revision(),@"action":@"replace",@"target":target,
+           @"points":@[@{@"tick":@0,@"value":@(value),@"shape":@"linear"}]};
+ };
+ rejected(lane(101),@"invalid_request");
+ success(lane(80));
+ rejected(@{@"op":@"device-edit",@"track":bus,@"revision":revision(),@"device":key,@"action":@"remove"},@"invalid_request");
+ success(@{@"op":@"project-undo",@"revision":revision()});
+ assert(![trackState(bus)[@"automation"] count]);
+ puts("PASS: AU target discovery, range validation and protection against detached lanes");
  puts("PASS: saved post-fader send through Apple Delay returns a channel-isolated tail across callbacks");
 }
 
@@ -1213,6 +1227,7 @@ int main(){@autoreleasepool{
   checkTrackHistory(dir);
   checkMissingInstrument();
   checkMediaBudget();
+  checkAutomation(dir,sample);
   checkSendControl(dir,sample);
   checkParameterHistory();
   checkInstrumentLatency();
