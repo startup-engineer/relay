@@ -33,11 +33,44 @@ pub extern "C" fn relay_routes_inherit(next: &mut Routes, old: &mut Routes) {
 }
 
 #[no_mangle]
-pub extern "C" fn relay_routes_set_gain(routes: &mut Routes, from: u32, to: u32, gain: f32) -> bool {
+pub extern "C" fn relay_routes_set_gain(
+    routes: &mut Routes,
+    from: u32,
+    to: u32,
+    gain: f32,
+) -> bool {
     routes.set_send_gain(from as usize, to as usize, gain)
 }
 
 #[no_mangle]
 pub extern "C" fn relay_routes_latency(routes: &Routes) -> u32 {
     routes.latency()
+}
+
+use relay_engine::{automation::Curve, routing::Control};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+#[no_mangle]
+pub extern "C" fn relay_routes_automate(
+    routes: &mut Routes,
+    track: u32,
+    kind: u32,
+    to: u32,
+    points: &Curve,
+) -> *const AtomicU32 {
+    let control = match kind {
+        0 => Control::Gain,
+        1 => Control::Pan,
+        2 => Control::Mute,
+        3 => Control::Send(to as usize),
+        _ => return std::ptr::null(),
+    };
+    routes
+        .automate(track as usize, control, points.clone())
+        .unwrap_or(std::ptr::null())
+}
+
+#[no_mangle]
+pub extern "C" fn relay_routes_value(current: &AtomicU32) -> f32 {
+    f32::from_bits(current.load(Ordering::Relaxed))
 }

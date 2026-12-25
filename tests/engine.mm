@@ -279,6 +279,39 @@ static void testInsertOrder(){
  puts("PASS: ordered stereo inserts, bypass ramp, failed stage, silent tail, panic and empty fast path");
 }
 
+static NSDictionary *mixLane(NSString *kind,double start,double end,unsigned tick=1){
+ return @{@"target":@{@"kind":kind},@"points":@[
+  @{@"tick":@0,@"value":@(start),@"shape":@"hold"},
+  @{@"tick":@(tick),@"value":@(end),@"shape":@"hold"}]};
+}
+
+static void testMixAutomation(){
+ TrackGraph graph;
+ auto source=std::make_unique<Track>(1);
+ source->sampler=std::make_unique<Sampler>();
+ source->sample.pcm={.5f,.5f};
+ source->playing=true;
+ source->mix.mute=true;
+ graph.append(std::move(source));
+ RoutePlan plan;
+ assert(plan.prepare(routeNodes(graph),{},true));
+ NSDictionary *gain=mixLane(@"gain",.5,1);
+ plan.automate(0,gain,0);
+ plan.automate(0,mixLane(@"pan",-1,1),0);
+ plan.automate(0,mixLane(@"mute",0,1,2),0);
+ assert(!plan.automationValue(0,gain[@"target"]));
+ // Frame 25 is tick one. Frame 50 mutes, then the window wraps at 51.
+ RenderBlock block{{{24,true,false,120},0,51},nullptr,28,engine.scratch};
+ float l[28],r[28];
+ graph.render(block,plan,28,l,r);
+ assert(l[0]==.25f&&r[0]==0);
+ for(int i=1;i<=25;i++)assert(l[i]==0&&r[i]==.5f);
+ assert(l[26]==0&&r[26]==0&&l[27]==.25f&&r[27]==0);
+ assert([plan.automationValue(0,gain[@"target"]) isEqual:@.5]);
+ assert(graph[0]->mix.mute.load());
+ puts("PASS: gain, pan, mute, wrap, atomic readback and unchanged manual state");
+}
+
 static void testReturnGraph(){
  TrackGraph graph;
  // A return before its source in visual order. Its one-frame, inverted
@@ -319,6 +352,23 @@ static void testReturnGraph(){
  graph[0]->mix.solo=false;
  graph[1]->playing=false;
  assert(frame()==0&&frame()==0);
+ // Impulse at frame 24. Its delayed dry and wet taps must retain the
+ // original gain across the block boundary and the breakpoint at tick 1.
+ RoutePlan automated;
+ assert(automated.prepare(routeNodes(graph),{{1,0,0}}));
+ automated.automate(1,mixLane(@"send",.5,0),0);
+ automated.automate(1,mixLane(@"gain",1,0),0);
+ automated.automate(0,mixLane(@"gain",.5,0),0);
+ plan.swap(automated);
+ graph[1]->sample.pcm={.5f,0,0,0};
+ graph[1]->playing=true;
+ block.plan.block.start=24;
+ assert(frame()==0);
+ block.plan.block.start=25;
+ assert(frame()==.375f);
+ block.plan.block.start=26;
+ assert(frame()==0);
+ graph[1]->playing=false;
  // Extend the active graph to thirty sources feeding two returns. Exercise
  // delay taps across both direct and cascaded sends without a device.
  auto last=std::make_unique<Track>(13);
@@ -339,26 +389,36 @@ static void testReturnGraph(){
  }
  RoutePlan dense;
  assert(dense.prepare(routeNodes(graph),sends));
- for(unsigned n:{64u,128u,256u}){
-  float l[256],r[256];
-  block.n=n;
-  std::array<double,500> times;
-  for(auto &elapsed:times){
-   auto start=std::chrono::steady_clock::now();
-   graph.render(block,dense,n,l,r);
-   elapsed=std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-start).count();
-   assert(std::isfinite(l[n-1])&&r[n-1]==0);
+ auto benchmark=[&](const char *label){
+  for(unsigned n:{64u,128u,256u}){
+   float l[256],r[256];
+   block.n=n;
+   std::array<double,500> times;
+   for(auto &elapsed:times){
+    auto start=std::chrono::steady_clock::now();
+    graph.render(block,dense,n,l,r);
+    elapsed=std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-start).count();
+    assert(std::isfinite(l[n-1])&&r[n-1]==0);
+   }
+   std::sort(times.begin(),times.end());
+   double budget=n*1e6/48000;
+   printf("%s32 tracks, 61 sends, %u frames: p99 %.1f us, max %.1f us, budget %.1f us, misses %td\n",
+          label,n,times[495],times.back(),budget,times.end()-std::upper_bound(times.begin(),times.end(),budget));
   }
-  std::sort(times.begin(),times.end());
-  double budget=n*1e6/48000;
-  printf("32 tracks, 61 sends, %u frames: p99 %.1f us, max %.1f us, budget %.1f us, misses %td\n",
-         n,times[495],times.back(),budget,times.end()-std::upper_bound(times.begin(),times.end(),budget));
+ };
+ benchmark("");
+ for(unsigned i=0;i<32;i++){
+  dense.automate(i,mixLane(@"gain",.5,.75),0);
+  dense.automate(i,mixLane(@"pan",-1,-.5),0);
  }
+ for(auto edge:sends)dense.automate(edge.from,mixLane(@"send",.125,.25),edge.to);
+ benchmark("125 mix lanes, ");
  puts("PASS: delayed return cancellation, topological render, post-pan and solo feeder paths");
 }
 
 int main(int argc,char **argv){@autoreleasepool{
  testInsertOrder();
+ testMixAutomation();
  testReturnGraph();
  testMeterBars();
  for(double gain:{0.,.01,.355,.71,1.})

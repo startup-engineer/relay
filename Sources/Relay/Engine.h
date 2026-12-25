@@ -103,7 +103,7 @@ struct RenderBlock {
   v.player.until(n,sender(v));
   float *a=scratch[0],*b=scratch[1];
   // Delayed direct and send paths must drain even after the source goes idle.
-  auto signal=[&](const float *l,const float *r){return TrackSignal{l,r,v.mix.mute.load()?0.f:v.mix.gain.load(),v.mix.pan.load()};};
+  auto signal=[&](const float *l,const float *r){return TrackSignal{l,r,v.mix.gain.load(),v.mix.pan.load(),v.mix.mute.load()};};
   if(v.isReturn){
    if(inL&&inR){std::copy_n(inL,n,a);std::copy_n(inR,n,b);}
    else{std::fill_n(a,n,0);std::fill_n(b,n,0);}
