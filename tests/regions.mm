@@ -23,7 +23,12 @@ static void streamedRegionTest(){
  assert(asset->sample.frames()==total);
  auto row=@{@"id":@"stream",@"source":path,@"sourceOffsetFrames":@(offset),@"startFrame":@7,@"lengthFrames":@256};
  auto plan=compileRegions(@[row],@{@"sampleRate":@(hz),@"loopFrames":@270},hz,0,@{path:asset});
- for(int i=0;i<500&&!plan.prime(0,540);i++)usleep(1000);
+ // The wrap brings a distant trim into the window even though the current
+ // block starts in silence. Check prefetch without using prime to queue it.
+ TransportPlan transport{{265,true,false,120},0,270,true};
+ plan.prefetchEdits(transport,8192);
+ for(int i=0;i<500&&!asset->reader->ready(offset,256);i++)usleep(1000);
+ assert(asset->reader->ready(offset,256));
  assert(plan.prime(0,540));
  plan.read(nullptr,0,left,right,540);
  assert(!asset->reader->misses()&&!asset->reader->failed());

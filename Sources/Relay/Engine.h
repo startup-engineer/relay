@@ -172,11 +172,7 @@ struct RenderBlock {
    if(timeline.rewind){v.position=0;v.sampler->stop();}
    const bool idle=v.sampler->idle();
    if(timeline.running&&v.regions.loop){
-    // The reader streams contiguous pages itself. Also warm unrelated
-    // sources on the far side of an edit or a transport loop boundary.
-    if(v.regions.streamed())plan.read(n+8192,[&](uint64_t frame,unsigned,unsigned count){
-     v.regions.prime(frame,count);
-    });
+    if(v.regions.streamed())v.regions.prefetchEdits(plan,n+8192);
     plan.read(n,[&](uint64_t frame,unsigned offset,unsigned count){
      v.regions.read(v.sample.pcm.data(),frame,a+offset,b+offset,count);
     });

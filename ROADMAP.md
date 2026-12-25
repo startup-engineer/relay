@@ -68,7 +68,7 @@ Keep file I/O, allocation and compilation off the render callback. Preserve exis
 
 - Exercise sparse and dense projects. Report track, region, note and media counts with load latency, peak memory, UI frame gaps and audio overruns. Separate cold and warm runs. Compare the same fixture and device before and after changes.
 - Index by time and draw only visible material. Prepare playback outside the callback and measure handoff cost independently of song length. Keep the large-lane and publication tests in the regression suite.
-- Budget decoded media and retained undo data in bytes. Track streaming and eviction before raising the two-minute source or 4,096-region per lane limits. Current source sharing still keeps referenced audio in RAM.
+- Long arrangement audio now streams with bounded per-source caches. Budget aggregate RAM, file descriptors, temporary disk and retained history across unique sources before expanding the one-hour timeline or 4,096-region lane limits.
 - Test conflicting edits from multiple clients, cancellation where supported and recovery after failures. Keep full readback available while adding incremental queries for large projects.
 
 Time stretching and warping remain candidates after media placement and source references stabilize. They have no scheduled milestone.
