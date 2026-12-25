@@ -114,9 +114,12 @@ struct RegionSchedule {
 };
 
 static bool regionString(id s){return [s isKindOfClass:NSString.class]&&[s length]>0&&[s length]<=255;}
+static NSDictionary *linearArrangement(unsigned hz){
+ return @{@"sampleRate":@(hz),@"loopFrames":@(hz*MediaLimits::arrangementSeconds),@"fitContent":@YES};
+}
 static bool validArrangement(NSDictionary *header){
  return [header isKindOfClass:NSDictionary.class]&&integerIn(header[@"sampleRate"],8000,192000)&&
-        integerIn(header[@"loopFrames"],1,[header[@"sampleRate"] unsignedIntValue]*3600);
+        integerIn(header[@"loopFrames"],1,[header[@"sampleRate"] unsignedIntValue]*MediaLimits::arrangementSeconds);
 }
 static unsigned regionFrame(unsigned frame,double from,double to){
  return unsigned(std::llround(double(frame)*to/from));
@@ -137,7 +140,7 @@ static RegionSchedule compileRegions(NSArray *rows,NSDictionary *header,double d
           (!r[@"name"]||regionString(r[@"name"])),@"Invalid or duplicate region ID or name");
   [ids addObject:r[@"id"]];
   require(integerIn(r[@"startFrame"],0,loop-1)&&integerIn(r[@"lengthFrames"],1,loop)&&
-          integerIn(r[@"sourceOffsetFrames"],0,hz*120),@"Invalid region frame coordinates");
+          integerIn(r[@"sourceOffsetFrames"],0,hz*MediaLimits::arrangementSeconds),@"Invalid region frame coordinates");
   unsigned a=[r[@"startFrame"] unsignedIntValue],b=a+[r[@"lengthFrames"] unsignedIntValue];
   unsigned offset=[r[@"sourceOffsetFrames"] unsignedIntValue];
   require(a>=previous,@"Regions overlap or are out of order");

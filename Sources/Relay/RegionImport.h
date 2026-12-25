@@ -26,7 +26,7 @@ inline RelayProject *importRegions(NSData *bytes){
    uint64_t a=[r[@"startTick"] unsignedIntValue],b=a+[r[@"durationTicks"] unsignedIntValue];
    require(b<=ticks&&integerIn(r[@"startFrame"],0,UINT32_MAX)&&integerIn(r[@"lengthFrames"],1,UINT32_MAX)&&
            clock.frame(a)==[r[@"startFrame"] unsignedIntValue]&&clock.frame(b)-clock.frame(a)==[r[@"lengthFrames"] unsignedIntValue]&&
-           integerIn(r[@"sourceOffsetFrames"],0,hz*120),@"Region ticks and frames disagree");
+           integerIn(r[@"sourceOffsetFrames"],0,hz*MediaLimits::arrangementSeconds),@"Region ticks and frames disagree");
    NSMutableDictionary *item=[@{@"id":r[@"id"]?:NSUUID.UUID.UUIDString,@"name":r[@"name"]?:t[@"name"],
                         @"startFrame":r[@"startFrame"],@"lengthFrames":r[@"lengthFrames"],
                         @"sourceOffsetFrames":r[@"sourceOffsetFrames"]} mutableCopy];
@@ -34,6 +34,10 @@ inline RelayProject *importRegions(NSData *bytes){
    [regions addObject:item];
   }
   NSMutableDictionary *row=[[t dictionaryWithValuesForKeys:@[@"id",@"name",@"source",@"gain",@"pan",@"mute",@"solo"]] mutableCopy];
+  if(StreamMedia::exceedsSampler(t[@"source"])){
+   row[@"source"]=audioLaneSource;
+   for(NSMutableDictionary *item in regions)if(!item[@"source"])item[@"source"]=t[@"source"];
+  }
   row[@"kind"]=@"sample";row[@"regions"]=regions;
   require([p append:row],@"Invalid mixer settings or duplicate track");
  }

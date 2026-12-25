@@ -52,7 +52,7 @@ static void applyRegionEdit(NSMutableArray *rows,NSDictionary *edit,NSDictionary
  }
  if(edit[@"name"])r[@"name"]=edit[@"name"];
  require(regionString(r[@"id"])&&![[rows valueForKey:@"id"] containsObject:r[@"id"]],@"Invalid or duplicate region ID");
- require(rows.count<4096&&integerIn(r[@"sourceOffsetFrames"],0,192000*120),@"Invalid source offset or too many regions");
+ require(rows.count<4096&&integerIn(r[@"sourceOffsetFrames"],0,[header[@"sampleRate"] unsignedIntValue]*MediaLimits::arrangementSeconds),@"Invalid source offset or too many regions");
  [rows addObject:r];
 }
 static void selectRegion(NSDictionary *selection,uint64_t repeat=0){
@@ -66,17 +66,20 @@ static void selectRegion(NSDictionary *selection,uint64_t repeat=0){
  regionSelection=selection;
 }
 static void commitRegions(NSDictionary *header,NSDictionary *changes,HistoryEdit context,RegionSources *staged);
-static void editRegions(NSDictionary *q,HistoryEdit context={},RegionSources *staged=nil){
+static void editRegions(NSDictionary *q,HistoryEdit context={},RegionSources *staged=nil,NSDictionary *initial=nil){
  if(!context.entry)checkFields(q,@[@"loopFrames",@"gridTicks",@"edits"]);
  auto current=engine.project;
- NSDictionary *header=current.arrangement;
+ NSDictionary *header=current.arrangement?:initial;
  NSMutableDictionary *changes=[NSMutableDictionary dictionary];
  NSDictionary *previous=context.entry;
  if(previous){
   header=previous[@"header"];
   [changes addEntriesFromDictionary:previous[@"changes"]];
  }else{
-  if(q[@"loopFrames"])header=@{@"sampleRate":header[@"sampleRate"]?:@(lround(rate)),@"loopFrames":q[@"loopFrames"]};
+  if(q[@"loopFrames"]){
+   NSNumber *hz=header[@"sampleRate"]?:@(lround(rate));
+   header=@{@"sampleRate":hz,@"loopFrames":q[@"loopFrames"]};
+  }
   require(validArrangement(header),@"Set a valid loopFrames first");
   NSArray *edits=q[@"edits"]?:@[];
   require([edits isKindOfClass:NSArray.class]&&edits.count<=4096&&(edits.count||q[@"loopFrames"]),@"Provide up to 4096 region edits");
@@ -177,8 +180,8 @@ static void placeRegion(NSDictionary *q,MediaCompletion done,NSString *client=ni
  NSDictionary *header=engine.project.arrangement;
  double deviceRate=rate;
  unsigned hz=header?[header[@"sampleRate"] unsignedIntValue]:lround(deviceRate);
- unsigned loop=header?[header[@"loopFrames"] unsignedIntValue]:hz*3600;
- require(integerIn(q[@"startFrame"],0,loop-1)&&integerIn(q[@"sourceOffsetFrames"]?:@0,0,hz*120)&&
+ unsigned loop=header?[header[@"loopFrames"] unsignedIntValue]:hz*MediaLimits::arrangementSeconds;
+ require(integerIn(q[@"startFrame"],0,loop-1)&&integerIn(q[@"sourceOffsetFrames"]?:@0,0,hz*MediaLimits::arrangementSeconds)&&
          integerIn(q[@"lengthFrames"]?:@1,1,loop),@"Invalid placement coordinates");
  unsigned start=[q[@"startFrame"] unsignedIntValue],offset=[q[@"sourceOffsetFrames"] unsignedIntValue];
  NSDictionary *track=engine.project.tracks[i];
@@ -208,7 +211,8 @@ static void placeRegion(NSDictionary *q,MediaCompletion done,NSString *client=ni
   if(q[@"id"])edit[@"id"]=q[@"id"];
   if(job.asset)edit[@"source"]=path;
   NSMutableDictionary *batch=[@{@"op":@"regions-edit",@"edits":@[edit]} mutableCopy];
-  if(!header)batch[@"loopFrames"]=@(start+length.unsignedIntValue);
-  editRegions(batch,{client},job.asset?@{path:job.asset}:nil);
+  NSDictionary *initial=!header&&engine.voices[i]->audioLane?linearArrangement(hz):nil;
+  if(!header&&!initial)batch[@"loopFrames"]=@(start+length.unsignedIntValue);
+  editRegions(batch,{client},job.asset?@{path:job.asset}:nil,initial);
  },done);
 }

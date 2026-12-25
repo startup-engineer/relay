@@ -7,8 +7,8 @@ struct Span {
 
 static std::vector<Span> spans(uint64_t start,uint64_t frames,unsigned hz,unsigned projectHz,
                                uint64_t loopStart,uint64_t loopEnd){
- require(frames&&frames<=hz*120,@"Recorded audio must fit within two minutes");
- uint64_t limit=hz*3600;
+ require(frames&&frames<=hz*MediaLimits::arrangementSeconds,@"Recorded audio must fit within the arrangement");
+ uint64_t limit=hz*MediaLimits::arrangementSeconds;
  require(loopEnd?(loopStart<=start&&start<loopEnd&&loopEnd<=limit):(!loopStart&&start<=limit-frames),
          @"Recording is outside the arrangement");
  std::vector<Span> result;
@@ -83,7 +83,7 @@ static NSMutableArray *replace(NSDictionary *track,NSString *path,const std::vec
  unsigned extent=loopEnd?regionFrame(unsigned(loopEnd),deviceRate,hz):spans.back().end;
  // A fresh arrangement must not immediately repeat the take when Record
  // is released but transport keeps running. Fit uses actual clip ends.
- if(!header)header=@{@"sampleRate":@(hz),@"loopFrames":@(hz*3600),@"fitContent":@YES};
+ if(!header)header=linearArrangement(hz);
  else if([header[@"loopFrames"] unsignedIntValue]<extent)
   header=@{@"sampleRate":@(hz),@"loopFrames":@(extent)};
  NSMutableDictionary *changes=[NSMutableDictionary dictionary];
