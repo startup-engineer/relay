@@ -75,6 +75,7 @@ private:
   input.planes[0]=left;input.planes[1]=right;
   input.start=time.mSampleTime;input.count=n;
   AudioUnitRenderActionFlags flags=0;
+  if(au.automation)au.automation->render(n);
   OSStatus status=AudioUnitRender(au.unit,&flags,&time,0,n,reinterpret_cast<AudioBufferList*>(&output));
   input.count=0;
   if(status)return fail(status);
@@ -115,10 +116,7 @@ public:
                              &callback,sizeof(callback)),@"Connect effect input");
   au.initUnit(rate);
   if(row[@"state"])au.restore(row[@"state"]);
-  for(NSString *key in row[@"overrides"]){
-   au.setParam(UInt32(key.longLongValue),[row[@"overrides"][key] floatValue]);
-   au.edits[key]=@YES;
-  }
+  au.restoreParameters(row);
   au.observeLatency(rate);
  }
  ~Effect(){
@@ -137,9 +135,7 @@ public:
  NSDictionary *snapshot(){
   NSMutableDictionary *row=[descriptor mutableCopy];
   row[@"state"]=au.snapshot();
-  NSMutableDictionary *overrides=[NSMutableDictionary dictionary];
-  for(NSString *key in au.edits)overrides[key]=@(au.get(UInt32(key.longLongValue)));
-  row[@"overrides"]=overrides;
+  au.saveParameters(row);
   auto result=CFPropertyListCreateDeepCopy(nullptr,(__bridge CFPropertyListRef)row,kCFPropertyListImmutable);
   require(result,@"Cannot archive effect state");
   return CFBridgingRelease(result);
