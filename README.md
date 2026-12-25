@@ -1,5 +1,7 @@
 # Relay
 
+See the [product roadmap](ROADMAP.md) for milestones, dependencies and open work.
+
 Local macOS audio host for a producer and a programmatic collaborator. The default desktop combines a Rust project core, transport, sequencer and audio backend with an Objective-C++ macOS host, Audio Units v2, Core Audio, Core MIDI and a local JSON control client. Requires Xcode command-line tools, stable Rust with Cargo, Python 3 and the plug-ins used by your projects. No hosted service, bundled plug-ins, microphone recording or network listener.
 
 See the [complete desktop CLI and JSON interface](CONTROL.md) for project, track, mixer, sampler and async commands. Run `./relay commands` against a compatible desktop build.
