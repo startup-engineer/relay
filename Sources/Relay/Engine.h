@@ -233,6 +233,7 @@ void setBpm(unsigned bpm){
 }
 // Preparation can overlap playback. Only the ID allocator is shared.
 std::unique_ptr<Track> prepareTrack(NSDictionary *t,SampleData *prepared=nullptr,double sampleRate=rate,RegionAsset *primary=nil){
+ require(![t[@"inserts"] count],@"Effect playback requires an insert-capable build");
  auto v=std::make_unique<Track>(nextID++,primary);syncMix(*v,t);
  if(t[@"clip"]){
   Clip clip;require(decodeClip(t[@"clip"],clip),@"Invalid clip");

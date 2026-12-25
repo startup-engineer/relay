@@ -2,7 +2,7 @@
 //! Input spans are copied synchronously. No Rust borrows escape this boundary.
 use relay_engine::{
     clip::Note,
-    project::{Device, Pattern, Project, Track},
+    project::{Device, Insert, Pattern, Project, Track},
     sampler::MAX_SLICES,
 };
 use std::{slice, str};
@@ -35,6 +35,7 @@ pub struct Row {
     pan: f64,
     cuts: Span<f64>,
     notes: Span<Note>,
+    inserts: Span<Insert>,
     mute: bool,
     solo: bool,
     sample: bool,
@@ -54,6 +55,7 @@ impl Row {
         let text = |s: &Span<u8>| Some(str::from_utf8(unsafe { s.read()? }).ok()?.to_owned());
         Some(Track {
             id: text(&self.id)?,
+            inserts: unsafe { self.inserts.read()? }.to_vec(),
             name: text(&self.name)?,
             source: text(&self.source)?,
             gain: self.gain,

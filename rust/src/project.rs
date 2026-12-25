@@ -39,6 +39,17 @@ pub enum Device {
     },
 }
 
+/// Session-stable identity and order. The host retains opaque component state.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(C)]
+pub struct Insert {
+    pub id: [u8; 16],
+    pub kind: u32,
+    pub subtype: u32,
+    pub manufacturer: u32,
+    pub bypass: bool,
+}
+
 /// Retain document precision. Conversion to f32 belongs at render publication.
 #[derive(Clone, Debug)]
 pub struct Track {
@@ -46,6 +57,7 @@ pub struct Track {
     pub name: String,
     pub source: String,
     pub device: Device,
+    pub inserts: Vec<Insert>,
     pub gain: f64,
     pub pan: f64,
     pub mute: bool,
@@ -118,10 +130,39 @@ impl Project {
         self.selected = Some(self.tracks.get(index).ok_or(Error::Index)?.id.clone());
         Ok(())
     }
+    fn validate_inserts(&self, index: usize, inserts: &[Insert]) -> Result<(), Error> {
+        if inserts.len() > 32 {
+            return Err(Error::Capacity);
+        }
+        for (position, fx) in inserts.iter().enumerate() {
+            if fx.id == [0; 16]
+                || fx.kind != u32::from_be_bytes(*b"aufx")
+                || fx.subtype == 0
+                || fx.manufacturer == 0
+                || inserts[..position].iter().any(|d| d.id == fx.id)
+            {
+                return Err(Error::Identity);
+            }
+            for (i, row) in self.tracks.iter().enumerate() {
+                if let Some(old) = row.inserts.iter().find(|d| d.id == fx.id) {
+                    if i != index
+                        || (Insert {
+                            bypass: fx.bypass,
+                            ..*old
+                        }) != *fx
+                    {
+                        return Err(Error::Identity);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
     pub fn append(&mut self, track: Track) -> Result<(), Error> {
         if self.tracks.len() >= TRACKS {
             return Err(Error::Capacity);
         }
+        self.validate_inserts(self.tracks.len(), &track.inserts)?;
         track.validate()?;
         if self.tracks.iter().any(|t| t.id == track.id) {
             return Err(Error::Identity);
@@ -132,6 +173,7 @@ impl Project {
     }
     /// An edit cannot retarget an existing render object to different media.
     fn validated_target(&mut self, index: usize, track: &Track) -> Result<&mut Track, Error> {
+        self.validate_inserts(index, &track.inserts)?;
         let old = self.tracks.get_mut(index).ok_or(Error::Index)?;
         if old.id != track.id
             || old.source != track.source

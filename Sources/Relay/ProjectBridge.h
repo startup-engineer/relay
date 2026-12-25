@@ -5,18 +5,25 @@
 // (loader before publication, main thread after). No render path uses it.
 struct RustProject;
 template<class T> struct ProjectSpan {const T *data;size_t len;};
+struct ProjectInsert {
+ uint8_t id[16];
+ uint32_t type,subtype,manufacturer;
+ bool bypass;
+};
+static_assert(sizeof(ProjectInsert)==32);
 struct ProjectRow {
  ProjectSpan<char> id,name,source;
  double gain,pan;
  ProjectSpan<double> cuts;
  ProjectSpan<ProjectNote> notes;
+ ProjectSpan<ProjectInsert> inserts;
  bool mute,solo,sample;
  uint8_t root;
  bool loopEnabled,choke;
  uint32_t bars;
  bool looping,enabled;
 };
-static_assert(sizeof(ProjectNote)==12&&sizeof(ProjectRow)==112);
+static_assert(sizeof(ProjectNote)==12&&sizeof(ProjectRow)==128);
 
 extern "C" {
  RustProject *relay_project_create();
@@ -38,6 +45,29 @@ static ProjectSpan<char> projectText(NSString *s){
 // input doubles as the UI snapshot and retains opaque plug-in fields.
 static bool commitRow(RustProject *project,NSUInteger index,NSDictionary *input,const Clip &schedule,bool keepClip=false){
  ProjectRow r{};
+ NSArray *devices=input[@"inserts"];
+ if(devices&&(![devices isKindOfClass:NSArray.class]||devices.count>32))return false;
+ ProjectInsert effects[32];
+ for(NSDictionary *d in devices){
+  if(![d isKindOfClass:NSDictionary.class]||![d[@"id"] isKindOfClass:NSString.class]||
+     ![d[@"name"] isKindOfClass:NSString.class]||![d[@"name"] length]||!clipFlag(d[@"bypass"])||
+     !integerIn(d[@"type"],1,UINT32_MAX)||!integerIn(d[@"subtype"],1,UINT32_MAX)||
+     !integerIn(d[@"manufacturer"],1,UINT32_MAX)||
+     (d[@"state"]&&![d[@"state"] isKindOfClass:NSDictionary.class])||
+     (d[@"overrides"]&&![d[@"overrides"] isKindOfClass:NSDictionary.class]))return false;
+  for(NSString *key in d[@"overrides"]){
+   NSNumber *v=d[@"overrides"][key];
+   if(![key isEqual:@(uint32_t(key.longLongValue)).stringValue]||![v isKindOfClass:NSNumber.class]||
+      clipFlag(v)||!std::isfinite(v.floatValue))return false;
+  }
+  NSUUID *uuid=[[NSUUID alloc]initWithUUIDString:d[@"id"]];
+  if(!uuid)return false;
+  auto &fx=effects[r.inserts.len++];
+  [uuid getUUIDBytes:fx.id];
+  fx.type=[d[@"type"] unsignedIntValue];fx.subtype=[d[@"subtype"] unsignedIntValue];
+  fx.manufacturer=[d[@"manufacturer"] unsignedIntValue];fx.bypass=[d[@"bypass"] boolValue];
+ }
+ r.inserts.data=effects;
  r.id=projectText(input[@"id"]);r.name=projectText(input[@"name"]);r.source=projectText(input[@"source"]);
  r.gain=[input[@"gain"] doubleValue];r.pan=[input[@"pan"] doubleValue];
  r.mute=[input[@"mute"] boolValue];r.solo=[input[@"solo"] boolValue];
