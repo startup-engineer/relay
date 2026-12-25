@@ -192,6 +192,7 @@ struct ProjectOpen {
 static void installProject(PreparedProject &media,uint64_t expectedRevision){
  require(expectedRevision==documentRevision,@"The session changed during loading. Open the project again to continue.");
  engine.installGraph(media.project,media.staged);
+ auditionLoop=nil;
  history.reset();regionSelection=nil;clipCue={};clearRange();
  ++documentRevision;
 }
@@ -303,7 +304,7 @@ static void redrawTheme(NSView *view){
  [a addButtonWithTitle:@"Cancel"];[a addButtonWithTitle:@"Remove"];
  if([a runModal]!=NSAlertSecondButtonReturn)return;
  @try{
-  engine.removeTrack(i);history.reset();regionSelection=nil;clipCue={};clearRange();[self refresh];changed(@"Track removed");
+  engine.removeTrack(i);clearAudition();history.reset();regionSelection=nil;clipCue={};clearRange();[self refresh];changed(@"Track removed");
  }@catch(NSException *e){alert(e.reason);}
 }
 -(void)followTimeline:(id)sender{

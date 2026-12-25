@@ -105,11 +105,14 @@ Use stable track IDs from `project` and absolute integer ticks (960 per quarter 
 | `range-select REV PATCH` | Supply `{"tracks":["track-id"],"startTick":0,"endTick":3840,"gridTicks":240}`. Both ends snap to the optional grid, default 0 for exact timing. |
 | `range-preview REV PATCH` | Supply `{"selectionId":"…","destinationTick":3840}`. Destination defaults to the selection end. Returns destination bounds and proposed copy IDs keyed by track. |
 | `range-duplicate REV PATCH` | Same patch as preview. Commit all selected lanes together, return the copy IDs and select the destination with a fresh token. |
+| `range-loop REV PATCH` | Supply `{"enabled":true,"selectionId":"…"}` to start audition from the selection. Use false with the active `auditionLoop.selectionId` to release it without stopping. |
 | `range-clear REV SELECTION_ID` | Release the current time selection. |
 
 Read the returned `rangeSelection.selectionId` after selecting. Preview, duplicate and clear compare both the document revision and this token because a gesture can replace the selection without editing the project. On conflict, read state again before deciding whether to retry.
 
 Duplication preserves gaps, trims intersecting audio to the selection and requires whole placed MIDI clips. The destination must be empty across the selected lanes, including gaps. Repeating lane boundaries and full-source loops cannot be crossed. One project undo reverses the entire copy. The selection itself remains independent of undo.
+
+Audition repeats the whole mix, preserving mute and solo. The minimum length is 4096 output frames. The transient `auditionLoop` in range-state, project and ui state survives Stop and changes of selection. Changing tempo, removing a track or replacing the project clears it. Seeking past the end permits linear playback. Loop boundaries have no automatic crossfade or reconstruction of MIDI notes held from before the loop.
 
 ## Arrangement history
 

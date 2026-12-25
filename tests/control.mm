@@ -550,6 +550,18 @@ static void checkRangeSelection(){
  assert([success(@{@"op":@"range-state"})[@"rangeSelection"] isEqual:chosen]);
  NSDictionary *next=success(select)[@"rangeSelection"];
  rejected(preview,@"conflict");
+ auto loop=@{@"op":@"range-loop",@"revision":rev,@"selectionId":next[@"selectionId"],@"enabled":@YES};
+ assert([success(loop)[@"auditionLoop"][@"endTick"] isEqual:@960]);
+ for(int i=0;i<6;i++)engine.transport.advance(4096);
+ assert(engine.transport.position()==576);
+ rangeGesture(@[@"t"],0,1,0);
+ rejected(loop,@"conflict");
+ rejected(@{@"op":@"range-loop",@"revision":rev,@"selectionId":rangeSelection[@"selectionId"],@"enabled":@YES},@"invalid_request");
+ assert([auditionLoop[@"selectionId"] isEqual:next[@"selectionId"]]);
+ success(@{@"op":@"range-loop",@"revision":rev,@"selectionId":next[@"selectionId"],@"enabled":@NO});
+ assert(!auditionLoop&&engine.transport.running());
+ engine.transport.stop();engine.transport.advance(64);
+ next=success(select)[@"rangeSelection"];
  success(@{@"op":@"range-clear",@"revision":rev,@"selectionId":next[@"selectionId"]});
  assert(!rangeSelection&&[revision() isEqual:rev]&&[before isEqual:engine.project.document]);
  assert(edited==dirty&&history.undo.count==depth&&history.redo.count==redo);

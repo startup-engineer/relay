@@ -1,7 +1,7 @@
 #include "ArrangementRange.h"
 
 static NSDictionary *rangeState(){
- return @{@"revision":projectRevision(),@"rangeSelection":rangeSelection?:NSNull.null};
+ return @{@"revision":projectRevision(),@"auditionLoop":auditionLoop?:NSNull.null,@"rangeSelection":rangeSelection?:NSNull.null};
 }
 
 static void rangeGesture(NSArray *tracks,uint64_t start,uint64_t end,unsigned gridTicks){
@@ -51,6 +51,30 @@ static void duplicateRange(const ArrangementRange::Plan &plan,NSString *client){
  rangeGesture(rangeSelection[@"tracks"],plan.ticks.destination,plan.ticks.destinationEnd(),0);
 }
 
+static void startAudition(){
+ require(rangeSelection!=nil,@"Select a time range first");
+ BeatClock clock{rate,double(engine.transport.bpm())};
+ auto start=clock.frame([rangeSelection[@"startTick"] unsignedLongLongValue]);
+ auto end=clock.frame([rangeSelection[@"endTick"] unsignedLongLongValue]);
+ expect(engine.audio.retry(),@"audio_unavailable",@"Could not restart audio");
+ require(engine.transport.playLoop(start,end),@"Choose a loop of at least 4096 frames within the transport timeline");
+ auditionLoop=@{@"selectionId":rangeSelection[@"selectionId"],@"startTick":rangeSelection[@"startTick"],
+                @"endTick":rangeSelection[@"endTick"]};
+ [header syncMode];
+ refreshRangeUI();
+}
+
+[[maybe_unused]] static void rangeAction(NSString *action){
+ expect(!fileOperationPending(),@"busy",@"Wait for the active file operation");
+ if([action isEqual:@"clear"]){clearAudition();clearRange();return;}
+ if([action isEqual:@"loop"]){
+  if(auditionLoop)clearAudition();else startAudition();
+  return;
+ }
+ require([action isEqual:@"duplicate"]&&rangeSelection,@"Select a time range first");
+ duplicateRange(planRange([rangeSelection[@"endTick"] unsignedLongLongValue]),nil);
+}
+
 static NSDictionary *rangeCommand(NSDictionary *q,NSString *client){
  NSString *op=q[@"op"];
  require(!q[@"track"],@"Use tracks for range commands");
@@ -60,6 +84,15 @@ static NSDictionary *rangeCommand(NSDictionary *q,NSString *client){
           integerIn(q[@"gridTicks"]?:@0,0,16*BeatClock::bar),@"Expected integer tick positions");
   rangeGesture(q[@"tracks"],[q[@"startTick"] unsignedIntValue],[q[@"endTick"] unsignedIntValue],
                [q[@"gridTicks"] unsignedIntValue]);
+  return rangeState();
+ }
+ if([op isEqual:@"range-loop"]){
+  checkFields(q,@[@"enabled",@"selectionId"]);
+  require(clipFlag(q[@"enabled"]),@"Expected boolean enabled");
+  bool enable=[q[@"enabled"] boolValue];
+  NSDictionary *target=enable?rangeSelection:auditionLoop;
+  expect([target[@"selectionId"] isEqual:q[@"selectionId"]],@"conflict",@"Read the range and loop again");
+  if(enable)startAudition();else clearAudition();
   return rangeState();
  }
  expect([rangeSelection[@"selectionId"] isEqual:q[@"selectionId"]],@"conflict",@"Read the current range selection again");
