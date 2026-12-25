@@ -9,6 +9,15 @@ struct Instrument {
  NSArray *params=nil;
  NSMutableDictionary *edits=[NSMutableDictionary dictionary];
  id<AUCocoaUIBase> factory=nil;
+ // Borrowed from the track's published automation plan. The control thread
+ // snapshots manual values here even while ClassInfo reflects live playback.
+ struct Automation {
+  std::vector<std::pair<UInt32,float>> bases;
+  virtual void render(unsigned n) noexcept=0;
+ protected:
+  ~Automation()=default;
+ };
+ Automation *automation=nullptr;
  Instrument()=default;
  Instrument(const Instrument&)=delete;
  ~Instrument(){
@@ -102,7 +111,14 @@ NSArray *catalog(){
   NSString *label=(p.flags&kAudioUnitParameterFlag_HasCFNameString)&&p.cfNameString?[(__bridge NSString*)p.cfNameString copy]:[NSString stringWithUTF8String:p.name];
   if(p.cfNameString&&(p.flags&kAudioUnitParameterFlag_CFNameRelease))CFRelease(p.cfNameString);
   if(!std::isfinite(p.minValue)||!std::isfinite(p.maxValue))continue;
-  [out addObject:@{@"id":@(i),@"name":label?:@"?",@"min":@(p.minValue),@"max":@(p.maxValue),@"unit":@(p.unit),@"write":@((bool)(p.flags&kAudioUnitParameterFlag_IsWritable))}];
+  bool writable=p.flags&kAudioUnitParameterFlag_IsWritable;
+  bool automated=writable&&(p.flags&kAudioUnitParameterFlag_IsReadable)&&
+     !(p.flags&(kAudioUnitParameterFlag_NonRealTime|kAudioUnitParameterFlag_MeterReadOnly))&&p.minValue<p.maxValue;
+  bool discrete=p.unit==kAudioUnitParameterUnit_Boolean||p.unit==kAudioUnitParameterUnit_Indexed;
+  bool ramp=automated&&!discrete&&(p.flags&kAudioUnitParameterFlag_CanRamp);
+  [out addObject:@{@"id":@(i),@"name":label?:@"?",@"min":@(p.minValue),@"max":@(p.maxValue),
+                   @"unit":@(p.unit),@"write":@(writable),@"automatable":@(automated),
+                   @"discrete":@(discrete),@"ramp":@(ramp)}];
  }
  return out;
 }
@@ -199,19 +215,44 @@ NSString *slot(NSString *name){
  return local([NSString stringWithFormat:@"%@-%@-%@.plist",plugin,probing?@"offline":@"live",name]);
 }
 
-void save(NSString *name){
- auto state=snapshot();
+// Opaque plug-in state can include the last scheduled value. Apply these
+// manual values after restoring ClassInfo without promoting them to edits.
+void saveParameters(NSMutableDictionary *row){
  NSMutableDictionary *values=[NSMutableDictionary dictionary];
- for(NSString *key in edits)values[key]=@(get((UInt32)key.longLongValue));
- NSDictionary *doc=@{@"state":state,@"overrides":values,@"component":plugin};
+ NSMutableDictionary *defaults=[NSMutableDictionary dictionary];
+ if(automation)for(auto [parameter,value]:automation->bases){
+  NSString *key=@(parameter).stringValue;
+  (edits[key]?values:defaults)[key]=@(value);
+ }
+ for(NSString *key in edits)if(!values[key])values[key]=@(get(UInt32(key.longLongValue)));
+ row[@"overrides"]=[values copy];
+ row[@"automationDefaults"]=defaults.count?[defaults copy]:nil;
+}
+void restoreParameters(NSDictionary *row){
+ NSDictionary *defaults=row[@"automationDefaults"];
+ require(!defaults||[defaults isKindOfClass:NSDictionary.class],@"Invalid automation defaults");
+ for(NSString *key in defaults){
+  require([key isKindOfClass:NSString.class]&&[key isEqual:@(UInt32(key.longLongValue)).stringValue]&&
+          [defaults[key] isKindOfClass:NSNumber.class]&&!row[@"overrides"][key],@"Invalid automation default");
+  setParam(UInt32(key.longLongValue),[defaults[key] floatValue]);
+ }
+ edits=[NSMutableDictionary dictionary];
+ for(NSString *key in row[@"overrides"]){
+  setParam(UInt32(key.longLongValue),[row[@"overrides"][key] floatValue]);
+  edits[key]=@YES;
+ }
+}
+
+void save(NSString *name){
+ NSMutableDictionary *doc=[@{@"state":snapshot(),@"component":plugin} mutableCopy];
+ saveParameters(doc);
  require([doc writeToFile:slot(name) atomically:YES],@"Snapshot save failed");
 }
 void recall(NSString *name){
  auto state=[NSDictionary dictionaryWithContentsOfFile:slot(name)];
  require([state[@"component"] isEqual:plugin],@"Missing or incompatible snapshot");
  restore(state[@"state"]);
- edits=[state[@"overrides"] mutableCopy];
- for(NSString *key in edits)setParam((UInt32)key.longLongValue,[edits[key] floatValue]);
+ restoreParameters(state);
 }
 id command(NSDictionary *q){
  NSString *op=q[@"op"];UInt32 i=[q[@"id"] unsignedIntValue];

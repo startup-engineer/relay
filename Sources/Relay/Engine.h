@@ -13,6 +13,7 @@ static constexpr auto sendInstrumentMIDI=relay_au_midi;
 constexpr unsigned blockLimit=8192;
 #include "EffectChain.h"
 #include "EffectRack.h"
+#include "AUAutomation.h"
 struct Track {
  ClipPlayer player;
  NSString *editingClip=nil; // UI selection by stable placement ID
@@ -20,6 +21,7 @@ struct Track {
  Instrument instrument;
  EffectRack rack;
  EffectChain chain;
+ AUAutomation auAutomation;
  bool isReturn=false;
  NSWindow *window=nil;
  MidiEndpoint port;
@@ -100,6 +102,7 @@ struct RenderBlock {
  }
  TrackSignal source(Track &v,const float *inL=nullptr,const float *inR=nullptr){
   v.player.until(n,sender(v));
+  v.auAutomation.process(plan,rate,n);
   float *a=scratch[0],*b=scratch[1];
   // Delayed direct and send paths must drain even after the source goes idle.
   auto signal=[&](const float *l,const float *r){return TrackSignal{l,r,v.mix.mute.load()?0.f:v.mix.gain.load(),v.mix.pan.load()};};
@@ -283,10 +286,7 @@ std::unique_ptr<Track> prepareTrack(NSDictionary *t,SampleData *prepared=nullptr
   require(au.desc.componentType==kAudioUnitType_MusicDevice,@"Choose an AU instrument");
   au.initUnit(sampleRate);
   if(t[@"state"])au.restore(t[@"state"]);
-  for(NSString *key in t[@"overrides"]){
-   au.setParam(key.intValue,[t[@"overrides"][key] floatValue]);
-   au.edits[key]=@YES;
-  }
+  au.restoreParameters(t);
   au.observeLatency(sampleRate);
  }
  return v;
@@ -316,9 +316,7 @@ NSDictionary *trackDocument(unsigned i){
  if(voice.sampler||voice.isReturn)return [t copy];
  auto &au=voice.instrument;
  t[@"state"]=au.snapshot();
- NSMutableDictionary *values=[NSMutableDictionary dictionary];
- for(NSString *k in au.edits)values[k]=@(au.get(k.intValue));
- t[@"overrides"]=[values copy];
+ au.saveParameters(t);
  return [t copy];
 }
 NSData *projectData(){
