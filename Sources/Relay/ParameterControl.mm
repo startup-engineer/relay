@@ -1,7 +1,8 @@
 // AU state lives in the plug-in until save. Store only one exposed value and
 // its explicit override bit, never a plug-in instance or a preset per write.
-static NSDictionary *commitParameter(unsigned i,UInt32 id,float value,HistoryEdit edit){
- auto &au=engine.voices[i]->instrument;
+static NSDictionary *commitParameter(unsigned i,UInt32 id,float value,HistoryEdit edit,NSString *device=nil){
+ auto &voice=*engine.voices[i];
+ auto &au=device?voice.rack.at(device).au:voice.instrument;
  require(au.unit,@"Select an instrument track first");
  auto param=au.writableParam(id);
  NSNumber *number=param[@"id"];
@@ -42,11 +43,12 @@ static NSDictionary *commitParameter(unsigned i,UInt32 id,float value,HistoryEdi
  if(explicitValue)au.edits[key]=@YES;
  else [au.edits removeObjectForKey:key];
  if(after!=before||wasExplicit!=explicitValue){
-  auto inverse=@{@"track":engine.project.tracks[i][@"id"],@"plugin":au.plugin,@"id":number,
+  auto inverse=@{@"track":engine.project.tracks[i][@"id"],@"device":device?:@"",@"plugin":au.plugin,@"id":number,
                  @"value":@(before),@"override":@(wasExplicit),@"expected":@(after),@"expectedOverride":@(explicitValue)};
   NSString *message=[NSString stringWithFormat:@"%@   /   Parameter %@ → %@",au.plugin,number,result[@"value"]];
   history.commit(edit,@"parameter",inverse,message,[](HistoryEdit e){
-   commitParameter(trackIndex(e.entry),[e.entry[@"id"] unsignedIntValue],[e.entry[@"value"] floatValue],e);
+   commitParameter(trackIndex(e.entry),[e.entry[@"id"] unsignedIntValue],[e.entry[@"value"] floatValue],e,
+                   [e.entry[@"device"] length]?e.entry[@"device"]:nil);
   });
  }
  return result;

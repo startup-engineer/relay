@@ -25,11 +25,14 @@ static void restoreSample(HistoryEdit edit){
 static void restoreInstrument(HistoryEdit edit,MediaCompletion done){
  const auto revision=documentRevision;
  const double sampleRate=rate;
+ NSDictionary *arrangement=engine.project.arrangement;
  struct Pending { NSDictionary *row=nil; std::unique_ptr<Track> track; };
  loadMedia<Pending>(@"Restoring instrument…",^(Pending &job){
   job.row=[NSPropertyListSerialization propertyListWithData:edit.entry[@"archive"] options:0 format:nil error:nil];
   require([job.row isKindOfClass:NSDictionary.class],@"Invalid archived instrument");
-  job.track=engine.prepareTrack(job.row,nullptr,sampleRate);
+  RegionAsset *primary=edit.entry[@"primary"];
+  job.track=engine.prepareTrack(job.row,nullptr,sampleRate,primary);
+  if(primary)job.track->regions=compileRegions(job.row[@"regions"],arrangement,sampleRate,job.track->length(),edit.entry[@"sources"]);
  },^(Pending &job){
   checkRevision(revision);
   insertProjectTrack(job.row,std::move(job.track),edit);
@@ -52,10 +55,12 @@ static void removeProjectTrack(unsigned index,HistoryEdit edit){
    inverse[@"sources"]=voice.regions.sources;
    [assets addObjectsFromArray:voice.regions.sources.allValues];
   }
- }else{
+ }
+ if(!voice.sampler||row[@"inserts"]){
+  replay=restoreInstrument;[inverse removeObjectForKey:@"row"];
   // Serialize once before removal. A component may return mutable ClassInfo.
   // Charge the actual retained size and release all live plug-in objects.
-  require([row[@"state"] isKindOfClass:NSDictionary.class],@"Invalid instrument snapshot");
+  require(voice.sampler||[row[@"state"] isKindOfClass:NSDictionary.class],@"Invalid instrument snapshot");
   archive=[NSPropertyListSerialization dataWithPropertyList:row format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
   require(archive.length,@"Cannot retain instrument snapshot");
   inverse[@"archive"]=archive;

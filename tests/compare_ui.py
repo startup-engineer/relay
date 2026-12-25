@@ -25,6 +25,8 @@ def measure(directory, project):
         "dense lane ms": number(r"676pt.*: ([\d.]+)", paint),
         "dense sampler ms": number(r"1028pt.*: ([\d.]+)", paint),
     }
+    if "Cold window" in clicks:
+        data["cold window ms"] = number(r"Cold window ([\d.]+)", clicks)
     if project:
         lanes = run("lane-redraw", project)
         for stage in ("read", "decode", "stage", "cold pages", "pages @2x", "install", "Uncached raster median"):
@@ -49,6 +51,8 @@ def main():
             results[index].append(measure(builds[index], args.project))
     print(f"Median of {args.runs} trials       before    after")
     for key in results[0][0]:
+        if not all(key in row for side in results for row in side):
+            continue  # Older desktop-clicks builds omit the cold-window timing.
         values = [median(row[key] for row in side) for side in results]
         print(f"{key:24} {values[0]:8.3f} {values[1]:8.3f}")
 
