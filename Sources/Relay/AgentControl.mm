@@ -35,6 +35,7 @@ static unsigned trackIndex(NSDictionary *q){
 #include "ColorControl.mm"
 #include "MidiControl.mm"
 #include "RegionControl.mm"
+#include "RangeCommit.mm"
 
 static NSDictionary *readTrack(unsigned i,bool includeParameters){
  auto &v=*engine.voices[i];

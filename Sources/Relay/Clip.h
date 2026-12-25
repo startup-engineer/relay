@@ -2,12 +2,14 @@
 #include "BeatClock.h"
 #include "Transport.h"
 #include <vector>
+#include <memory>
 #include <atomic>
 #include <cstddef>
 
 struct ProjectNote {uint32_t tick,duration;uint8_t key,velocity;};
 static_assert(sizeof(ProjectNote)==12);
 struct RustPublisher;
+struct RustPreparedClip;
 struct RustPlayer;
 struct ClipEndpoints {RustPublisher *publisher;RustPlayer *player;};
 using ClipSend=void(*)(void *,uint8_t,uint8_t,uint32_t);
@@ -15,9 +17,17 @@ extern "C" {
  ClipEndpoints relay_clip_create();
  void relay_clip_destroy(ClipEndpoints);
  bool relay_clip_compile(RustPublisher *,uint32_t,bool,bool,const ProjectNote *,size_t);
+ RustPreparedClip *relay_clip_prepare(uint32_t,bool,bool,const ProjectNote *,size_t);
+ void relay_clip_publish_prepared(RustPublisher *,RustPreparedClip *);
+ void relay_clip_release(RustPreparedClip *);
  bool relay_clip_begin(RustPlayer *,Transport::Block,double,bool,void *,ClipSend);
  unsigned relay_clip_until(RustPlayer *,unsigned,void *,ClipSend);
 }
+
+struct ReleasePreparedClip {
+    void operator()(RustPreparedClip *clip) const noexcept {relay_clip_release(clip);}
+};
+using PreparedClip=std::unique_ptr<RustPreparedClip,ReleasePreparedClip>;
 
 // Control-thread input only. Rust compiles and publishes the ordered edges.
 struct Clip {
@@ -31,6 +41,10 @@ struct Clip {
         notes.push_back({tick,duration,uint8_t(key),uint8_t(velocity)});
         ++size;
         return true;
+    }
+    PreparedClip prepare() const {
+        if(!length||length%BeatClock::bar)return {};
+        return PreparedClip(relay_clip_prepare(length/BeatClock::bar,loop,enabled,notes.data(),size));
     }
     bool compile(RustPublisher *publisher=nullptr) const {
         if(!length||length%BeatClock::bar)return false;
@@ -50,6 +64,9 @@ public:
     ClipPlayer(const ClipPlayer &)=delete;
     ~ClipPlayer(){relay_clip_destroy(endpoints);}
     std::atomic<unsigned> triggers{0};
+    void publishPrepared(PreparedClip &prepared) noexcept {
+        relay_clip_publish_prepared(endpoints.publisher,prepared.get());
+    }
     bool publish(const Clip &clip){return clip.compile(endpoints.publisher);}
     template<class Send>
     void begin(Transport::Block block,double rate,bool panic,Send send){

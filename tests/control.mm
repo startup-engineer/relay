@@ -3,6 +3,7 @@
 #include "../Sources/Relay/main.mm"
 #undef main
 #include <cassert>
+#include "../Sources/Relay/ArrangementRange.h"
 
 static void writeSilence(NSString *path){
  AudioStreamBasicDescription fmt={48000,kAudioFormatLinearPCM,
@@ -603,6 +604,99 @@ static void checkWire(NSString *dir){
  puts("PASS: isolated request.json, response correlation, invalid JSON and stale writes");
 }
 
+static void checkRangeCommit(NSString *dir,NSString *sample){
+ NSString *extra=[dir stringByAppendingPathComponent:@"range.wav"];
+ writeSilence(extra);
+ auto region=@{@"id":@"r",@"startFrame":@50,@"lengthFrames":@500,@"sourceOffsetFrames":@42,@"source":extra};
+ auto sentinel=@{@"tick":@1,@"duration":@1,@"key":@0,@"velocity":@1};
+ auto part=@{@"id":@"p",@"name":@"Probe",@"startTick":@0,@"bars":@1,@"enabled":@YES,@"notes":@[sentinel]};
+ auto clip=@{@"loop":@NO,@"enabled":@YES,@"bars":@1,@"placements":@[part]};
+ auto track=[&](NSString *name)->NSDictionary*{
+  NSMutableDictionary *row=[[RelayProject newTrack:sample kind:@"sample"] mutableCopy];
+  row[@"id"]=name;row[@"regions"]=@[region];row[@"clip"]=clip;
+  return [row copy];
+ };
+ auto fixture=@{@"version":@4,@"selected":@"x",@"bpm":@120,
+    @"arrangement":@{@"sampleRate":@48000,@"loopFrames":@192000},
+    @"tracks":@[track(@"x"),track(@"y"),track(@"untouched")]};
+ NSString *path=[dir stringByAppendingPathComponent:@"range.relayproject"];
+ assert([fixture writeToFile:path atomically:YES]);
+ finishOperation(beginOperation(@{@"op":@"project-open",@"revision":revision(),@"path":path,@"discard":@YES}));
+ assert(!dirty&&!history.undo.count&&!history.redo.count);
+ auto before=engine.project.document;
+ auto plan=ArrangementRange::duplicate(before,@[@"y",@"x"],{0,3840,3840},0,NSUUID.UUID);
+ assert(plan.changes.count==2);
+ auto current=engine.project;
+ auto rev=documentRevision;
+ auto &first=*engine.voices[0];
+ auto &second=*engine.voices[1];
+ auto oldToken=first.revision;
+ auto laneVersion=first.laneRevision;
+ auto asset=first.regions.spans[0].asset;
+ assert(asset&&second.regions.spans[0].asset==asset);
+ auto checkPlayer=[](Track &track,bool copied){
+  unsigned on=0;
+  auto send=[&](unsigned key,unsigned velocity,unsigned offset){
+   if(velocity){assert(key==0&&velocity==1&&offset==25);++on;}
+  };
+  track.player.begin({96000,true,true,120},48000,false,send);
+  track.player.until(64,send);
+  assert(on==unsigned(copied));
+  assert(track.regions.spans.size()==(copied?2:1));
+  if(copied)assert(track.regions.spans[1].start==96050&&track.regions.spans[1].source==42);
+ };
+ auto reject=[&](NSDictionary *patch,NSString *code=nil){
+  @try{commitRange(patch);assert(false);}
+  @catch(NSException *e){if(code)assert([controlError(e)[@"code"] isEqual:code]);}
+  assert(engine.project==current&&[engine.project.document isEqual:before]&&documentRevision==rev);
+  assert(first.laneRevision==laneVersion&&first.revision==oldToken);
+  assert(!history.undo.count&&!history.redo.count&&!dirty);
+ };
+ // The second lane fails after the first has already been fully prepared.
+ reject(@{@"x":plan.changes[@"x"],@"y":@{@"regions":@[region,region]}});
+ reject(@{@"x":plan.changes[@"x"],@"y":@{@"clip":@{@"placements":@[]}}});
+ reject(@{@"x":plan.changes[@"x"],@"y":@{@"regions":@[]}});
+ reject(@{@"x":plan.changes[@"x"],@"missing":plan.changes[@"y"]});
+ reject(@{@"x":@{@"gain":@0}});
+ {
+  RenderAccess::Claim held(renderAccess);assert(held);
+  reject(plan.changes,@"busy");
+ }
+ checkPlayer(first,false);checkPlayer(second,false);
+ NSMutableDictionary *patch=[plan.changes mutableCopy];
+ commitRange(patch,{@"range-test"});
+ [patch removeAllObjects];
+ auto after=engine.project.document;
+ assert([current.document isEqual:before]&&engine.project.tracks[2]==current.tracks[2]);
+ ++rev;
+ assert(documentRevision==rev&&dirty&&history.undo.count==1&&!history.redo.count);
+ assert([history.undo.lastObject.kind isEqual:@"range"]&&[history.undo.lastObject.client isEqual:@"range-test"]);
+ assert(![first.revision isEqual:oldToken]&&first.laneRevision==laneVersion+1);
+ assert(!history.mediaBytes&&first.regions.spans[1].asset==asset&&second.regions.spans[1].asset==asset);
+ checkPlayer(first,true);checkPlayer(second,true);checkPlayer(*engine.voices[2],false);
+ assert([[RelayProject read:after].document isEqual:after]);
+ {
+  RenderAccess::Claim held(renderAccess);assert(held);
+  rejected(@{@"op":@"project-undo",@"revision":revision()},@"busy");
+ }
+ assert([engine.project.document isEqual:after]&&history.undo.count==1&&!history.redo.count);
+ assert([NSFileManager.defaultManager removeItemAtPath:extra error:nil]);
+ // Supersede pending MIDI clips as well as already claimed ones. Replay
+ // must use the original IDs and pinned audio even with the file gone.
+ for(int i=0;i<6;i++){
+  bool redo=i%2;
+  replayEdit(redo);
+  ++rev;
+  assert(documentRevision==rev&&dirty==redo);
+  assert([engine.project.document isEqual:redo?after:before]);
+  assert(history.undo.count==unsigned(redo)&&history.redo.count==unsigned(!redo));
+  assert([((redo?history.undo:history.redo).lastObject.client) isEqual:@"range-test"]);
+  if(i<2||i==5){checkPlayer(first,redo);checkPlayer(second,redo);}
+ }
+ assert(first.regions.spans[1].asset==asset);
+ puts("PASS: atomic mixed range, late failure, busy rollback, immutable history, superseded MIDI and shared audio");
+}
+
 static void checkMediaBudget(){
  ArrangementHistory ledger;
  RegionAsset *a=[RegionAsset new],*b=[RegionAsset new];
@@ -655,6 +749,7 @@ int main(){@autoreleasepool{
   checkProject(dir,sample);
   checkRegionControl(dir,sample);
   checkHistory(dir);
+  checkRangeCommit(dir,sample);
   checkMediaBudget();
  }@finally{
   engine.shutdown();

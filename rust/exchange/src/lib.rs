@@ -35,10 +35,16 @@ pub fn channel<T: Send>() -> (Writer<T>, Reader<T>) {
 
 impl<T> Writer<T> {
     pub fn publish(&mut self, value: T) {
+        drop(self.replace(value));
+    }
+
+    /// Transfer ownership of the retired slot to the writer's caller so
+    /// destruction can happen after a multi-channel publication boundary.
+    pub fn replace(&mut self, value: T) -> Option<T> {
         // SAFETY: self.1 belongs exclusively to this writer until the swap.
         let old = unsafe { (*self.0.slots[self.1].get()).replace(value) };
         self.1 = self.0.middle.swap(self.1 | READY, AcqRel) & !READY;
-        drop(old);
+        old
     }
 }
 

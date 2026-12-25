@@ -20,6 +20,7 @@ static_assert(sizeof(ProjectNote)==12&&sizeof(ProjectRow)==112);
 
 extern "C" {
  RustProject *relay_project_create();
+ RustProject *relay_project_clone(const RustProject *);
  void relay_project_destroy(RustProject *);
  bool relay_project_put(RustProject *,size_t,const ProjectRow *,bool keepClip);
  uint16_t relay_project_tempo(const RustProject *);

@@ -77,7 +77,7 @@ impl Row {
                     bars: self.bars,
                     looping: self.looping,
                     enabled: self.enabled,
-                    notes: unsafe { self.notes.read()? }.to_vec(),
+                    notes: unsafe { self.notes.read()? }.into(),
                 })
             },
         })
@@ -89,8 +89,13 @@ pub extern "C" fn relay_project_create() -> *mut Project {
     Box::into_raw(Box::default())
 }
 
+#[no_mangle]
+pub extern "C" fn relay_project_clone(p: &Project) -> *mut Project {
+    Box::into_raw(Box::new(p.clone()))
+}
+
 /// # Safety
-/// Pass the unique handle from create once, after all borrows have ended.
+/// Pass the unique handle from create or clone once, after all borrows have ended.
 #[no_mangle]
 pub unsafe extern "C" fn relay_project_destroy(p: *mut Project) {
     drop(unsafe { Box::from_raw(p) });

@@ -27,6 +27,11 @@ impl ClipPublisher {
     pub fn publish_owned(&mut self, clip: Clip) {
         self.0.publish(clip);
     }
+
+    /// No compilation or reclamation. The caller retires the returned clip.
+    pub fn replace_owned(&mut self, clip: Clip) -> Option<Clip> {
+        self.0.replace(clip)
+    }
 }
 
 impl PublishedPlayer {
@@ -67,6 +72,17 @@ mod tests {
         BAR,
     };
     use std::sync::Barrier;
+
+    #[test]
+    fn prepared_publication_returns_superseded_storage_to_the_control_thread() {
+        let (mut tx, _rx) = clip_channel(fixture(false));
+        let first = fixture(true);
+        let storage = first.edges.as_ptr();
+        assert!(tx.replace_owned(first).is_none());
+        assert!(tx.replace_owned(fixture(false)).is_none());
+        let retired = tx.replace_owned(fixture(true)).unwrap();
+        assert_eq!(retired.edges.as_ptr(), storage);
+    }
 
     // Numeric fixtures exercise the packing limits. No device or audio sink.
     fn fixture(high: bool) -> Clip {
