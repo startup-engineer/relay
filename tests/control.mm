@@ -865,6 +865,24 @@ static void checkParameterHistory(){
  puts("PASS: Apple AU parameter history, override membership, focus, native edits and preset boundary");
 }
 
+static void checkReturnTrack(){
+ finishOperation(beginOperation(@{@"op":@"project-new",@"discard":@YES,@"revision":revision()}));
+ auto add=@{@"op":@"return-add",@"name":@"Room",@"revision":revision()};
+ success(add);rejected(add,@"conflict");
+ NSString *key=engine.project.selected;
+ assert(engine.current()->isReturn&&!input.selected.load()&&showingDevices());
+ assert([engine.project.formatVersion isEqual:@5]&&[projectState()[@"latencyFrames"] isEqual:@0]);
+ assert([trackState(key)[@"sends"] count]==0);
+ auto prior=engine.project.document;
+ assert([[RelayProject read:prior].document isEqual:prior]);
+ rejected(@{@"op":@"track-mix",@"track":key,@"loop":@YES,@"revision":revision()});
+ success(@{@"op":@"project-undo",@"revision":revision()});
+ assert(!engine.voices.size());
+ success(@{@"op":@"project-redo",@"revision":revision()});
+ assert([engine.project.document isEqual:prior]&&engine.current()->isReturn);
+ puts("PASS: return creation, silent source, MIDI isolation, recall and replay");
+}
+
 static void checkDeviceHistory(NSString *dir,NSString *sample){
  NSDictionary *delay=nil;
  for(NSDictionary *r in success(@{@"op":@"effects"})[@"effects"])
@@ -886,6 +904,10 @@ static void checkDeviceHistory(NSString *dir,NSString *sample){
  assert(order().count==2&&[engine.project.formatVersion isEqual:@5]);
  NSString *first=order()[0][@"id"];
  auto handle=engine.current()->rack.devices[0].get();
+ auto beforeLatency=revision();
+ handle->invalidateLatency();assert(handle->latencyChanged());
+ refreshLatencyPlans();
+ assert(!handle->latencyChanged()&&[revision() isEqual:beforeLatency]);
  NSDictionary *move=edit(@"move",first,@{@"index":@1});
  success(move);rejected(move,@"conflict");
  assert(engine.current()->rack.devices[1].get()==handle);
@@ -984,6 +1006,7 @@ int main(){@autoreleasepool{
   checkMissingInstrument();
   checkMediaBudget();
   checkParameterHistory();
+  checkReturnTrack();
   checkDeviceHistory(dir,sample);
   checkInstrumentLifecycle(NSProcessInfo.processInfo.environment[@"RELAY_TEST_AU"]);
  }@finally{

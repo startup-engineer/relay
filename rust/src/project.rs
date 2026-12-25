@@ -30,6 +30,7 @@ pub struct Pattern {
 
 #[derive(Clone, Debug)]
 pub enum Device {
+    Return,
     Instrument,
     Sample {
         root: u8,
@@ -83,6 +84,9 @@ impl Track {
             {
                 return Err(Error::Mapping);
             }
+        }
+        if matches!(self.device, Device::Return) && self.clip.is_some() {
+            return Err(Error::Clip);
         }
         if let Some(c) = &self.clip {
             Clip::compile_lane(c.bars, c.looping, c.enabled, &c.notes).map_err(|_| Error::Clip)?;

@@ -45,6 +45,7 @@ pub struct Row {
     bars: u32, // Zero denotes an absent clip, distinct from an empty clip.
     looping: bool,
     enabled: bool,
+    is_return: bool,
 }
 
 impl Row {
@@ -69,6 +70,8 @@ impl Row {
                     looping: self.loop_enabled,
                     choke: self.choke,
                 }
+            } else if self.is_return {
+                Device::Return
             } else {
                 Device::Instrument
             },

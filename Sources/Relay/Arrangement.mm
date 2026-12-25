@@ -508,7 +508,7 @@ static NSMenu *colorMenu(NSString *track,NSString *region,bool clip);
  auto t=engine.project.tracks[_wave.index];
  _selectKey.trackColor=TrackColors::base(t);_selectKey.needsDisplay=YES;
  _wave.toolTip=v.regions.loop?@"Drag to move or trim · Shift-drag to select a range · Double-click to split · Option bypasses snap":@"Shift-drag to select across tracks · Add Option for free timing · Double-click to edit notes";
- bool arranged=v.regions.loop!=0;
+ bool arranged=v.isReturn||v.regions.loop!=0;
  if(_source.hidden!=arranged){
   _source.hidden=arranged;
   _selectKey.frame=NSInsetRect(trackNameFace(arranged),-2,-4);

@@ -14,13 +14,13 @@ struct EffectRack {
   return 0;
  }
  Effect &at(NSString *key) const {return *devices[index(key)];}
- void prepare(NSArray *order,EffectChain &chain){
+ void prepare(NSArray *order,EffectChain &chain,bool refresh=false){
   require(order.count==devices.size(),@"Invalid device order");
   std::vector<EffectBinding> bindings;
   for(unsigned i=0;i<devices.size();++i){
    auto &fx=devices[i];
    require([fx->descriptor[@"id"] isEqual:order[i][@"id"]],@"Effect identity mismatch");
-   bindings.push_back({fx.get(),Effect::process,bool([order[i][@"bypass"] boolValue]),fx->latency()});
+   bindings.push_back({fx.get(),Effect::process,bool([order[i][@"bypass"] boolValue]),refresh?fx->refreshLatency():fx->latency()});
   }
   require(chain.prepare(bindings),@"Unsupported effect latency or chain capacity");
  }
