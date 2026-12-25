@@ -223,6 +223,37 @@ int main(int argc,char **argv){@autoreleasepool{
  assert([displayStats.timings()[@"install"] intValue]==4);
  puts("PASS: display diagnostics ignore hidden intervals and keep eight recent gaps");
  // Simulated timestamps make gap attribution independent of CI scheduling.
+ DesktopStats presentation;
+ presentation.display(1,true);
+ presentation.refreshed({0,0,0,1,11},1.012,100);
+ presentation.runLoop(kCFRunLoopAfterWaiting,1.013); // unmatched wake
+ presentation.runLoop(kCFRunLoopBeforeWaiting,1.022);
+ presentation.runLoop(kCFRunLoopAfterWaiting,1.032);
+ presentation.runLoop(kCFRunLoopBeforeWaiting,1.034);
+ presentation.runLoop(kCFRunLoopAfterWaiting,1.065);
+ presentation.display(1.066,true,111);
+ NSDictionary *snapshot=presentation.recent.lastObject[@"loadMs"];
+ auto expectMs=[](NSDictionary *timings,NSString *key,double expected){
+  assert(timings[key]&&fabs([timings[key] doubleValue]-expected)<.001);
+ };
+ expectMs(snapshot,@"refreshToDisplay",54);
+ expectMs(snapshot,@"refreshToFirstWait",10);
+ expectMs(snapshot,@"refreshToDisplayRunLoopWait",41);
+ expectMs(snapshot,@"refreshToDisplayMainCPU",11);
+ assert(!presentation.awaitingDisplay());
+ presentation.display(1.126,true);
+ assert(!presentation.recent.lastObject[@"loadMs"]);
+ presentation.refreshed({},1.13,200);
+ presentation.runLoop(kCFRunLoopBeforeWaiting,1.131);
+ presentation.refreshed({},1.132,201); // supersede the incomplete wait
+ presentation.runLoop(kCFRunLoopAfterWaiting,1.134);
+ presentation.display(1.14,true,208);
+ expectMs(presentation.timings(),@"refreshToDisplayRunLoopWait",0);
+ expectMs(presentation.timings(),@"refreshToFirstWait",0);
+ expectMs(presentation.timings(),@"refreshToDisplayMainCPU",7);
+ expectMs(snapshot,@"refreshToDisplayMainCPU",11);
+ assert([NSJSONSerialization isValidJSONObject:presentation.recent]);
+ puts("PASS: post-refresh CPU, run-loop waits and per-gap snapshots");
  DesktopStats stages;
  stages.launch(1);
  stages.display(1,true);

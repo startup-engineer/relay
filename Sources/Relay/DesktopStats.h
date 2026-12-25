@@ -3,6 +3,7 @@
 #import <QuartzCore/QuartzCore.h>
 #include <algorithm>
 #include <array>
+#include <time.h>
 
 // Per-thread diagnostics. Workers return durations, never a reference
 // to this object. All timestamps are monotonic seconds, all durations are ms.
@@ -61,14 +62,34 @@ struct DesktopStats {
   launchTime=now;
   mark(@"launch",now);
  }
- void refreshed(Load timings,double now){
+ // Only sample thread CPU at the two project handoff boundaries.
+ static double threadCPU(){return clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)*1e-6;}
+ void refreshed(Load timings,double now,double cpuMs=threadCPU()){
   load=timings;
   refreshTime=now;
   firstDisplay=0;
+  presentation={cpuMs};
   mark(@"refresh",now);
  }
- void display(double now,bool visible){
-  if(refreshTime){firstDisplay=(now-refreshTime)*1000;refreshTime=0;}
+ bool awaitingDisplay()const{return refreshTime!=0;}
+ void runLoop(CFRunLoopActivity activity,double now){
+  if(!awaitingDisplay())return;
+  auto &p=presentation;
+  if(activity==kCFRunLoopBeforeWaiting){
+   if(!p.firstWait)p.firstWait=(now-refreshTime)*1000;
+   p.waitingSince=now;
+  }else if(activity==kCFRunLoopAfterWaiting&&p.waitingSince){
+   p.waitMs+=(now-p.waitingSince)*1000;
+   p.waitingSince=0;
+  }
+ }
+ void display(double now,bool visible,double cpuMs=-1){
+  bool afterLoad=awaitingDisplay();
+  if(afterLoad){
+   firstDisplay=(now-refreshTime)*1000;
+   presentation.cpuMs=(cpuMs<0?threadCPU():cpuMs)-presentation.startCPU;
+   refreshTime=0;
+  }
   if(visible&&previous&&now-previous>.050){
    ++gaps;
    lastGap=(now-previous)*1000;
@@ -76,8 +97,10 @@ struct DesktopStats {
    if(recent.count==8)[recent removeObjectAtIndex:0];
    NSMutableDictionary *work=[NSMutableDictionary dictionary];
    for(unsigned i=0;i<StageCount;i++)if(interval[i]>0)work[name(i)]=@(interval[i]);
-   [recent addObject:@{@"gapMs":@(lastGap),@"stageMs":work,@"lastEvent":lastEvent,
-    @"sinceEventMs":@((now-eventTime)*1000),@"sinceLaunchMs":@((now-launchTime)*1000)}];
+   NSMutableDictionary *gap=[@{@"gapMs":@(lastGap),@"stageMs":work,@"lastEvent":lastEvent,
+    @"sinceEventMs":@((now-eventTime)*1000),@"sinceLaunchMs":@((now-launchTime)*1000)} mutableCopy];
+   if(afterLoad)gap[@"loadMs"]=timings();
+   [recent addObject:gap];
   }
   interval.fill(0);
   previous=visible?now:0;
@@ -85,6 +108,8 @@ struct DesktopStats {
  NSDictionary *timings()const{
   return @{@"window":@(window),@"devicesWorker":@(devices),@"startOutputWorker":@(startOutput),
    @"instrumentScanWorker":@(scan),@"refreshToFirstLanePaint":@(firstPaint),@"refreshToDisplay":@(firstDisplay),
+   @"refreshToDisplayMainCPU":@(presentation.cpuMs),@"refreshToFirstWait":@(presentation.firstWait),
+   @"refreshToDisplayRunLoopWait":@(presentation.waitMs),
    @"documentWorker":@(load.read),@"decodeWorker":@(load.decode),@"firstPagesWorker":@(load.pages),
    @"install":@(load.install),@"refresh":@(load.refresh)};
  }
@@ -98,6 +123,9 @@ private:
  struct Summary {uint64_t count=0;double last=0,total=0,peak=0;};
  std::array<Summary,StageCount> stages{};
  std::array<double,StageCount> interval{};
+ struct Presentation {
+  double startCPU=0,cpuMs=0,firstWait=0,waitingSince=0,waitMs=0;
+ } presentation;
  double awaitingPaint=0,firstPaint=0;
  NSString *lastEvent=@"launch";
  double launchTime=0,eventTime=0,refreshTime=0,previous=0;

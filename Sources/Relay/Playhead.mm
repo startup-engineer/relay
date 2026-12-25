@@ -17,7 +17,22 @@ static void moveLine(Playhead *line,CGFloat x){
  if(line.hidden)line.hidden=NO;
  if(line.frame.origin.x!=x)[line setFrameOrigin:NSMakePoint(x,line.frame.origin.y)];
 }
+// Observe the main loop immediately before it parks and immediately after
+// it wakes. Do not include AppKit's earlier before-waiting work in idle time.
+static void observeDisplayWait(CFRunLoopActivity activity,CFIndex order){
+ auto observer=CFRunLoopObserverCreateWithHandler(nullptr,activity,true,order,
+  ^(CFRunLoopObserverRef,CFRunLoopActivity phase){
+   if(uiStats.awaitingDisplay())uiStats.runLoop(phase,CACurrentMediaTime());
+  });
+ CFRunLoopAddObserver(CFRunLoopGetMain(),observer,kCFRunLoopCommonModes);
+ CFRelease(observer);
+}
 static void startDisplayLink(NSView *view,id target,SEL action){
+ static dispatch_once_t once;
+ dispatch_once(&once,^{
+  observeDisplayWait(kCFRunLoopBeforeWaiting,LONG_MAX);
+  observeDisplayWait(kCFRunLoopAfterWaiting,LONG_MIN);
+ });
  if(@available(macOS 14.0,*)){
   CADisplayLink *link=[view displayLinkWithTarget:target selector:action];
   [link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];

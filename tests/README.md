@@ -92,6 +92,24 @@ sample decoding, first-page drawing, installation and view refresh.
 refresh through the first completed lane draw, or zero until a lane draws.
 Neither measures physical scanout. Worker timings may overlap.
 
+For the interval from completed project refresh to the next display callback,
+inspect these additional `loadMs` fields in milliseconds. When that callback
+ends a visible gap over 50 ms, the matching `recentTimelineGaps` entry retains
+its own `loadMs` snapshot even after the next open.
+
+- `refreshToDisplayMainCPU` counts main-thread CPU time across the interval.
+- `refreshToFirstWait` is elapsed time until the main run loop first prepares
+  to wait. Zero means no wait observed.
+- `refreshToDisplayRunLoopWait` sums completed before-wait / after-wake
+  intervals in common modes. It includes wake-up scheduling latency.
+
+Read the completed interval once `refreshToDisplay` is positive. High CPU
+suggests profiling main-thread work. An early wait followed by long waits and
+low CPU points toward callback delivery or display cadence. Low CPU and little
+observed waiting may indicate blocking or descheduling elsewhere. These
+signals overlap and cannot identify a specific blocking call or GPU delay.
+Compare with `stageMs`, which spans the entire gap including pre-refresh work.
+
 Compare `./relay status` before and after a cold sampler-only open, a warm
 reload, then the same operations with one AU. Compare `uiStages` count and
 totalMs deltas for each step. Record `workerStages` before the next import
