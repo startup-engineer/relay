@@ -62,7 +62,9 @@ else
 	python3 tests/check.py
 endif
 
-test-core: test-rust test-live build/paint-test build/waveform-test
+test-core: test-rust test-live build/paint-test build/waveform-test build/stream-media build/stream-wave
+	./build/stream-media
+	./build/stream-wave
 	./build/waveform-test
 	./build/paint-test
 
@@ -140,7 +142,11 @@ build/waveform-test: tests/waveform.cpp Sources/Relay/Waveform.h
 	@mkdir -p build
 	$(CXX) -std=c++17 -O2 -Wall $< -o $@
 
-build/paint-test: tests/paint.mm Sources/Relay/StereoPath.mm Sources/Relay/Waveform.h Sources/Relay/SampleData.h
+build/stream-media build/stream-wave: build/%: tests/%.mm $(HOST_SOURCES)
+	@mkdir -p build
+	$(CXX) $(FLAGS) $< -o $@
+
+build/paint-test: tests/paint.mm Sources/Relay/StreamWaveform.h Sources/Relay/StereoPath.mm Sources/Relay/Waveform.h Sources/Relay/SampleData.h
 	@mkdir -p build
 	$(CXX) $(FLAGS) $< -o $@
 
