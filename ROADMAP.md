@@ -9,16 +9,21 @@ The [milestones](https://github.com/startup-engineer/relay/milestones) track del
 - The Rust desktop engine owns transport, sequencing and graph lifecycle. The Objective-C++ host connects AppKit, Core Audio, MIDI and AUv2 instruments. Rust is the sole engine for the desktop, standalone host and benchmarks.
 - Projects support multitrack mixing, sampler cuts and keyboard mapping, instrument state, a piano roll, nondestructive audio regions, continuous navigation and stereo capture.
 - The CLI and local JSON channel support revision checks, asynchronous work, snapshots, live edits, readback and interruptible view transitions.
-- The original demo plan delivered navigation and transitions. External control replaces the proposed embedded conversation panel. Rehearsal, synchronized presentation capture and grouped attribution in undo history remain open.
+- External clients can identify their edits in Diagnostics and history. Reversible multi-command batches and synchronized demo capture remain open. Keep conversation and inference in the external client.
 
 ## 1. Arrangement editing
 
-Make a whole song editable in one project. Start with independent MIDI placements and media references. Then extend selection, looping and history across both.
+### Shipped
 
-- [Multiple MIDI clips per track](https://github.com/startup-engineer/relay/issues/23)
-- [Multiple audio sources per track](https://github.com/startup-engineer/relay/issues/24)
-- [Shared range selection, duplication and loop editing](https://github.com/startup-engineer/relay/issues/25)
-- [Project-wide undo and redo](https://github.com/startup-engineer/relay/issues/26)
+- [Multiple MIDI clips per track](https://github.com/startup-engineer/relay/issues/23) and [multiple audio sources per track](https://github.com/startup-engineer/relay/issues/24) use project format 4.
+- [Shared history](CONTROL.md#arrangement-history) covers regions, MIDI, colors, mixer and sampler edits, renaming and track order. A fader drag is one action. Undo and redo share a 32-action limit and a 256 MiB budget for referenced region media.
+
+### Next
+
+1. [Range selection, duplication and loop editing](https://github.com/startup-engineer/relay/issues/25). The [planner](Sources/Relay/ArrangementRange.h) can calculate a mixed audio and MIDI copy without modifying the session. The next milestone is to apply it safely. Verify that one duplicate across several tracks creates one undo step, and a conflict on the last track changes nothing. Then expose the same operation in the timeline and control API, with range audition independent of project edits.
+2. [Project-wide undo and redo](https://github.com/startup-engineer/relay/issues/26). Track creation, deletion, tempo and instrument state still need coverage. Test restoring track identity, order, media and plug-in settings after removal. If a device cannot be restored, preserve the current session and history position.
+
+The [arrangement edit contract](docs/arrangement-edits.md) describes how both efforts share validation and playback publication. The next user-facing test is to select a section, duplicate it across tracks, loop the copy and undo the whole duplication in one step.
 
 ## 2. Device chains and routing
 
@@ -53,5 +58,3 @@ Keep file I/O, allocation and compilation off the render callback. Preserve exis
 - Test conflicting edits from multiple clients, cancellation where supported and recovery after failures. Keep full readback available while adding incremental queries for large projects.
 
 Time stretching and warping remain candidates after media placement and source references stabilize. They have no scheduled milestone.
-
-The [arrangement edit contract](docs/arrangement-edits.md) defines how editing, history and playback changes fit together.
