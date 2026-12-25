@@ -169,6 +169,26 @@ static void checkLoopScheduling(){
  puts("PASS: channel-16 schedule releases before retriggers at interior and exact callback wraps");
 }
 
+static void checkTakeClock(){
+ TakeCapture capture;
+ assert(capture.tape.begin(rate,120,0));
+ const BeatClock clock{rate,120};
+ auto start=clock.frame(BeatClock::bar);
+ auto span=unsigned(clock.frame(240));
+ assert(!capture.block({{start,false,false,120},0,0,false},span).owner);
+ auto first=capture.block({{start,true,true,120},0,0,false},span);
+ first.event(4,144,60,97,span/2);
+ capture.report();assert(capture.strikes==1);
+ auto second=capture.block({{start+span,true,false,120},0,0,false},span);
+ second.disconnect(4);
+ second.event(4,144,62,64,0);
+ assert(capture.tape.finish(capture.endFrame));
+ assert(capture.tape.count()==2&&capture.tape.startTick()==BeatClock::bar);
+ auto notes=capture.tape.notes();
+ assert(notes[0].tick==120&&notes[0].duration==120&&notes[0].velocity==97);
+ assert(notes[1].tick==240&&notes[1].duration==240);
+ puts("PASS: recorder origin, timestamp offset, disconnect and held note at stop");
+}
 static void checkLoopAudio(){
  auto &a=*engine.voices[0],&b=*engine.voices[1];
  a.regions.loop=10000;
@@ -585,7 +605,7 @@ int main(int argc,char **argv){@autoreleasepool{
  auto partial=stereoPath(engine.current()->sample,{1,7},NSMakeRect(20,10,40,48),2);
  assert(partial->samples.front().x==20&&partial->samples.back().x==60);
  assert(partial->samples.front().y==22&&partial->samples.back().y==46);
- checkLoopScheduling();checkLoopAudio();
+ checkTakeClock();checkLoopScheduling();checkLoopAudio();
  engine.transport.play();engine.setMix(0,@{@"loopEnabled":@YES});engine.setMix(1,@{@"loopEnabled":@YES});
  engine.voices[0]->sample.pcm[0]=.25;engine.voices[1]->sample.pcm[0]=.5;
  float left[256],right[256];
