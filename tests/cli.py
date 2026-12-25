@@ -78,6 +78,10 @@ with tempfile.TemporaryDirectory() as tmp:
     track = {"track": "abc", **rev}
     project = {**rev, "path": str(home / "One.relayproject")}
     selection = {"tracks": ["a", "b"], "startTick": 0, "endTick": 3840}
+    check(["effects"], [({"op": "effects"}, rev)])
+    check(["device", "t", "fx"], [({"op": "device", "track": "t", "device": "fx"}, rev)])
+    check(["device-edit", "t", "0001", '{"action":"remove","device":"fx"}'],
+          [({"op": "device-edit", "track": "t", **rev, "action": "remove", "device": "fx"}, rev)])
     check(["range-state"], [({"op": "range-state"}, rev)])
     check(["range-select", "0001", json.dumps(selection)], [({"op": "range-select", **rev, **selection}, rev)])
     token = {"selectionId": "S"}
