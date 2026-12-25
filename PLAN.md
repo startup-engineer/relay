@@ -1,0 +1,47 @@
+# Relay implementation plan
+
+[Product roadmap](ROADMAP.md) · [Control API](CONTROL.md) · [Arrangement edit contract](docs/arrangement-edits.md)
+
+## Checkpoint after automation
+
+Main at `4e9dea3` includes the [device chain](docs/device-chains.md) and all four [automation phases](docs/automation.md). Rust is the sole engine. AppKit, Core Audio, Core MIDI and AUv2 integration remain in the macOS host. Keep producer and agent workflows on the same project, revision and undo path.
+
+Switchback verification covered six lanes across two tracks, seek, playback, save and reopen. Gain, pan and send ran at sample resolution. ValhallaVintageVerb accepted scheduled ramps. AULowpass and Decapitator updated per block. Master output was nonzero with no reported render errors or overruns. This check did not evaluate sound quality or physical MIDI input.
+
+Keep these measurements as comparison points. Rerun the same fixtures on the same machine before drawing conclusions about a new build.
+
+| Fixture | Before | After |
+|---|---:|---:|
+| 32 tracks, 61 sends, 128 frames, median p99 callback | 47.50 µs | 46.75 µs |
+| Same graph with 125 active mixer lanes | — | 90.95 µs |
+| Reload 32 track strips | 10.72 ms | 10.62 ms |
+| Draw 64 visible points out of 32,768 at 2× | — | 0.70 ms/frame |
+
+Six alternating runs informed the comparisons. The candidate missed no deadlines in the audio benchmarks. Cold project opening and uncached waveform rendering remain [separate investigations](https://github.com/startup-engineer/relay/issues/7).
+
+## Proposed next milestones
+
+### 1. Record MIDI takes
+
+Start [#30](https://github.com/startup-engineer/relay/issues/30) with one armed track. Define how the input source, track ID, transport position and loop pass identify a take. Keep arming independent of UI selection. Expose record, stop, cancel and status through the desktop and control API.
+
+Capture timestamped events into bounded storage. Build the clip outside the callback and commit it as one undoable edit. Specify how overlapping clips and incomplete takes are handled before publishing any material. Test held notes, sustain, disconnect, loop boundaries, cancellation, conflicting edits and save/reopen. Compare recorded timing with the input timestamps.
+
+### 2. Record audio takes
+
+Reuse the take lifecycle for audio input. Define monitoring and latency compensation, then stream to a temporary file on a worker. Publish a new source and nondestructive region only after finalization. Verify input permission denial, device changes, buffer overflow, disk failure, recovery, cancellation and alignment against a known impulse. Preserve existing media throughout.
+
+### 3. Render mixes and stems, then freeze
+
+For [#31](https://github.com/startup-engineer/relay/issues/31), render a selected range using the same automation, routing and delay compensation as playback. Specify how return signals and tails appear in stems. Test alignment, cancellation, existing-file protection and plug-ins that cannot render offline. Add freeze only once unfreeze can restore the editable chain, source, routing and lanes.
+
+## Work that can proceed in parallel
+
+- Prototype offline render comparisons while recording is developed. Agree on frame boundaries and track identity first.
+- Continue [history coverage](https://github.com/startup-engineer/relay/issues/26) for native plug-in gestures and preset replacement. Protect intervening edits on replay.
+- Extend automation target discovery and test safe parameter bindings. Use the take lifecycle for gesture recording once it is stable.
+- Keep collaboration external. Build the typed client and optional MCP adapter over the existing API, followed by reversible audition, attributed batches and repeatable rehearsal. Keep chat and model credentials outside Relay.
+
+## For each implementation PR
+
+Run the shared regression suite, compare sparse and dense projects against the previous build, and verify desktop and agent edits against the same saved project. Keep allocation, file access and graph preparation off the callback. Record hardware and plug-in coverage separately from offline tests. Update this checkpoint and the roadmap when a milestone merges.
