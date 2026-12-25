@@ -100,6 +100,16 @@ impl Controller {
         self.set_mode(Mode::Playing);
     }
 
+    /// Publish the restart position and playing mode in one command. The
+    /// render thread must never observe a paused seek between the two.
+    pub fn play_from(&mut self, frame: u64) -> bool {
+        if frame > MAX_FRAME {
+            return false;
+        }
+        self.relocate(frame, self.bpm(), Mode::Playing);
+        true
+    }
+
     pub fn pause(&mut self) {
         if self.mode() == Mode::Playing {
             self.set_mode(Mode::Paused);

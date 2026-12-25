@@ -30,6 +30,9 @@ static NSDictionary *clipCommand(NSDictionary *q,NSString *client){
   NSMutableDictionary *d=[old mutableCopy];d[@"bars"]=@(bars*2);d[@"notes"]=[all copy];value=[d copy];
  }
  require([value isKindOfClass:NSDictionary.class],@"Provide a MIDI clip");
- commitMidi(unsigned(i),value,engine.voices[i]->editingClip,{client});[roll bind];
+ commitMidi(unsigned(i),value,engine.voices[i]->editingClip,{client});
+ // A whole replacement may reuse the same placement IDs for unrelated material.
+ if([op isEqual:@"clip-set"]&&clipCue.kind==ClipCue::Midi&&[clipCue.track isEqual:q[@"track"]])clipCue={};
+ [roll bind];
  return clipState(unsigned(i));
 }

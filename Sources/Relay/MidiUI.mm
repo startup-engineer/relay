@@ -1,6 +1,6 @@
-static void submitMidiEdit(NSDictionary *edit,uint64_t revision){
- @try{checkRevision(revision);editMidi(edit);}
- @catch(NSException *e){showIssue(e.reason);NSBeep();}
+static bool submitMidiEdit(NSDictionary *edit,uint64_t revision){
+ @try{checkRevision(revision);editMidi(edit);return true;}
+ @catch(NSException *e){showIssue(e.reason);NSBeep();return false;}
 }
 
 @implementation ClipLane (MidiEditing)
@@ -25,22 +25,26 @@ static void submitMidiEdit(NSDictionary *edit,uint64_t revision){
  if(index>=parts.count||[parts[index][@"startTick"] doubleValue]>tick)return nil;
  return parts[index];
 }
--(BOOL)beginMidi:(NSEvent*)event{
- midiDrag=nil;midiDestination=nil;
- NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
- NSDictionary *part=[self midiPart:p];
- if(!part)return NO;
+-(void)selectMidi:(NSDictionary*)part at:(NSPoint)p{
  selectRegion(nil);
  auto &track=*engine.voices[_index];
  track.editingClip=part[@"id"];
  [studio focusRow:_index];[roll bind];
  self.needsDisplay=YES;
+ auto row=engine.project.tracks[_index];
+ double period=[row[@"clip"][@"bars"] doubleValue]*BeatClock::bar;
+ uint64_t repeat=uint64_t([self midiTick:p]/period);
+ clipCue={ClipCue::Midi,row[@"id"],part[@"id"],repeat};
+}
+-(BOOL)beginMidi:(NSEvent*)event{
+ midiDrag=nil;midiDestination=nil;
+ NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
+ NSDictionary *part=[self midiPart:p];
+ if(!part)return NO;
+ [self selectMidi:part at:p];
  if(event.clickCount==2){presentEditor(true);return YES;}
  midiDown=p.x;
- double period=[engine.project.tracks[_index][@"clip"][@"bars"] doubleValue]*BeatClock::bar;
- midiOrigin=floor([self midiTick:p]/period)*period;
- BeatClock clock{rate,double(engine.transport.bpm())};
- clickFrame=@(clock.frame(uint64_t(midiOrigin)+[part[@"startTick"] unsignedLongLongValue]));
+ midiOrigin=clipCue.repeat*[engine.project.tracks[_index][@"clip"][@"bars"] doubleValue]*BeatClock::bar;
  midiDrag=part;dragRevision=documentRevision;
  return YES;
 }
@@ -82,6 +86,7 @@ static void submitMidiEdit(NSDictionary *edit,uint64_t revision){
  NSDictionary *t=engine.project.tracks[_index],*lane=t[@"clip"];
  NSDictionary *part=[self midiPart:point];
  NSArray *parts=lane[@"placements"];
+ if(part)[self selectMidi:part at:point];
  [menu addItem:NSMenuItem.separatorItem];
  auto item=[&](NSString *title,NSDictionary *values){
   NSMutableDictionary *edit=[values mutableCopy];edit[@"track"]=t[@"id"];
@@ -114,6 +119,9 @@ static void submitMidiEdit(NSDictionary *edit,uint64_t revision){
 }
 -(void)midiAction:(NSMenuItem*)sender{
  NSDictionary *q=sender.representedObject;
- submitMidiEdit(q[@"edit"],[q[@"revision"] unsignedLongLongValue]);
+ NSDictionary *edit=q[@"edit"];
+ if(!submitMidiEdit(edit,[q[@"revision"] unsignedLongLongValue]))return;
+ if([@[@"add",@"duplicate",@"arrange"] containsObject:edit[@"action"]])
+  clipCue={ClipCue::Midi,edit[@"track"],engine.voices[_index]->editingClip,0};
 }
 @end

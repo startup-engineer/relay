@@ -8,13 +8,14 @@ static NSDictionary *inverseFields(unsigned i,NSDictionary *values){
 static void applyMix(unsigned i,NSDictionary *values,HistoryEdit edit){
  auto before=inverseFields(i,values);
  engine.setMix(i,values);
+ if(clipCue.kind==ClipCue::Source&&[clipCue.track isEqual:before[@"track"]]&&!engine.voices[i]->playing)clipCue={};
  history.commit(edit,@"mix",before,@"Updated mix",[](HistoryEdit e){
   unsigned index=trackIndex(e.entry);
   applyMix(index,e.entry[@"values"],e);
   [scroll.rows[index] animateMix:Timing{}];
  });
  // Replaying a loop flag must never start or rewind the transport.
- if(!edit.entry&&[values[@"loopEnabled"] boolValue])requestTransport(RelayKey::Play);
+ if(!edit.entry&&[values[@"loopEnabled"] boolValue])requestTransport(RelayKey::Play,PlayFrom::Cursor);
 }
 static bool commitSampler(unsigned i,NSDictionary *values,HistoryEdit edit){
  auto before=inverseFields(i,values);
@@ -146,7 +147,7 @@ static void editTrack(NSDictionary *q,unsigned i,HistoryEdit edit={}){
  }else{
   if([op isEqual:@"track-remove"]){
    checkFields(q,@[]);
-   engine.removeTrack(i);history.reset();regionSelection=nil;changed(@"Track removed");
+   engine.removeTrack(i);history.reset();regionSelection=nil;clipCue={};changed(@"Track removed");
   }else if([op isEqual:@"track-move"]){
    checkFields(q,@[@"index"]);
    require(integerIn(q[@"index"],0,engine.voices.size()-1),@"Invalid track position");

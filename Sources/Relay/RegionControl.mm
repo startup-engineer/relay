@@ -55,7 +55,8 @@ static void applyRegionEdit(NSMutableArray *rows,NSDictionary *edit,NSDictionary
  require(rows.count<4096&&integerIn(r[@"sourceOffsetFrames"],0,192000*120),@"Invalid source offset or too many regions");
  [rows addObject:r];
 }
-static void selectRegion(NSDictionary *selection){
+static void selectRegion(NSDictionary *selection,uint64_t repeat=0){
+ clipCue=selection?ClipCue{ClipCue::Region,selection[@"track"],selection[@"region"],repeat}:ClipCue{};
  if(regionSelection==selection||[regionSelection isEqual:selection])return;
  for(TrackStrip *strip in scroll.rows){
   NSString *key=engine.project.tracks[strip.wave.index][@"id"];
@@ -149,7 +150,7 @@ static void editRegions(NSDictionary *q,HistoryEdit context={},RegionSources *st
  if(previous)selectRegion(previous[@"selection"]);
  if(regionSelection){
   NSUInteger i=[[next.tracks valueForKey:@"id"] indexOfObject:regionSelection[@"track"]];
-  if(i==NSNotFound||![[next.tracks[i][@"regions"] valueForKey:@"id"] containsObject:regionSelection[@"region"]])regionSelection=nil;
+  if(i==NSNotFound||![[next.tracks[i][@"regions"] valueForKey:@"id"] containsObject:regionSelection[@"region"]])selectRegion(nil);
  }
  for(unsigned i=0;i<plans.size();++i){
   if(recompile[i]){

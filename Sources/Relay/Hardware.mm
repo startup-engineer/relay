@@ -32,11 +32,16 @@ static RelayKey selectedTransportKey(Transport::Mode mode){
   case Transport::Mode::Paused:return RelayKey::Pause;
  }
 }
-static void requestTransport(RelayKey key){
+enum class PlayFrom { Selection, Cursor };
+static void requestTransport(RelayKey key,PlayFrom from=PlayFrom::Selection){
  switch(key){
-  case RelayKey::Play:
-   if(engine.audio.retry())engine.transport.play();
+  case RelayKey::Play:{
+   if(!engine.audio.retry())break;
+   auto start=from==PlayFrom::Selection&&!engine.transport.running()?clipCue.frame():std::nullopt;
+   if(!start)engine.transport.play();
+   else if(!engine.transport.playFrom(*start))showIssue(@"Position outside seek range");
    break;
+  }
   case RelayKey::Pause:engine.transport.pause();break;
   case RelayKey::Stop:engine.transport.stop();break;
   default:return;
