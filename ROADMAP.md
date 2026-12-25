@@ -34,7 +34,7 @@ Shipped in version 5. See the [device-chain implementation](docs/device-chains.m
 
 ## 3. Automation
 
-The [Rust curve core and integration plan](docs/automation.md) cover point editing, stable targets and timing. Project persistence, agent commands, playback integration and the lane editor remain open.
+The [automation editor and playback engine](docs/automation.md) support mixer and exposed AU lanes, agent edits, undo and project recall. Future work includes gesture recording, curved segments and additional safe targets.
 
 - [Editable automation lanes for mix and device parameters](https://github.com/startup-engineer/relay/issues/29)
 

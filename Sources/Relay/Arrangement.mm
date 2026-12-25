@@ -426,12 +426,21 @@ static NSRect mixerFace(unsigned column){
  constexpr int x[]={8,60,104,149,194};
  return NSMakeRect(x[column],32,x[column+1]-x[column]-4,21);
 }
+// Lane views exist only for exposed rows in automation mode. The editor
+// shares the timeline transform but never redraws waveform tiles on a drag.
+static RelayButton *automationKey;
+static bool automationMode=false;
+@class AutomationLane;
+@interface AutomationFader:RelayFader
+@end
 // Built once per track-list change. Keep references to the views that
 // change during playback instead of rediscovering them by class or tag.
 @interface TrackStrip:Canvas {
  RelayButton *_selectKey,*_source,*_flags[2];
  RelayFader *_faders[2];
  RelayFader *_sends[2];
+ RelayButton *_parameter;
+ AutomationLane *_envelope;
 }
 @property(nonatomic,readonly) Monitor *meter;
 @property(nonatomic,strong) ClipLane *wave;
@@ -443,6 +452,13 @@ static NSRect mixerFace(unsigned column){
 -(void)animateMix:(Timing)timing;
 -(void)showName:(NSString*)name;
 @end
+@interface TrackStrip (Automation)
+-(void)syncAutomation;
+-(NSDictionary*)automationTarget;
+-(void)moveAutomation;
+-(void)revealAutomation:(NSMenuItem*)item;
+@end
+static NSMenu *revealMenu(TrackStrip *strip,NSDictionary *target);
 static NSRect trackNameFace(bool arranged){
  return NSMakeRect(8,5,arranged?131:102,22);
 }
@@ -476,7 +492,7 @@ static NSMenu *trackMenu(NSString *key);
  _source.toolTip=v.instrument.unit?@"Open instrument":@"Toggle full sample playback independently of the sequencer";
  _source.contextMenu=_selectKey.contextMenu;
  for(int j=0;j<2;j++){
-  auto slider=[[RelayFader alloc]initWithFrame:mixerFace(j) pan:j];
+  auto slider=[[AutomationFader alloc]initWithFrame:mixerFace(j) pan:j];
   _faders[j]=slider;slider.tag=2*i+j;
   slider.target=NSApp.delegate;slider.action=@selector(slide:);
   slider.toolTip=j?@"Pan":@"Level (dB)";
@@ -484,9 +500,14 @@ static NSMenu *trackMenu(NSString *key);
   [self addSubview:slider];
   auto b=keyFace(self,j?RelayKey::Solo:RelayKey::Mute,j?@"S":@"M",NSMakeRect(142+j*26,6,22,20),@selector(toggle:),2*i+j);
   b.toolTip=j?@"Solo":@"Mute";b.accessibilityLabel=b.toolTip;
+  if(!j){
+   __weak TrackStrip *strip=self;
+   b.contextMenu=^{return revealMenu(strip,@{@"kind":@"mute"});};
+  }
   _flags[j]=b;
  }
  [self syncMix];
+ if(automationMode)[self syncAutomation];
 }
 -(void)syncSends{
  if(!_source)return;
@@ -498,13 +519,13 @@ static NSMenu *trackMenu(NSString *key);
    [_sends[j] removeFromSuperview];_sends[j]=nil;continue;
   }
   if(!_sends[j]){
-   auto slider=[[RelayFader alloc]initWithFrame:mixerFace(2+j) pan:NO];
+   auto slider=[[AutomationFader alloc]initWithFrame:mixerFace(2+j) pan:NO];
    slider.minValue=0;slider.maxValue=100;
    slider.target=self;slider.action=@selector(adjustSend:);
    _sends[j]=slider;[self addSubview:slider];
   }
   auto slider=_sends[j];
-  slider.sendTarget=key;
+  slider.hidden=automationMode;slider.sendTarget=key;
   slider.toolTip=[@"Send to " stringByAppendingString:bus[@"name"]];
   slider.accessibilityLabel=slider.toolTip;
   double percent=100*[track[@"sends"][key] doubleValue];
@@ -585,6 +606,8 @@ static double arrangementLength(){
  for(unsigned i=0;i<engine.voices.size();i++){
   auto &track=*engine.voices[i];
   if(track.playing)end=std::max(end,clock.tick(track.length()));
+  for(NSDictionary *lane in engine.project.tracks[i][@"automation"])
+   end=std::max(end,[[lane[@"points"] lastObject][@"tick"] doubleValue]);
   NSDictionary *clip=engine.project.tracks[i][@"clip"];
   if(hasMidi(clip))end=std::max(end,[clip[@"bars"] doubleValue]*BeatClock::bar);
  }
@@ -627,7 +650,7 @@ static void bindSendColumns(){
   if([track[@"kind"] isEqual:@"return"])[columns addObject:@{@"id":track[@"id"],@"name":track[@"name"]}];
  returnColumns=columns;
  if(firstSend>=columns.count)firstSend=0;
- nextSends.hidden=columns.count<=2;
+ nextSends.hidden=automationMode||columns.count<=2;
  ruler.needsDisplay=YES;
  for(TrackStrip *strip in scroll.rows)[strip syncSends];
 }
@@ -750,7 +773,8 @@ static void bindSendColumns(){
 }
 -(void)drawRect:(NSRect)rect{
  using namespace Layout;
- for(unsigned j=0;j<4;j++){
+ if(automationMode)type(@"Automated parameter",10,5,muted);
+ else for(unsigned j=0;j<4;j++){
   NSString *name=j==0?@"Gain":j==1?@"Pan":sendColumn(j-2)[@"name"];
   NSRect box=mixerFace(j);box.origin.y=1;
   RelayStyle::text(name,box,11,muted);
@@ -788,9 +812,10 @@ static void bindSendColumns(){
   for(TrackStrip *strip in scroll.rows){
    ClipLane *wave=strip.wave;
    wave.quiet=quietLane(*engine.voices[wave.index],solo);
-   bool moved=wave.first!=_first;
+   bool moved=wave.first!=_first||wave.duration!=_duration;
    wave.first=_first;wave.duration=_duration;
    [wave syncRange];
+   if(automationMode&&moved)[strip moveAutomation];
    if(moved||![wave pageIsCurrent]){
     wave.pendingDisplay=!NSIntersectsRect(visible,strip.frame);
     if(!wave.pendingDisplay)wave.needsDisplay=YES;

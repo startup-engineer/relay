@@ -18,6 +18,7 @@ static void applySends(unsigned index,NSDictionary *values,HistoryEdit edit,NSNu
   publishArrangement([&]() noexcept {engine.routes.swap(next);});
  }
  engine.project=draft;
+ refreshAutomation(index);
  if(index<scroll.rows.count)[scroll.rows[index] syncSends];
  history.commit(edit,@"send",before,@"Updated send",[](HistoryEdit e){
   applySends(trackIndex(e.entry),e.entry[@"values"],e);

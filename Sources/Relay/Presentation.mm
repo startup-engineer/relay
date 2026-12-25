@@ -2,7 +2,7 @@
 // on the main thread. Revealing a strip never selects a MIDI destination.
 static NSDictionary *uiFields(){
  static NSDictionary *fields=@{
-  @"state":@[],@"region":@[@"track",@"region"],@"cancel":@[],@"fit":@[@"duration",@"beats",@"ease"],@"follow":@[@"mode"],
+  @"state":@[],@"automation":@[@"mode",@"track",@"target"],@"region":@[@"track",@"region"],@"cancel":@[],@"fit":@[@"duration",@"beats",@"ease"],@"follow":@[@"mode"],
   @"reveal":@[@"track",@"align",@"duration",@"beats",@"ease"],@"zoom":@[@"tick",@"span",@"track",@"align",@"duration",@"beats",@"ease"],
   @"pan":@[@"tick",@"track",@"align",@"duration",@"beats",@"ease"],@"editor":@[@"mode"],
   @"waveform":@[@"mode",@"start",@"count",@"duration",@"beats",@"ease"],@"plugin":@[@"track",@"mode"]};
@@ -33,11 +33,11 @@ static NSDictionary *uiState(){
   unsigned i=row.wave.index;
   NSDictionary *track=engine.project.tracks[i];
   [rows addObject:@{@"id":track[@"id"],@"name":track[@"name"],
-    @"frame":uiRect([row convertRect:row.bounds toView:mainWindow.contentView]),
+    @"automationTarget":row.automationTarget?:NSNull.null,@"frame":uiRect([row convertRect:row.bounds toView:mainWindow.contentView]),
     @"visible":@(NSIntersectsRect(visible,row.frame)),@"plugin":@(engine.voices[i]->window.visible)}];
  }
  WaveView wave=[editorPanel visibleFrames];
- return @{@"motions":activeMotions(),@"revision":projectRevision(),@"selected":engine.project.selected?:@"",
+ return @{@"automationMode":@(automationMode),@"motions":activeMotions(),@"revision":projectRevision(),@"selected":engine.project.selected?:@"",
    @"auditionLoop":auditionLoop?:NSNull.null,@"rangeSelection":rangeSelection?:NSNull.null,@"regionSelection":regionSelection?:NSNull.null,@"window":uiRect(mainWindow.frame),@"arrangement":uiRect(scroll.frame),
    @"scrollY":@(visible.origin.y),@"tracks":rows,
    @"tick":@(ruler.first),@"span":@(ruler.duration),@"follow":@(ruler.following),
@@ -91,6 +91,7 @@ static NSDictionary *uiCommand(NSDictionary *q,NSString *client){
                                 [@"Unexpected UI field: " stringByAppendingString:key]);
  if(q[@"revision"])expect([q[@"revision"] isEqual:projectRevision()],@"conflict",@"Read ui state again");
  if([action isEqual:@"state"])return uiState();
+ if([action isEqual:@"automation"]){presentAutomation(q);return uiState();}
  if([action isEqual:@"region"]){
   if(!q[@"track"]&&!q[@"region"])selectRegion(nil);
   else{

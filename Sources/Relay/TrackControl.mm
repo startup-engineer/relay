@@ -44,6 +44,7 @@ static void applyMix(unsigned i,NSDictionary *values,HistoryEdit edit){
   engine.syncMix(v,row);
   if(values[@"loopEnabled"])v.playing=[row[@"loopEnabled"] boolValue];
  }else engine.setMix(i,values);
+ refreshAutomation(i);
  if(clipCue.kind==ClipCue::Source&&[clipCue.track isEqual:before[@"track"]]&&!engine.voices[i]->playing)clipCue={};
  history.commit(edit,@"mix",before,@"Updated mix",[](HistoryEdit e){
   unsigned index=trackIndex(e.entry);

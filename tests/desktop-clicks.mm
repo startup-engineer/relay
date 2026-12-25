@@ -688,6 +688,19 @@ static void deviceControls(){
   wait([]{return !fileOperationPending();});
   assert(order().count==i);
  }
+ // Two instances of the same effect must expose independent automation targets.
+ press(automationKey);
+ auto strip=scroll.rows[0];
+ auto chooser=[strip parameterMenu];
+ for(NSDictionary *device in order()){
+  NSMenuItem *choice=nil;
+  for(NSMenuItem *group in chooser.itemArray){
+   auto first=group.submenu.itemArray.firstObject;
+   if([first.representedObject[@"device"] isEqual:device[@"id"]])choice=first;
+  }
+  assert(choice&&[NSApp sendAction:choice.action to:choice.target from:choice]);
+  assert([automationChoices[engine.project.tracks[0][@"id"]] isEqual:choice.representedObject]);
+ }
  NSString *key=order()[0][@"id"];
  auto first=findKey(panel,RelayKey::Toggle,2);
  assert([first.identifier isEqual:key]&&!first.state);
@@ -696,11 +709,121 @@ static void deviceControls(){
  assert([order()[1][@"id"] isEqual:key]&&[order()[1][@"bypass"] boolValue]);
  press(findKey(panel,RelayKey::Action,4));
  assert(order().count==1&&[order()[0][@"id"] isEqual:key]);
+ assert(!automationChoices[engine.project.tracks[0][@"id"]]);
+ press(automationKey);
+ puts("PASS: duplicate AU parameter menus follow device identity and clear removed targets");
  [studio undoArrangement:nil];wait([]{return !fileOperationPending();});
  assert(order().count==2&&[order()[1][@"id"] isEqual:key]);
  [studio focusRow:1];assert(showingDevices()&&!findKey(panel,RelayKey::Toggle,2));
  press(samplerTab);assert(!showingDevices()&&!editorPanel.hidden);
  puts("PASS: FX menu guards stale selection, inserts duplicate effects, bypasses, reorders, removes and restores");
+}
+
+static void automationViewport(){
+ // Dense document, narrow viewport. Only the visible points and edge segments
+ // should be drawn as the user pans through the envelope.
+ auto wave=[[ClipLane alloc]initWithFrame:NSMakeRect(0,0,Layout::lane,Layout::row)];
+ auto lane=[[AutomationLane alloc]initWithFrame:wave.frame];
+ lane.wave=wave;
+ auto points=[NSMutableArray array];
+ for(unsigned i=0;i<32768;++i)
+  [points addObject:@{@"tick":@(i*120),@"value":@(i%17/16.),@"shape":@"linear"}];
+ auto target=@{@"kind":@"gain"};
+ [lane bind:@{@"target":target,@"min":@0,@"max":@1}
+    track:@{@"id":@"test",@"automation":@[@{@"target":target,@"enabled":@YES,@"points":points}]}];
+ wave.duration=7680;
+ auto space=CGColorSpaceCreateDeviceRGB();
+ auto ctx=CGBitmapContextCreate(nullptr,Layout::lane*2,Layout::row*2,8,0,space,kCGImageAlphaPremultipliedLast);
+ CGColorSpaceRelease(space);assert(ctx);
+ [NSGraphicsContext saveGraphicsState];
+ NSGraphicsContext.currentContext=[NSGraphicsContext graphicsContextWithCGContext:ctx flipped:YES];
+ CGContextScaleCTM(ctx,2,2);
+ double start=CACurrentMediaTime();
+ for(unsigned i=0;i<100;++i){@autoreleasepool{
+  wave.first=(10000+i)*120;
+  assert([lane lower:wave.first]==10000+i);
+  assert([lane hit:[lane position:points[10001+i]]]==10001+i);
+  [lane drawRect:lane.bounds];
+ }}
+ printf("Automation · 32,768 points, 64 visible · %.3f ms/frame at 2x\n",(CACurrentMediaTime()-start)*10);
+ [NSGraphicsContext restoreGraphicsState];CGContextRelease(ctx);
+}
+
+static void checkAutomation(){
+ ruler.following=NO;
+ [ruler setViewport:Timeline{3840,7680}];
+ auto strip=scroll.rows[1];
+ auto fader=(RelayFader*)[strip viewWithTag:2];
+ auto right=[NSEvent mouseEventWithType:NSEventTypeRightMouseDown location:NSZeroPoint modifierFlags:0
+     timestamp:0 windowNumber:mainWindow.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1];
+ auto reveal=[[fader menuForEvent:right] itemWithTitle:@"Show Automation"];
+ assert(reveal&&[NSApp sendAction:reveal.action to:reveal.target from:reveal]);
+ assert(automationMode&&automationKey.state&&fader.hidden);
+ AutomationLane *lane=nil;
+ for(NSView *child in strip.subviews)if([child isKindOfClass:AutomationLane.class])lane=(AutomationLane*)child;
+ assert(lane&&NSEqualRects(lane.frame,strip.wave.frame));
+ auto mouse=[&](NSEventType type,NSPoint pos,NSEventModifierFlags flags=0,int count=1){
+  return [NSEvent mouseEventWithType:type location:[lane convertPoint:pos toView:nil] modifierFlags:flags
+     timestamp:0 windowNumber:mainWindow.windowNumber context:nil eventNumber:0 clickCount:count pressure:1];
+ };
+ assert([[lane parseValue:@"0.125"] isEqual:@0.125]);
+ assert(![lane parseValue:@"-1"]&&![lane parseValue:@"0.125abc"]);
+ auto start=NSMakePoint(NSWidth(lane.bounds)*.251,28);
+ auto end=NSMakePoint(NSWidth(lane.bounds)*.505,36);
+ auto before=projectRevision();
+ [lane mouseDown:mouse(NSEventTypeLeftMouseDown,start)];
+ assert([lane point:0]&&[[lane point:0][@"tick"] unsignedIntValue]==5760);
+ [lane mouseDragged:mouse(NSEventTypeLeftMouseDragged,end,NSEventModifierFlagOption)];
+ assert([projectRevision() isEqual:before]&&!lane.points.count);
+ [lane mouseUp:mouse(NSEventTypeLeftMouseUp,end)];
+ assert(lane.points.count==1&&[lane.points[0][@"tick"] unsignedIntValue]==7718);
+ [studio undoArrangement:nil];assert(!lane.points.count);
+ [studio redoArrangement:nil];assert(lane.points.count==1);
+ auto apply=[&](NSString *name){
+  auto menu=[lane menuForEvent:mouse(NSEventTypeRightMouseDown,[lane position:lane.points[0]])];
+  auto item=[menu itemWithTitle:name];
+  assert(item&&[NSApp sendAction:item.action to:item.target from:item]);
+ };
+ apply(@"Hold Value");
+ assert([lane.points[0][@"shape"] isEqual:@"hold"]);
+ apply(@"Disable Automation");
+ assert(![Automation::laneFor(engine.project.tracks[1][@"automation"],@{@"kind":@"gain"})[@"enabled"] boolValue]);
+ apply(@"Re-enable Automation");
+ assert([Automation::laneFor(engine.project.tracks[1][@"automation"],@{@"kind":@"gain"})[@"enabled"] boolValue]);
+ // A remote edit during an uncommitted gesture wins. Mouse-up must not
+ // replace the incoming lane with the previous local preview.
+ [lane mouseDown:mouse(NSEventTypeLeftMouseDown,start)];
+ NSMutableDictionary *command=[lane.command mutableCopy];
+ [command addEntriesFromDictionary:@{@"action":@"replace",@"points":@[@{@"tick":@4800,@"value":@0.4,@"shape":@"linear"}]}];
+ assert(!desktopCommand(command)[@"error"]);
+ [lane mouseUp:mouse(NSEventTypeLeftMouseUp,start)];
+ assert(lane.points.count==1&&[lane.points[0][@"tick"] intValue]==4800);
+ apply(@"Delete Point");assert(!lane.points.count);
+ auto mute=findKey(strip,RelayKey::Mute,2);
+ auto control=[mute.contextMenu() itemWithTitle:@"Show Automation"];
+ assert(control&&[NSApp sendAction:control.action to:control.target from:control]);
+ assert(![lane parseValue:@"0.125"]);
+ start.y=NSHeight(lane.bounds)-6;
+ [lane mouseDown:mouse(NSEventTypeLeftMouseDown,start)];
+ while(start.y>6){
+  --start.y;
+  [lane mouseDragged:mouse(NSEventTypeLeftMouseDragged,start)];
+ }
+ [lane mouseUp:mouse(NSEventTypeLeftMouseUp,start)];
+ assert([lane.points[0][@"value"] intValue]==1&&[lane.points[0][@"shape"] isEqual:@"hold"]);
+ [lane mouseDown:mouse(NSEventTypeLeftMouseDown,[lane position:lane.points[0]],0,2)];
+ assert(!lane.points.count);
+ [mainWindow sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+   modifierFlags:0 timestamp:0 windowNumber:mainWindow.windowNumber context:nil
+   characters:@"a" charactersIgnoringModifiers:@"a" isARepeat:NO keyCode:0]];
+ assert(!automationMode&&!automationKey.state&&!fader.hidden&&!lane.superview);
+ auto version=projectRevision();
+ NSDictionary *shown=desktopCommand(@{@"op":@"ui",@"action":@"automation",@"mode":@"on",
+   @"track":engine.project.tracks[1][@"id"],@"target":@{@"kind":@"pan"}});
+ assert([shown[@"automationMode"] boolValue]&&[shown[@"tracks"][1][@"automationTarget"][@"kind"] isEqual:@"pan"]);
+ desktopCommand(@{@"op":@"ui",@"action":@"automation",@"mode":@"off"});
+ assert(!automationMode&&[version isEqual:projectRevision()]);
+ puts("PASS: automation reveal, snap, free drag, history, shape, enable, stepped edits and A shortcut");
 }
 
 int main(){@autoreleasepool{
@@ -903,6 +1026,7 @@ int main(){@autoreleasepool{
  desktopCommand(@{@"op":@"ui",@"action":@"cancel"});
  assert(!fader.visualOffset&&motions.empty()&&engine.voices[1]->mix.gain.load()==actual);
  puts("PASS: knob interpolation never changes audio gain or control values");
+ automationViewport();checkAutomation();
  engine.removeTrack(0);
  [studio refresh];
  assert(scroll.rows.count==7);
