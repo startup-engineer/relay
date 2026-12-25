@@ -16,6 +16,7 @@ struct Plan {
  NSDictionary<NSString*,NSDictionary*> *changes=nil;
  NSString *error=nil;
  NSString *track=nil;
+ NSDictionary<NSString*,NSArray*> *copies=nil;
 };
 
 namespace Detail {
@@ -24,7 +25,7 @@ namespace Detail {
 // the original array once per clip. Frame arithmetic stays source-relative.
 struct Bounds {uint64_t start,end,destination,destinationEnd;};
 inline NSString *copyLane(NSArray *items,Bounds range,NSString *prefix,
-                          NSMutableDictionary *patch,NSDictionary *clip=nil){
+                          NSMutableDictionary *patch,NSMutableArray *ids,NSDictionary *clip=nil){
  const bool midi=clip!=nil;
  auto start=[&](NSDictionary *item){return [item[midi?@"startTick":@"startFrame"] unsignedLongLongValue];};
  auto end=[&](NSDictionary *item){
@@ -64,6 +65,7 @@ inline NSString *copyLane(NSArray *items,Bounds range,NSString *prefix,
    copy[@"lengthFrames"]=@(length);
    copy[@"sourceOffsetFrames"]=@([item[@"sourceOffsetFrames"] unsignedLongLongValue]+(first-a));
   }
+  [ids addObject:copy[@"id"]];
   [copies addObject:[copy copy]];
  }
  if(!copies.count)return nil;
@@ -103,7 +105,7 @@ inline Plan duplicate(NSDictionary *document,NSArray<NSString*> *trackIDs,Range 
  NSDictionary *header=document[@"arrangement"];
  BeatClock clock{[header[@"sampleRate"] doubleValue],[document[@"bpm"] doubleValue]};
  uint64_t loop=[header[@"loopFrames"] unsignedLongLongValue];
- NSMutableDictionary *changes=[NSMutableDictionary dictionary];
+ NSMutableDictionary *changes=[NSMutableDictionary dictionary],*copies=[NSMutableDictionary dictionary];
  // Key order makes IDs and the first failure independent of UI row order.
  unsigned ordinal=0;
  for(NSString *key in [trackIDs sortedArrayUsingSelector:@selector(compare:)]){
@@ -111,6 +113,7 @@ inline Plan duplicate(NSDictionary *document,NSArray<NSString*> *trackIDs,Range 
   if(!row)return fail(@"unknown_track",key);
   if([row[@"loopEnabled"] boolValue])return fail(@"full_source_loop",key);
   NSString *prefix=[operation.UUIDString stringByAppendingFormat:@"-%u",ordinal++];
+  NSMutableArray *ids=[NSMutableArray array];
   NSMutableDictionary *patch=[NSMutableDictionary dictionary];
   NSArray *regions=row[@"regions"];
   if(regions.count){
@@ -118,7 +121,7 @@ inline Plan duplicate(NSDictionary *document,NSArray<NSString*> *trackIDs,Range 
    Detail::Bounds frames{clock.frame(ticks.start),clock.frame(ticks.end),
                          clock.frame(ticks.destination),clock.frame(ticks.destinationEnd())};
    if(frames.end>loop||frames.destinationEnd>loop)return fail(@"audio_loop_crossing",key);
-   NSString *error=Detail::copyLane(regions,frames,[prefix stringByAppendingString:@"-a"],patch);
+   NSString *error=Detail::copyLane(regions,frames,[prefix stringByAppendingString:@"-a"],patch,ids);
    if(error)return fail(error,key);
   }
   NSDictionary *clip=row[@"clip"];
@@ -129,12 +132,12 @@ inline Plan duplicate(NSDictionary *document,NSArray<NSString*> *trackIDs,Range 
    if(!clip[@"placements"]&&std::min(ticks.start,ticks.destination)<length)
     return fail(@"unplaced_midi",key);
    Detail::Bounds bounds{ticks.start,ticks.end,ticks.destination,ticks.destinationEnd()};
-   NSString *error=Detail::copyLane(clip[@"placements"],bounds,[prefix stringByAppendingString:@"-m"],patch,clip);
+   NSString *error=Detail::copyLane(clip[@"placements"],bounds,[prefix stringByAppendingString:@"-m"],patch,ids,clip);
    if(error)return fail(error,key);
   }
-  if(patch.count)changes[key]=[patch copy];
+  if(patch.count){changes[key]=[patch copy];copies[key]=[ids copy];}
  }
  if(!changes.count)return fail(@"empty_range");
- return {ticks,[changes copy]};
+ return {ticks,[changes copy],nil,nil,[copies copy]};
 }
 }

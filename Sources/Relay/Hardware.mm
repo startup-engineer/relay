@@ -37,7 +37,7 @@ static void requestTransport(RelayKey key,PlayFrom from=PlayFrom::Selection){
  switch(key){
   case RelayKey::Play:{
    if(!engine.audio.retry())break;
-   auto start=from==PlayFrom::Selection&&!engine.transport.running()?clipCue.frame():std::nullopt;
+   auto start=from==PlayFrom::Selection&&!engine.transport.running()?selectionStart():std::nullopt;
    if(!start)engine.transport.play();
    else if(!engine.transport.playFrom(*start))showIssue(@"Position outside seek range");
    break;

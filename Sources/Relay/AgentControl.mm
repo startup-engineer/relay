@@ -100,7 +100,7 @@ static NSDictionary *readProject(){
           @"tracks":rows,@"dirty":@(dirty),@"needsSave":@(needsSavePrompt()),@"bpm":@(engine.project.bpm),
           @"ppq":@(BeatClock::ppq),@"rate":@(rate),@"version":engine.project.formatVersion,
           @"arrangement":engine.project.arrangement?:NSNull.null,@"regionSelection":regionSelection?:NSNull.null,
-          @"historyMediaBytes":@(history.mediaBytes),@"historyMediaLimit":@(history.mediaLimit),
+          @"rangeSelection":rangeSelection?:NSNull.null,@"historyMediaBytes":@(history.mediaBytes),@"historyMediaLimit":@(history.mediaLimit),
           @"regionUndoDepth":@(history.undo.count),@"undoDepth":@(history.undo.count),@"redoDepth":@(history.redo.count),
           @"undoKind":history.undo.lastObject.kind?:NSNull.null,@"redoKind":history.redo.lastObject.kind?:NSNull.null,
           @"undoClient":history.undo.lastObject.client?:NSNull.null,@"redoClient":history.redo.lastObject.client?:NSNull.null};
@@ -219,6 +219,7 @@ static NSDictionary *fileCommand(NSDictionary *q,NSString *client){
 }
 
 #include "Presentation.mm"
+#include "RangeControl.mm"
 
 static NSDictionary *operationReceipt(NSString *token){
  if(auto receipt=motionReceipt(token))return receipt;
@@ -231,16 +232,18 @@ static NSDictionary *operationReceipt(NSString *token){
 static id dispatchDesktop(NSDictionary *q,NSString *client){
  NSString *op=textField(q,@"op");
  NSArray *files=@[@"regions-place",@"regions-import",@"project-new",@"project-open",@"project-save",@"project-save-as",@"track-add"];
- NSArray *edits=@[@"project-undo",@"project-redo",@"midi-edit",@"midi-undo",@"colors-set",@"colors-undo",@"regions-edit",@"regions-undo",@"track-rename",@"track-remove",@"track-move",@"track-mix",@"sampler-set",@"sampler-preview"];
+ NSArray *edits=@[@"range-select",@"range-clear",@"range-preview",@"project-undo",@"project-redo",@"midi-edit",@"midi-undo",@"colors-set",@"colors-undo",@"regions-edit",@"regions-undo",@"track-rename",@"track-remove",@"track-move",@"track-mix",@"sampler-set",@"sampler-preview"];
  NSArray *legacy=@[@"status",@"tracks",@"seek",@"play",@"pause",@"stop",@"tempo",@"panic",@"select",@"clip",@"clip-set",@"clip-double",
                    @"list",@"get",@"set",@"save",@"restore",@"capture",@"quit"];
  if([op isEqual:@"commands"]){
-  NSMutableArray *names=[@[@"commands",@"control-state",@"colors",@"project",@"track",@"operation",@"ui"] mutableCopy];
+  NSMutableArray *names=[@[@"commands",@"range-state",@"control-state",@"colors",@"project",@"track",@"operation",@"ui"] mutableCopy];
   [names addObjectsFromArray:files];[names addObjectsFromArray:edits];[names addObjectsFromArray:legacy];
   return @{@"commands":names,@"async":files,@"requiresRevision":[files arrayByAddingObjectsFromArray:edits],
            @"clipRevision":@[@"clip-set",@"clip-double"],@"version":@1,
            @"client":@{@"optional":@YES,@"pattern":clientPattern},
            @"uiActions":uiFields(),@"fields":@{@"control-state":@[],@"regions-place":@[@"track",@"path",@"startFrame",@"sourceOffsetFrames?",@"lengthFrames?",@"id?",@"name?"],
+             @"range-state":@[],@"range-select":@[@"tracks",@"startTick",@"endTick",@"gridTicks?"],
+             @"range-preview":@[@"selectionId",@"destinationTick?"],@"range-clear":@[@"selectionId"],
              @"project-undo":@[],@"project-redo":@[],
              @"seek":@[@"tick"],@"regions-import":@[@"path",@"discard?"],@"regions-edit":@[@"edits?",@"loopFrames?",@"gridTicks?"],
              @"midi-edit":@[@"track",@"action",@"id?",@"newId?",@"name?",@"startTick?",@"bars?",@"notes?",@"enabled?",@"loop?"],@"midi-undo":@[],
@@ -250,6 +253,7 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
              @"track-mix":@[@"track",@"gain?",@"pan?",@"mute?",@"solo?",@"loop?",@"duration?",@"beats?",@"ease?"],
              @"sampler-set":@[@"track",@"cuts?",@"divisions?",@"rootKey?",@"choke?"],@"operation":@[@"operation"]}};
  }
+ if([op isEqual:@"range-state"]){checkFields(q,@[]);return rangeState();}
  if([op isEqual:@"control-state"]){
   checkFields(q,@[]);
   return @{@"last":lastExternalAction()?:NSNull.null};
@@ -279,6 +283,7 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
  expect([projectRevision() isEqual:q[@"revision"]],@"conflict",@"Missing or stale revision. Read project again before editing.");
  expect(!fileOperationPending(),@"busy",@"Wait for the active file operation");
  if([files containsObject:op])return fileCommand(q,client);
+ if([op hasPrefix:@"range-"])return rangeCommand(q);
  if([op hasSuffix:@"-undo"]||[op isEqual:@"project-redo"]){
   checkFields(q,@[]);
   replayEdit([op isEqual:@"project-redo"],[op hasPrefix:@"project-"]?nil:[op componentsSeparatedByString:@"-"].firstObject);

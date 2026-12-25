@@ -555,7 +555,7 @@ static double arrangementLength(){
 static Ruler *ruler;
 static void seekArrangement(uint64_t frame){
  if(!engine.transport.seek(frame)){showIssue(@"Position outside seek range");return;}
- clipCue={};
+ clipCue={};clearRange();
  BeatClock clock{rate,double(engine.transport.bpm())};
  [ruler showTick:clock.tick(frame) force:NO];
 }

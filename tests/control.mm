@@ -527,6 +527,33 @@ static void checkHistory(NSString *dir){
  puts("PASS: shared history, busy rollback, stale guards, savepoint, exact replay, attribution, branching, loop safety and eviction");
 }
 
+static void checkRangeSelection(){
+ auto rev=revision();
+ auto before=engine.project.document;
+ auto depth=history.undo.count;
+ auto redo=history.redo.count;
+ bool edited=dirty;
+ auto select=@{@"op":@"range-select",@"tracks":@[@"t"],@"revision":rev,
+               @"startTick":@6,@"endTick":@973,@"gridTicks":@240};
+ NSDictionary *chosen=success(select)[@"rangeSelection"];
+ assert([chosen[@"startTick"] isEqual:@0]&&[chosen[@"endTick"] isEqual:@960]);
+ assert([chosen isEqual:projectState()[@"rangeSelection"]]);
+ auto preview=@{@"op":@"range-preview",@"revision":rev,@"selectionId":chosen[@"selectionId"]};
+ auto first=success(preview);
+ assert([first[@"destinationTick"] isEqual:@960]&&[first[@"destinationEndTick"] isEqual:@1920]);
+ assert([first[@"copies"][@"t"] count]==1&&[first isEqual:success(preview)]);
+ NSMutableDictionary *invalid=[select mutableCopy];
+ invalid[@"endTick"]=@7;rejected(invalid,@"invalid_request");
+ invalid[@"endTick"]=@NO;rejected(invalid,@"invalid_request");
+ invalid[@"tracks"]=NSNull.null;invalid[@"endTick"]=@960;rejected(invalid,@"invalid_request");
+ assert([success(@{@"op":@"range-state"})[@"rangeSelection"] isEqual:chosen]);
+ NSDictionary *next=success(select)[@"rangeSelection"];
+ rejected(preview,@"conflict");
+ success(@{@"op":@"range-clear",@"revision":rev,@"selectionId":next[@"selectionId"]});
+ assert(!rangeSelection&&[revision() isEqual:rev]&&[before isEqual:engine.project.document]);
+ assert(edited==dirty&&history.undo.count==depth&&history.redo.count==redo);
+ puts("PASS: snapped time range, stable preview, stale selection and transient readback");
+}
 static void checkRegionControl(NSString *dir,NSString *sample){
  NSString *file=[dir stringByAppendingPathComponent:@"arrangement.json"];
  auto r=@{@"id":@"a",@"startFrame":@0,@"lengthFrames":@24000,@"sourceOffsetFrames":@0,
@@ -537,6 +564,7 @@ static void checkRegionControl(NSString *dir,NSString *sample){
  auto load=[&]{return @{@"op":@"regions-import",@"path":file,@"revision":revision(),@"discard":@YES};};
  finishOperation(beginOperation(load()));
  assert(!currentPath&&dirty&&[projectState()[@"version"] intValue]==3);
+ checkRangeSelection();
  checkPlacement(dir);
  auto original=engine.project.document;
  assert([success(@{@"op":@"colors"})[@"colors"] count]==60);

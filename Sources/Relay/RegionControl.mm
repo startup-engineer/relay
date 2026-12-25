@@ -56,6 +56,7 @@ static void applyRegionEdit(NSMutableArray *rows,NSDictionary *edit,NSDictionary
  [rows addObject:r];
 }
 static void selectRegion(NSDictionary *selection,uint64_t repeat=0){
+ clearRange();
  clipCue=selection?ClipCue{ClipCue::Region,selection[@"track"],selection[@"region"],repeat}:ClipCue{};
  if(regionSelection==selection||[regionSelection isEqual:selection])return;
  for(TrackStrip *strip in scroll.rows){
