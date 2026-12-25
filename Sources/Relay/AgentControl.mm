@@ -285,7 +285,7 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
  }else if([op isEqual:@"midi-edit"])editMidi(q,{client});
  else if([op isEqual:@"colors-set"])editColors(q,{client});
  else if([op isEqual:@"regions-edit"])editRegions(q,{client});
- else editTrack(q,trackIndex(q));
+ else editTrack(q,trackIndex(q),{client});
  return readProject();
 }
 static id desktopCommand(NSDictionary *q){

@@ -168,6 +168,11 @@ static bool isTransport(RelayKey role){
 @end
 @implementation RelayFader
 -(void)mouseDown:(NSEvent*)event{
+ _editGesture=[NSObject new];
+ @try{[self trackFader:event];}
+ @finally{_editGesture=nil;}
+}
+-(void)trackFader:(NSEvent*)event{
  if(!((RelayFaderCell*)self.cell).pan||!self.enabled){[super mouseDown:event];return;}
  if(event.clickCount==2){
   self.doubleValue=0;[self sendAction:self.action to:self.target];return;

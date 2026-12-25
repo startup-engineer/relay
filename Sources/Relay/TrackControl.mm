@@ -1,9 +1,48 @@
-// Desktop actions and agent edits share the same loop and transport behavior.
-static void applyMix(unsigned i,NSDictionary *values){
- bool loopChanged=values[@"loopEnabled"]&&[values[@"loopEnabled"] boolValue]!=engine.voices[i]->playing;
+static unsigned trackIndex(NSDictionary *q);
+
+// Capture only fields this action owns. NSNull restores omitted legacy keys.
+static NSDictionary *inverseFields(unsigned i,NSDictionary *values){
+ NSDictionary *row=engine.project.tracks[i];
+ return @{@"track":row[@"id"],@"values":[row dictionaryWithValuesForKeys:values.allKeys]};
+}
+static void applyMix(unsigned i,NSDictionary *values,HistoryEdit edit){
+ auto before=inverseFields(i,values);
  engine.setMix(i,values);
- if(loopChanged)history.loopChanged(engine.project.tracks[i][@"id"]);
- if([values[@"loopEnabled"] boolValue])requestTransport(RelayKey::Play);
+ history.commit(edit,@"mix",before,@"Updated mix",[](HistoryEdit e){
+  unsigned index=trackIndex(e.entry);
+  applyMix(index,e.entry[@"values"],e);
+  [scroll.rows[index] animateMix:Timing{}];
+ });
+ // Replaying a loop flag must never start or rewind the transport.
+ if(!edit.entry&&[values[@"loopEnabled"] boolValue])requestTransport(RelayKey::Play);
+}
+static bool commitSampler(unsigned i,NSDictionary *values,HistoryEdit edit){
+ auto before=inverseFields(i,values);
+ if(!engine.applySamplerFields(i,values))return false;
+ history.commit(edit,@"sampler",before,@"Updated sampler",[](HistoryEdit e){
+  unsigned index=trackIndex(e.entry);
+  require(commitSampler(index,e.entry[@"values"],e),@"Cannot restore sampler settings");
+  if(engine.selected()==index){[editorPanel bindSelection];[roll bind];}
+ });
+ return true;
+}
+static void renameTrack(unsigned i,NSString *name,HistoryEdit edit){
+ NSDictionary *values=@{@"name":name};
+ auto before=inverseFields(i,values);
+ engine.updateTrack(i,values);
+ history.commit(edit,@"rename",before,@"Renamed track",[](HistoryEdit e){
+  renameTrack(trackIndex(e.entry),e.entry[@"values"][@"name"],e);
+ });
+ [scroll.rows[i] showName:name];
+ if(engine.selected()==i)[editorPanel bindSelection];
+}
+static void reorderTrack(unsigned i,unsigned to,HistoryEdit edit){
+ NSDictionary *before=@{@"track":engine.project.tracks[i][@"id"],@"index":@(i)};
+ engine.moveTrack(i,to);
+ history.commit(edit,@"move",before,@"Moved track",[](HistoryEdit e){
+  reorderTrack(trackIndex(e.entry),[e.entry[@"index"] unsignedIntValue],e);
+  [studio refresh];
+ });
 }
 
 static bool trackNumberIn(id value,double low,double high){
@@ -25,7 +64,7 @@ static Timing transitionTiming(NSDictionary *q){
  return {beats?beats.doubleValue*60*rate/engine.transport.bpm():ms.doubleValue/1000,
          beats!=nil,bool([ease isEqual:@"linear"])};
 }
-static void editMix(NSDictionary *q,unsigned i){
+static void editMix(NSDictionary *q,unsigned i,HistoryEdit edit){
  checkFields(q,@[@"gain",@"pan",@"mute",@"solo",@"loop",@"duration",@"beats",@"ease"]);
  auto &track=*engine.voices[i];
  require(q[@"gain"]||q[@"pan"]||q[@"mute"]||q[@"solo"]||q[@"loop"],@"Provide a mixer change");
@@ -39,10 +78,10 @@ static void editMix(NSDictionary *q,unsigned i){
  NSMutableDictionary *values=[NSMutableDictionary dictionary];
  for(NSString *key in @[@"gain",@"pan",@"mute",@"solo"])if(q[key])values[key]=q[key];
  if(q[@"loop"])values[@"loopEnabled"]=q[@"loop"];
- applyMix(i,values);
+ applyMix(i,values,edit);
 }
 
-static void editSampler(NSDictionary *q,unsigned i){
+static void editSampler(NSDictionary *q,unsigned i,HistoryEdit edit){
  auto &track=*engine.voices[i];
  require(track.sampler!=nullptr,@"Select a sampler track");
  if(q[@"choke"])require(clipFlag(q[@"choke"]),@"Choke requires a boolean");
@@ -68,13 +107,13 @@ static void editSampler(NSDictionary *q,unsigned i){
    map.edge[j]=[cuts[j] doubleValue];
   }
  }
- if(q[@"cuts"]||q[@"rootKey"]||q[@"divisions"])
-  require(commitSlices(i,map,q[@"choke"]),@"Invalid slice boundaries or keyboard range");
- else require(engine.setSampler(i,nullptr,q[@"choke"]),@"Invalid choke edit");
+ bool mapping=q[@"cuts"]||q[@"rootKey"]||q[@"divisions"];
+ require(!mapping||map.valid(track.length()),@"Invalid slice boundaries or keyboard range");
+ require(commitSampler(i,Engine::samplerFields(mapping?&map:nullptr,q[@"choke"]),edit),@"Invalid sampler edit");
 }
 
 // The caller resolves the stable ID and checks the document revision.
-static void editTrack(NSDictionary *q,unsigned i){
+static void editTrack(NSDictionary *q,unsigned i,HistoryEdit edit={}){
  require(i<engine.voices.size(),@"Unknown track");
  NSString *op=q[@"op"];
  if([op isEqual:@"sampler-preview"]){
@@ -88,18 +127,17 @@ static void editTrack(NSDictionary *q,unsigned i){
  bool notes=roll&&!roll.hidden&&selected&&selected->sampler;
  if([op isEqual:@"track-mix"]){
   Timing timing=transitionTiming(q);
-  editMix(q,i);
+  editMix(q,i,edit);
   [scroll.rows[i] animateMix:timing];
  }else if([op isEqual:@"sampler-set"]||[op isEqual:@"track-rename"]){
-  if([op isEqual:@"sampler-set"])editSampler(q,i);
+  if([op isEqual:@"sampler-set"])editSampler(q,i,edit);
   else{
    checkFields(q,@[@"name"]);
    NSString *name=q[@"name"];
    require([name isKindOfClass:NSString.class]&&
            [name stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length,
            @"Provide a nonempty track name");
-   engine.updateTrack(i,@{@"name":name});
-   [scroll.rows[i] showName:name];
+   renameTrack(i,name,edit);
   }
   if(selected==engine.voices[i]){
    [editorPanel bindSelection];
@@ -108,14 +146,14 @@ static void editTrack(NSDictionary *q,unsigned i){
  }else{
   if([op isEqual:@"track-remove"]){
    checkFields(q,@[]);
-   engine.removeTrack(i);history.reset();regionSelection=nil;
+   engine.removeTrack(i);history.reset();regionSelection=nil;changed(@"Track removed");
   }else if([op isEqual:@"track-move"]){
    checkFields(q,@[@"index"]);
    require(integerIn(q[@"index"],0,engine.voices.size()-1),@"Invalid track position");
-   engine.moveTrack(i,[q[@"index"] unsignedIntValue]);
+   reorderTrack(i,[q[@"index"] unsignedIntValue],edit);
   }else require(false,@"Unknown track operation");
   [studio refresh];
   if(notes)presentEditor(true);
  }
- changed(@"Agent   /   Updated track");
+
 }
