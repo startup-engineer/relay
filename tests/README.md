@@ -58,6 +58,12 @@ Build with `make build/lane-redraw` and run `build/lane-redraw "/path/to/a.relay
 * These are separate measurements. Do not add them to estimate time to first display. The CLI polls replies every 20 ms and `./relay wait` sleeps another 100 ms between pending responses. Measure wall time, UI frame gaps, plug-in work and overruns separately in a live test.
 
 The engine regression test checks pixel reuse and invalidation on page, mute and edit changes.
+`build/waveform-test` compares indexed and raw extrema against a scalar reference
+and exercises short tails, unaligned stereo cuts and missing values in a
+reduction lane. For changes to the shared peak scanner, compare both decode
+(index construction) and uncached raster (partial-block queries) with
+`tests/compare_ui.py`. Report cold pages separately because first-use font
+setup can dominate the process-first run.
 
 For live validation, start playback with four tracks fitting the viewport and check that scrolling cannot bounce the list. On a taller project scroll through multiple rows. Check that meters continue updating, time stays aligned with the ruler, and the sampler retains its independent zoom.
 

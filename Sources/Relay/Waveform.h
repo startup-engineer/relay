@@ -17,13 +17,22 @@ private:
  static constexpr size_t block=64,fan=8;
  std::vector<std::vector<Pair>> levels;
  static void scan(Pair &dst,const std::vector<float> &pcm,size_t begin,size_t end){
+  if(end-begin>=8){
+   // Reduce four interleaved stereo frames independently to keep the
+   // min/max accumulators in SIMD registers even with strict float math.
+   Pair lanes[4];
+   for(;begin+4<=end;begin+=4)
+    for(unsigned j=0;j<4;++j)
+     for(int c=0;c<2;++c)lanes[j][c].add(pcm[2*(begin+j)+c]);
+   for(const auto &lane:lanes)merge(dst,lane);
+  }
   for(size_t i=begin;i<end;++i)
    for(int c=0;c<2;++c)dst[c].add(pcm[2*i+c]);
  }
  static void merge(Pair &dst,const Pair &src){
   for(int c=0;c<2;c++){
-   dst[c].add(src[c].low);
-   dst[c].add(src[c].high);
+   dst[c].low=std::min(dst[c].low,src[c].low);
+   dst[c].high=std::max(dst[c].high,src[c].high);
   }
  }
 public:

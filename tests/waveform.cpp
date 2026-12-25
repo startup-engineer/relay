@@ -3,7 +3,30 @@
 #include <cstdio>
 #include <random>
 
+// A stripe can contain no usable values. It must not erase finite peaks
+// from neighbouring stripes, read beyond a cut, or swap stereo channels.
+static void checkStripedPeaks(){
+ for(size_t start:{0u,1u,61u})for(size_t length:{7u,8u,9u,10u,11u,64u,512u}){
+  const size_t end=start+length;
+  std::vector<float> pcm(2*(end+1),9.f);
+  for(size_t i=start;i<end;++i){
+   pcm[2*i]=i%4==1?NAN:.125f;
+   pcm[2*i+1]=i%4==2?NAN:-.25f;
+  }
+  pcm[2*start+1]=-.75f;
+  pcm[2*(end-1)]=.875f;
+  Waveform indexed,raw;
+  indexed.build(pcm);
+  for(auto *wave:{&indexed,&raw}){
+   auto peaks=wave->query(pcm,start,end);
+   assert(peaks[0].low==.125f&&peaks[0].high==.875f);
+   assert(peaks[1].low==-.75f&&peaks[1].high==-.25f);
+  }
+ }
+}
+
 int main(){
+ checkStripedPeaks();
  std::mt19937 rng(42);
  Waveform wave;
  WaveView v{0,10000};auto z=v.zoom(.25,.1,10000);
