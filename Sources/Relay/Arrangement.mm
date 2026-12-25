@@ -1,6 +1,6 @@
 #include "Timeline.h"
 namespace Layout {
-constexpr int width=1060,sidebar=208,lane=676,row=58,top=136;
+constexpr int width=1060,sidebar=208,lane=676,row=58,top=136,editorHeight=287;
 constexpr unsigned paper=RelayStyle::Surface,casework=RelayStyle::Surface,graphite=RelayStyle::Text,muted=RelayStyle::Secondary;
 static void fill(NSRect r,unsigned color){[ink(color)setFill];NSRectFill(r);}
 static void type(NSString *s,CGFloat x,CGFloat y,unsigned color){
@@ -609,7 +609,7 @@ static TrackList *scroll;
  uint64_t frame=(event.modifierFlags&NSEventModifierFlagOption)
     ?std::llround(tick*clock.framesPerTick()):clock.frame(std::llround(tick/240)*240);
  if(engine.transport.seek(frame))[self showTick:clock.tick(frame) force:NO];
- else activity.stringValue=@"Position outside seek range";
+ else showIssue(@"Position outside seek range");
 }
 -(void)drawRect:(NSRect)rect{
  using namespace Layout;

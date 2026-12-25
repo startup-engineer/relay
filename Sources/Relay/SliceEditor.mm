@@ -170,7 +170,7 @@ static SliceEditor *editorPanel;
 -(void)commit:(const SliceMap&)map{
  auto t=[self track];if(!t)return;
  if(!commitSlices(engine.selected(),map)){
-  activity.stringValue=@"Choose a lower first key or leave more space between cuts.";NSBeep();[self bindSelection];return;
+  showIssue(@"Choose a lower first key or leave more space between cuts.");NSBeep();[self bindSelection];return;
  }
  changed([NSString stringWithFormat:@"Sampler   /   %u %@ mapped from %@",map.count,map.count==1?@"chop":@"chops",noteName(map.root)]);
  [self bindSelection];
@@ -197,7 +197,7 @@ static SliceEditor *editorPanel;
 -(void)divide:(NSButton*)sender{
  auto t=[self track];if(!t)return;
  auto m=t->slices;
- if(!m.divide(unsigned(sender.tag))){activity.stringValue=@"Lower the first key to fit all chops.";return;}
+ if(!m.divide(unsigned(sender.tag))){showIssue(@"Lower the first key to fit all chops.");return;}
  [self commit:m];
 }
 -(void)drawRect:(NSRect)rect{
@@ -253,7 +253,7 @@ static SliceEditor *editorPanel;
  draft=t->slices;
  if(e.modifierFlags&NSEventModifierFlagOption){
   if(draft.split(x))[self commit:draft];
-  else activity.stringValue=@"Cannot split here. Check the first key and 32-chop limit.";
+  else showIssue(@"Cannot split here. Check the first key and 32-chop limit.");
   return;
  }
  drag=[self marker:x];

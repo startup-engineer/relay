@@ -220,7 +220,10 @@ static void presentationControls(){
  assert([desktopCommand(@{@"op":@"ui",@"action":@"zoom",@"tick":@0,@"span":@0})[@"error"] length]);
  assert([desktopCommand(@{@"op":@"ui",@"action":@"fit",@"revision":@"old"})[@"code"] isEqual:@"conflict"]);
  assert(ruler.first==3840&&ruler.duration==5760);
+ assert(NSMaxY(scroll.frame)==NSMinY(editorPanel.frame));
  NSDictionary *collapsed=desktopCommand(@{@"op":@"ui",@"action":@"editor",@"mode":@"closed"});
+ assert(NSMaxY(scroll.frame)==NSHeight(mainWindow.contentView.bounds));
+ assert(NSMaxY(editorPanel.frame)==NSHeight(mainWindow.contentView.bounds));
  assert([collapsed[@"editor"] isEqual:@"closed"]&&NSHeight(scroll.frame)>NSHeight(original));
  assert([desktopCommand(@{@"op":@"ui",@"action":@"editor",@"mode":@"sequencer"})[@"editor"] isEqual:@"sequencer"]);
  assert([desktopCommand(@{@"op":@"ui",@"action":@"editor",@"mode":@"sampler"})[@"editor"] isEqual:@"sampler"]);
@@ -406,6 +409,15 @@ int main(){@autoreleasepool{
  assert([RelayStyle::plex(13).fontName isEqual:@"IBMPlexMono-Medium"]);
  assert([RelayStyle::plex(19,true).fontName isEqual:@"IBMPlexMono-SemiBold"]);
  assert(faderPosition(true,-1)==-50&&mixerValue(true,50)==1);
+ MidiIndicator *light=nil;
+ for(NSView *child in header.subviews)if([child isKindOfClass:MidiIndicator.class])light=(MidiIndicator*)child;
+ assert(light&&light.action==@selector(showDiagnostics:)&&light.target==studio);
+ midiActivity=true;[light tick:1];
+ assert(light.lit&&!midiActivity);
+ [light tick:1.05];assert(light.lit);
+ [light tick:1.12];assert(!light.lit);
+ assert(![activity isDescendantOf:mainWindow.contentView]);
+ puts("PASS: MIDI activity flashes, holds and clears without a footer");
  checkRulerSeek();checkRegionGestures();
  presentationControls();presentationMotion();
  auto file=projectMenu(studio);

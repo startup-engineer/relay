@@ -43,6 +43,7 @@ static RenderStats renderStats;
 static CaptureRing ring;
 static auto &frames=ring.frames;
 static std::atomic<unsigned> midiSourceCount{0};
+static std::atomic<bool> midiActivity{false};
 #include "Instrument.h"
 static Instrument standalone;
 #include "MidiSources.h"
@@ -172,7 +173,10 @@ static void connectMIDI(){
    for(UInt32 i=0;i<events->numPackets;i++,p=MIDIEventPacketNext(p)){
     for(UInt32 j=0;j<p->wordCount;){
      UInt32 w=p->words[j],type=w>>28;j+=lengths[type];
-     if(type==2)input.receive(w,p->timeStamp?p->timeStamp:mach_absolute_time(),uint32_t(uintptr_t(source)-1));
+     if(type==2){
+      midiActivity.store(true,std::memory_order_relaxed);
+      input.receive(w,p->timeStamp?p->timeStamp:mach_absolute_time(),uint32_t(uintptr_t(source)-1));
+     }
     }
    }
   }))return;

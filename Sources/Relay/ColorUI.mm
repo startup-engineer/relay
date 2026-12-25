@@ -22,7 +22,7 @@
 -(void)apply:(id)value{
  NSMutableDictionary *edit=[_targetEdit mutableCopy];edit[@"color"]=value;
  NSDictionary *result=desktopCommand(@{@"op":@"colors-set",@"revision":_revision,@"edits":@[edit]});
- if(result[@"error"]){activity.stringValue=result[@"error"];NSBeep();}
+ if(result[@"error"]){showIssue(result[@"error"]);NSBeep();}
 }
 -(void)mouseDown:(NSEvent*)event{
  NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
