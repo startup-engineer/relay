@@ -81,6 +81,7 @@ with tempfile.TemporaryDirectory() as tmp:
     check(["range-state"], [({"op": "range-state"}, rev)])
     check(["range-select", "0001", json.dumps(selection)], [({"op": "range-select", **rev, **selection}, rev)])
     token = {"selectionId": "S"}
+    check(["range-duplicate", "0001", json.dumps(token)], [({"op": "range-duplicate", **rev, **token}, rev)])
     check(["range-preview", "0001", json.dumps(token)], [({"op": "range-preview", **rev, **token}, rev)])
     check(["range-clear", "0001", "S"], [({"op": "range-clear", **rev, **token}, rev)])
     move = {"action":"move", "id":"part", "startTick":960}

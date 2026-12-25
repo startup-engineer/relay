@@ -46,7 +46,12 @@ static ArrangementRange::Plan planRange(uint64_t destination){
  return plan;
 }
 
-static NSDictionary *rangeCommand(NSDictionary *q){
+static void duplicateRange(const ArrangementRange::Plan &plan,NSString *client){
+ commitRange(plan.changes,{client});
+ rangeGesture(rangeSelection[@"tracks"],plan.ticks.destination,plan.ticks.destinationEnd(),0);
+}
+
+static NSDictionary *rangeCommand(NSDictionary *q,NSString *client){
  NSString *op=q[@"op"];
  require(!q[@"track"],@"Use tracks for range commands");
  if([op isEqual:@"range-select"]){
@@ -67,6 +72,7 @@ static NSDictionary *rangeCommand(NSDictionary *q){
  NSNumber *destination=q[@"destinationTick"]?:rangeSelection[@"endTick"];
  require(integerIn(destination,0,UINT32_MAX),@"Invalid destinationTick");
  auto plan=planRange(destination.unsignedIntValue);
+ if([op isEqual:@"range-duplicate"])duplicateRange(plan,client);
  NSMutableDictionary *result=[rangeState() mutableCopy];
  result[@"destinationTick"]=@(plan.ticks.destination);
  result[@"destinationEndTick"]=@(plan.ticks.destinationEnd());
