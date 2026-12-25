@@ -1,10 +1,33 @@
 #include "../Sources/Relay/Timeline.h"
 #include "../Sources/Relay/Clip.h"
+#include "../Sources/Relay/MidiTake.h"
 #include "../Sources/Relay/Sampler.h"
 #include <cassert>
 #include <thread>
 #include <cstdio>
+static void recordedClip(){
+    MidiTake take;
+    assert(!take.begin(48000,0,0));
+    assert(take.begin(48000,120,0));
+    take.beginFrame(250);
+    take.push(275,0,0x903c70);
+    take.push(300,1,0x903d60);
+    take.disconnect(325,1u<<1);
+    take.panic(350);
+    assert(!take.overflow()&&take.count()==2&&!take.notes());
+    assert(take.finish(375)&&take.startTick()==10&&take.count()==2);
+    assert(!take.merged()&&!take.trimmed());
+    auto notes=take.notes();
+    assert(notes[0].tick==1&&notes[0].duration==3&&notes[0].velocity==112);
+    assert(notes[1].tick==2&&notes[1].duration==1&&notes[1].key==61);
+    Clip clip;
+    clip.notes.assign(notes,notes+take.count());
+    clip.size=take.count();
+    assert(clip.compile());
+    assert(take.begin(44100,137,1)&&!take.count());
+}
 int main(){
+    recordedClip();
     Transport transport;
     assert(transport.seek(12345)&&!transport.running()&&transport.position()==12345);
     assert(transport.displayFrame(42,1)==12345);
