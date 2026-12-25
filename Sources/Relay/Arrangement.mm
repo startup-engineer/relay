@@ -26,13 +26,25 @@ static CGImageRef laneBitmap(NSSize imageSize,CGFloat scale,Draw draw){
   CGContextRelease(bitmap);
   return result;
 }
+// Placements are validated in ascending order, with no overlaps.
+// Skip all clips ending before the viewport or pointer.
+static NSUInteger firstMidiPlacement(NSArray *parts,double tick){
+ NSUInteger lo=0,hi=parts.count;
+ while(lo<hi){
+  NSUInteger mid=lo+(hi-lo)/2;
+  NSDictionary *p=parts[mid];
+  if([p[@"startTick"] doubleValue]+[p[@"bars"] doubleValue]*BeatClock::bar<=tick)lo=mid+1;
+  else hi=mid;
+ }
+ return lo;
+}
 static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampler,bool loop,
                       bool quiet,NSDictionary *clip,double first,NSRect bounds,CGFloat scale,
                       double sampleRate,unsigned tempo,double durationTicks=Timeline::span,
                       const RegionSchedule *plan=nullptr,NSArray *rows=nil,NSDictionary *track=nil){
  using namespace Layout;
  unsigned frames=unsigned(sample.pcm.size()/2);
- NSArray *notes=clip[@"notes"];
+ bool midi=hasMidi(clip);
  Timeline page{first,durationTicks};
  double w=NSWidth(bounds),h=NSHeight(bounds);
  double fpt=BeatClock{sampleRate,double(tempo)}.framesPerTick();
@@ -83,13 +95,13 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
  NSRect band=bounds;
  // An unsequenced sampler still has a source. Show it once, outside
  // transport time, so it cannot be mistaken for a repeating clip.
- if(sampler&&!audio&&!notes.count&&x(0)>-230){
+ if(sampler&&!audio&&!midi&&x(0)>-230){
   type(@"SOURCE   /   LOOP OFF",15+x(0),9,muted);
   auto preview=stereoPath(sample,{0,frames},NSMakeRect(15+x(0),26,204,h-36),scale,1);
   [preview drawWithColor:ink(muted)];
  }
  if(audio){
-  if(notes.count)band.size.height=h/2;
+  if(midi)band.size.height=h/2;
   double length=(arranged?plan->loop:frames)/fpt;
   // Subpixel loops can repeat hundreds of thousands of times per screen.
   if(w*length<page.duration){
@@ -127,34 +139,56 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
   });
   band.origin.y=h/2;
  }
- if(notes.count){
-  const bool enabled=[clip[@"enabled"] boolValue];
-  double length=[clip[@"bars"] doubleValue]*BeatClock::bar;
-  int lo=127,hi=0;
-  for(NSDictionary *note in notes){
-   int key=[note[@"key"] intValue];lo=std::min(lo,key);hi=std::max(hi,key);
-  }
-  page.cycles(length,[clip[@"loop"] boolValue],[&](double start){
-   cycle(start,length,band,enabled,[&]{
-    unsigned noteColor=enabled?tone:muted;
-    [ink(noteColor)setFill];
-    for(NSDictionary *note in notes){
-     double tick=start+[note[@"tick"] doubleValue],duration=[note[@"duration"] doubleValue];
-     int key=[note[@"key"] intValue];
-     if(tick+duration<=first||tick>=first+page.duration)continue;
-     if(!sampler){
-      double pos=hi==lo?.5:double(hi-key)/(hi-lo);
-      NSRectFill(NSMakeRect(x(tick)+1,9+pos*(h-22),std::max(1.,x(tick+duration)-x(tick)-2),4));
-     }else{
-      unsigned i=unsigned(key)-slices.root;
-      if(i>=slices.count)continue;
-      unsigned a=slices.boundary(i,frames),b=slices.boundary(i+1,frames);
-      trace(tick,{a,std::min(b-a,unsigned(std::round(duration*fpt)))},band,[note[@"velocity"] doubleValue]/127.,noteColor);
-     }
-    }
-   });
-  });
+ if(!midi)return;
+ double period=[clip[@"bars"] doubleValue]*BeatClock::bar;
+ bool loopMidi=[clip[@"loop"] boolValue];
+ if(loopMidi&&w*period<page.duration){
+  fill(band,quiet?RelayStyle::Selected:tint);return;
  }
+ auto paintPart=[&](NSDictionary *part,double start){
+  bool enabled=[clip[@"enabled"] boolValue]&&[part[@"enabled"] boolValue];
+  double length=[part[@"bars"] doubleValue]*BeatClock::bar;
+  cycle(start,length,band,enabled,[&]{
+   unsigned color=enabled?tone:muted;
+   NSRect content=band;
+   if(part[@"name"]){
+    RelayStyle::text(part[@"name"],NSMakeRect(x(start)+3,NSMinY(band),x(start+length)-x(start)-6,15),
+                     10,color,true,NSFontWeightMedium,NSTextAlignmentLeft);
+    content.origin.y+=15;content.size.height-=15;
+   }
+   NSArray *notes=part[@"notes"];
+   int lo=127,hi=0;
+   if(!sampler)for(NSDictionary *note in notes){
+    int key=[note[@"key"] intValue];lo=std::min(lo,key);hi=std::max(hi,key);
+   }
+   [ink(color)setFill];
+   for(NSDictionary *note in notes){
+    double tick=start+[note[@"tick"] doubleValue],duration=[note[@"duration"] doubleValue];
+    int key=[note[@"key"] intValue];
+    if(tick+duration<=first||tick>=first+page.duration)continue;
+    if(!sampler){
+     double pos=hi==lo?.5:double(hi-key)/(hi-lo);
+     NSRectFill(NSMakeRect(x(tick)+1,NSMinY(content)+6+pos*(NSHeight(content)-16),
+                           std::max(1.,x(tick+duration)-x(tick)-2),4));
+    }else{
+     unsigned i=unsigned(key)-slices.root;
+     if(i>=slices.count)continue;
+     unsigned a=slices.boundary(i,frames),b=slices.boundary(i+1,frames);
+     trace(tick,{a,std::min(b-a,unsigned(std::round(duration*fpt)))},content,[note[@"velocity"] doubleValue]/127.,color);
+    }
+   }
+  });
+ };
+ NSArray *parts=clip[@"placements"];
+ page.cycles(period,loopMidi,[&](double origin){
+  if(!parts){paintPart(clip,origin);return;}
+  for(NSUInteger i=firstMidiPlacement(parts,first-origin);i<parts.count;i++){
+   NSDictionary *part=parts[i];
+   double start=origin+[part[@"startTick"] doubleValue];
+   if(start>=first+page.duration)break;
+   paintPart(part,start);
+  }
+ });
 
 }
 
@@ -201,6 +235,9 @@ static bool interpolatingScale=false;
  BOOL imageQuiet,imageLoop;
  unsigned imageTempo;
  NSDictionary *dragSource,*pendingEdit;
+ NSDictionary *midiDrag;
+ double midiOrigin,midiDown;
+ NSNumber *midiDestination;
  double downX,previewStart,previewEnd;
  int dragEdge;
  uint64_t dragRevision;
@@ -221,6 +258,13 @@ static bool interpolatingScale=false;
 -(NSMenu*)regionMenu:(NSEvent*)event;
 -(void)regionAction:(NSMenuItem*)sender;
 @end
+@interface ClipLane (MidiEditing)
+-(BOOL)beginMidi:(NSEvent*)event;
+-(void)dragMidi:(NSEvent*)event;
+-(void)finishMidi;
+-(void)drawMidiSelection;
+-(void)addMidiActions:(NSMenu*)menu at:(NSPoint)point;
+@end
 @implementation ClipLane
 -(instancetype)initWithFrame:(NSRect)frame{
  if((self=[super initWithFrame:frame]))_duration=Timeline::span;
@@ -229,13 +273,13 @@ static bool interpolatingScale=false;
 -(NSInteger)tag{return _index;}
 -(void)mouseDown:(NSEvent*)e{
  if(_index>=engine.voices.size())return;
- if([self beginRegion:e])return;
+ if([self beginMidi:e]||[self beginRegion:e])return;
  auto target=NSApp.delegate;
  [NSApp sendAction:@selector(selectRow:) to:target from:self];
  if(e.clickCount==2)[NSApp sendAction:@selector(sequence:) to:target from:self];
 }
--(void)mouseDragged:(NSEvent*)e{if(dragSource)[self dragRegion:e];}
--(void)mouseUp:(NSEvent*)e{if(dragSource)[self finishRegion];}
+-(void)mouseDragged:(NSEvent*)e{if(midiDrag)[self dragMidi:e];else if(dragSource)[self dragRegion:e];}
+-(void)mouseUp:(NSEvent*)e{if(midiDrag)[self finishMidi];else if(dragSource)[self finishRegion];}
 -(NSMenu*)menuForEvent:(NSEvent*)event{return [self regionMenu:event];}
 -(void)clearImages{
  for(auto &image:images){CGImageRelease(image);image=nullptr;}
@@ -261,7 +305,7 @@ static bool interpolatingScale=false;
    double frames=delta*BeatClock{rate,double(imageTempo)}.framesPerTick();
    if(!track.length()||std::fmod(frames,track.length())!=0)continue;
   }
-  if([clip[@"notes"] count]){
+  if(hasMidi(clip)){
    double length=[clip[@"bars"] doubleValue]*BeatClock::bar;
    if(![clip[@"loop"] boolValue]||std::fmod(delta,length)!=0)continue;
   }else if(track.sampler&&!imageLoop&&(tick==0||origins[i]==0))continue;
@@ -311,6 +355,7 @@ static bool interpolatingScale=false;
   }
  }
  [self drawRegionSelection];
+ [self drawMidiSelection];
 }
 -(void)paintPage:(CGFloat)scale at:(double)tick{
  auto &v=*engine.voices[_index];
@@ -439,6 +484,8 @@ static NSMenu *colorMenu(NSString *track,NSString *region,bool clip);
  }
 }
 -(void)showSelection:(BOOL)selected{
+ if(_selectKey.state!=selected&&engine.project.tracks[_wave.index][@"clip"][@"placements"])
+  _wave.needsDisplay=YES;
  _selectKey.state=selected;
  self.layer.backgroundColor=ink(selected?RelayStyle::Selected:Layout::casework).CGColor;
 }
@@ -464,7 +511,7 @@ static double arrangementLength(){
   auto &track=*engine.voices[i];
   if(track.playing)end=std::max(end,clock.tick(track.length()));
   NSDictionary *clip=engine.project.tracks[i][@"clip"];
-  if([clip[@"notes"] count])end=std::max(end,[clip[@"bars"] doubleValue]*BeatClock::bar);
+  if(hasMidi(clip))end=std::max(end,[clip[@"bars"] doubleValue]*BeatClock::bar);
  }
  return end?std::max(double(BeatClock::ppq),ceil(end)):Timeline::span;
 }

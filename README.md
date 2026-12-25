@@ -38,7 +38,9 @@ Desktop validation included launch at 44.1 kHz with three MIDI sources, saving a
 
 The timeline starts at eight bars. **Fit** shows one pass of the longest looping sample or populated sequencer clip. **−** and **+** zoom around the center. Pinch, Option-scroll, or drag down on the ruler to zoom into a particular time. Drag up to zoom out. The closest view spans one beat. Scroll horizontally over the tracks or drag the ruler to pan freely. Shift-scroll works with a mouse wheel. Click the ruler to cue playback on a sixteenth, or Option-click for free placement. Press Space to play from the cue. During playback a click jumps immediately. Stop returns to zero. Double-click to center the new playhead position. Playback leaves your view in place, and vertical scrolling moves the tracks without a scrollbar. Navigation preserves playback, selection and project state. Continuous lanes show the entire clip duration including rests. Thin vertical seams mark repeats. An unsequenced sampler with its loop off shows a single labeled source preview. Full-file loops show stereo audio at the decoded duration and can drift against the beat grid when tempos differ. Sequenced chops show the triggered portion of each waveform. Instrument clips show MIDI notes. If both are active, each has its own strip. Track meters show post-fader stereo peaks. M and S control mute and solo.
 
-Audio regions can be moved, trimmed and split on the timeline. Select a track to edit below it. AU instruments show the piano roll directly. For a sampler choose **Sequencer**. Each track has one clip, initially empty. Click to add a note, drag to move, drag the right edge to resize, or right-click to delete. The slider sets selected or new note velocity. Use the arrows to page by bar and − / + to shift pitch range. Follow tracks the playhead. Sampler rows show the currently mapped cut. Unmapped keys make no sound. Turn the full sample loop off to hear just the sequenced slices.
+Audio regions can be moved, trimmed and split on the timeline. Select a track to edit below it. AU instruments show the piano roll directly. For a sampler choose **Sequencer**. Right-click the timeline to add independent MIDI clips, or choose **Arrange MIDI Clip** to place an existing pattern at the start. Drag a placement to move it (Option bypasses snapping), double-click to edit it and right-click to duplicate or delete. Conversion keeps the pattern’s loop setting. New lanes play once by default. Saving placements requires project format 4.
+
+In the piano roll, each placement has its own notes. Click to add a note, drag to move, drag the right edge to resize, or right-click to delete. The slider sets selected or new note velocity. Use the arrows to page by bar and − / + to shift pitch range. Follow tracks the playhead. Sampler rows show the currently mapped cut. Unmapped keys make no sound. Turn the full sample loop off to hear just the sequenced slices.
 
 - Set 30–300 integer BPM in 4/4. A tempo change stops and rewinds the shared transport. The editor snaps to eighths, sixteenths or thirty-seconds. Clip storage uses 960 ticks per quarter. Bars and beats display from 1, ticks from 0.
 - A clip has 1–16 bars and up to 256 notes. Enabled controls clip playback separately from full audio loops. With Loop off the clip plays once from transport zero. Pause, replacement and stop release sequenced notes. Resume waits for the next onset. A sequenced sampler note ends at its gate or the slice end, whichever comes first. Choke still applies across the track. Live keyboard hits retain one-shot behavior.
@@ -49,11 +51,11 @@ Audio regions can be moved, trimmed and split on the timeline. Select a track to
 
 Right-click a sample lane and choose **Convert to Audio Region**. The first
 conversion sets the shared loop to the sample length. Later conversions fit
-within that loop. Use **Regions** to fit the arrangement. Click a region to
+within that loop. Use **Fit** to fit the arrangement. Click a region to
 select it without changing MIDI focus. Drag its body to move it or an edge
 to trim. Double-click inside to split. Edits snap to sixteenths unless you
 hold Option. Right-click for duplicate into the next available gap, delete,
-place source in a gap, or return to sampler mode. Use **Edit → Undo Region
+place source in a gap, or return to sampler mode. Use **Edit → Undo Arrangement
 Edit** (⌘Z) to undo a batch. Dragging turns Follow off. Overlaps and trims
 beyond the source are rejected.
 

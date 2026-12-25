@@ -318,6 +318,43 @@ static void checkRulerSeek(){
  [ruler setViewport:Timeline{}];
  puts("PASS: ruler seek, free click, play, pan isolation and paused CLI seek");
 }
+static void checkMidiGestures(){
+ auto before=engine.project.document;
+ unsigned i=unsigned(engine.selected());
+ auto lane=scroll.rows[i].wave;
+ [ruler setViewport:Timeline{}];
+ auto event=[&](NSEventType type,double bar,int clicks=1){
+  auto p=[lane convertPoint:NSMakePoint(bar*Layout::lane/8.,42) toView:nil];
+  return [NSEvent mouseEventWithType:type location:p modifierFlags:0 timestamp:0
+   windowNumber:mainWindow.windowNumber context:nil eventNumber:0 clickCount:clicks pressure:1];
+ };
+ auto parts=[&]()->NSArray*{return engine.project.tracks[i][@"clip"][@"placements"];};
+ auto choose=[&](double bar,NSString *title){
+  auto menu=[lane menuForEvent:event(NSEventTypeRightMouseDown,bar)];
+  auto item=[menu itemWithTitle:title];assert(item);
+  [lane midiAction:item];
+ };
+ choose(1,@"New MIDI Clip Here");
+ assert(parts().count==1&&[parts()[0][@"startTick"] unsignedIntValue]==3840);
+ choose(1.5,@"Duplicate MIDI Clip");
+ assert(parts().count==2&&[parts()[1][@"startTick"] unsignedIntValue]==7680);
+ [lane mouseDown:event(NSEventTypeLeftMouseDown,2.5)];
+ [lane mouseDragged:event(NSEventTypeLeftMouseDragged,4.5)];
+ [lane mouseUp:event(NSEventTypeLeftMouseUp,4.5)];
+ assert([parts()[1][@"startTick"] unsignedIntValue]==15360);
+ [lane mouseDown:event(NSEventTypeLeftMouseDown,4.5,2)];
+ assert(!roll.hidden&&[[roll boundPlacement][@"id"] isEqual:parts()[1][@"id"]]);
+ NSMutableDictionary *edit=[[roll boundPlacement] mutableCopy];
+ edit[@"enabled"]=@NO;
+ [roll commit:edit index:-1];
+ assert([parts()[0][@"enabled"] boolValue]&&![parts()[1][@"enabled"] boolValue]);
+ choose(1.5,@"Delete MIDI Clip");
+ assert(parts().count==1);
+ while(regionHistory.count)[studio undoRegions:nil];
+ assert([before isEqual:engine.project.document]);
+ presentEditor(false);dirty=NO;mainWindow.documentEdited=NO;
+ puts("PASS: native MIDI insert, duplicate, drag, focused piano roll, delete and undo");
+}
 static void checkRegionGestures(){
  NSString *route=engine.project.selected;
  NSString *track=engine.project.tracks[0][@"id"];
@@ -418,7 +455,7 @@ int main(){@autoreleasepool{
  [light tick:1.12];assert(!light.lit);
  assert(![activity isDescendantOf:mainWindow.contentView]);
  puts("PASS: MIDI activity flashes, holds and clears without a footer");
- checkRulerSeek();checkRegionGestures();
+ checkRulerSeek();checkRegionGestures();checkMidiGestures();
  presentationControls();presentationMotion();
  auto file=projectMenu(studio);
  auto save=[file itemWithTitle:@"Save"],saveAs=[file itemWithTitle:@"Save As…"];

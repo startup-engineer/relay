@@ -70,7 +70,7 @@ static void editRegions(NSDictionary *q){
  NSMutableDictionary *changes=[NSMutableDictionary dictionary];
  NSDictionary *previous=regionHistory.lastObject;
  if(undo){
-  expect(previous!=nil&&!previous[@"colors"],@"empty_history",@"No region edit to undo");
+  expect(previous[@"changes"]!=nil,@"empty_history",@"No region edit to undo");
   header=previous[@"header"];
   [changes addEntriesFromDictionary:previous[@"changes"]];
  }else{

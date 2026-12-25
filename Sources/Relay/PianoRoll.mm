@@ -26,7 +26,8 @@ inline void text(NSString *value,int left,int top,unsigned color){
  unsigned refreshCount,lastRoot,lastSlices;
  int low,page,selection,anchor,grab;
  BOOL resizing,dragging;
- NSDictionary *doc,*draft;
+ NSDictionary *lane,*doc,*draft;
+ NSUInteger placementIndex;
  NSTextField *heading,*timeLabel,*pageLabel,*velocityLabel,*hint;
  NSPopUpButton *tempo,*bars,*snap;
  NSButton *enabled,*loop,*follow;
@@ -34,6 +35,7 @@ inline void text(NSString *value,int left,int top,unsigned color){
 }
 @property(nonatomic) double refreshHz;
 -(void)bind;
+-(NSDictionary*)boundPlacement;
 -(void)tick;
 @end
 static PianoRoll *roll;
@@ -78,22 +80,39 @@ static RelayButton *editorSwitch,*samplerTab;
  self.toolTip=@"Click to add, drag to move or resize, right-click to delete. Use − and + to change octaves.";
  return self;
 }
+-(NSDictionary*)boundPlacement{
+ auto v=engine.current();
+ return v&&v->port.id==token&&doc[@"id"]?doc:nil;
+}
 -(void)bind {
  auto v=engine.current();
  uint64_t next=v?v->port.id:0;
- NSDictionary *value=v?engine.project.tracks[engine.selected()][@"clip"]:nil;
- if(next!=token){
+ lane=v?engine.project.tracks[engine.selected()][@"clip"]:nil;
+ NSArray *parts=lane[@"placements"];
+ NSDictionary *value=lane;
+ if(parts){
+  placementIndex=0;
+  if(v->editingClip){
+   NSUInteger idx=[parts indexOfObjectPassingTest:^BOOL(NSDictionary *p,NSUInteger,BOOL*){
+    return [p[@"id"] isEqual:v->editingClip];
+   }];
+   if(idx!=NSNotFound)placementIndex=idx;
+  }
+  value=parts[placementIndex];v->editingClip=value[@"id"];
+ }else if(v)v->editingClip=nil;
+ if(next!=token||!((doc[@"id"]==value[@"id"])||[doc[@"id"] isEqual:value[@"id"]])){
   token=next;page=0;doc=nil;
   low=Roll::fit(value[@"notes"],v&&v->sampler?std::min(112u,v->slices.root):48);
  }
- if(!doc||(value&&value!=doc)){
+ if(!doc||![value isEqual:doc]){
   doc=value?:emptyClip();selection=-1;draft=nil;dragging=NO;
   hint.stringValue=@"";
  }
- heading.stringValue=v?engine.project.tracks[engine.selected()][@"name"]:@"Select a track in Relay";
+ heading.stringValue=v?(doc[@"name"]?:engine.project.tracks[engine.selected()][@"name"]):@"Select a track in Relay";
  [tempo selectItemAtIndex:engine.transport.bpm()-30];
  [bars selectItemAtIndex:[doc[@"bars"] intValue]-1];
- enabled.state=[doc[@"enabled"] boolValue];loop.state=[doc[@"loop"] boolValue];
+ enabled.state=[doc[@"enabled"] boolValue];loop.state=[(lane?:doc)[@"loop"] boolValue];
+ loop.toolTip=parts?@"Repeat the whole MIDI lane":@"Repeat clip";
  page=std::min(page,[doc[@"bars"] intValue]-1);
  self.needsDisplay=YES;[self tick];
 }
@@ -112,7 +131,9 @@ static RelayButton *editorSwitch,*samplerTab;
   lastRoot=v->slices.root;lastSlices=v->slices.count;self.needsDisplay=YES;
  }
  int count=[doc[@"bars"] intValue];
- if(loop.state)pos=fmod(pos,count*Roll::bar);
+ if(loop.state)pos=fmod(pos,[(lane?:doc)[@"bars"] doubleValue]*Roll::bar);
+ pos-=[doc[@"startTick"] doubleValue];
+ if(pos<0||pos>=count*Roll::bar){moveLine(line,-1);return;}
  if(follow.state&&engine.transport.running()&&!dragging){
   int next=std::min(int(pos/Roll::bar),count-1);
   if(page!=next){page=next;self.needsDisplay=YES;}
@@ -133,15 +154,23 @@ static RelayButton *editorSwitch,*samplerTab;
 -(void)commit:(NSDictionary*)value index:(int)index {
  auto v=engine.current();if(!v||v->port.id!=token){[self bind];return;}
  @try{
-  engine.setClip(unsigned(engine.selected()),value);
+  unsigned i=unsigned(engine.selected());
+  NSDictionary *next=value;
+  if(lane[@"placements"]){
+   NSMutableArray *parts=[lane[@"placements"] mutableCopy];
+   parts[placementIndex]=value;
+   uint64_t end=[value[@"startTick"] unsignedLongLongValue]+[value[@"bars"] unsignedIntValue]*Roll::bar;
+   next=@{@"placements":parts,@"enabled":lane[@"enabled"],@"loop":@(loop.state==NSControlStateValueOn),
+          @"bars":@(std::max<uint64_t>([lane[@"bars"] unsignedIntValue],(end+Roll::bar-1)/Roll::bar))};
+  }
+  commitMidi(i,next,v->editingClip);
   doc=value;selection=index;hint.stringValue=@"";
-  changed(@"Sequencer   /   Clip updated");
  }@catch(NSException *e){hint.stringValue=e.reason;NSBeep();}
  [self bind];
 }
 -(void)options:(id)sender {
  NSMutableDictionary *m=[doc mutableCopy];m[@"bars"]=@(bars.indexOfSelectedItem+1);
- m[@"enabled"]=@(enabled.state==NSControlStateValueOn);m[@"loop"]=@(loop.state==NSControlStateValueOn);
+ m[@"enabled"]=@(enabled.state==NSControlStateValueOn);if(!lane[@"placements"])m[@"loop"]=@(loop.state==NSControlStateValueOn);
  [self commit:[m copy] index:selection];
 }
 -(void)page:(NSButton*)b{

@@ -80,7 +80,9 @@ Project rows include ID, index, kind, name, source, gain, pan, mute, solo, clip 
 | play, pause, stop, panic | none | Start, pause, rewind or release notes and sustain |
 | tempo BPM | bpm | Integer 30–300, stops and rewinds |
 | clip TRACK | track | Clip object, separate revision, PPQ and trigger info |
-| clip-set TRACK CLIP_REV JSON | track, revision, clip | Replace one clip after validation |
+| clip-set TRACK CLIP_REV JSON | track, revision, clip | Replace the entire MIDI lane using the clip revision |
+| midi-edit TRACK REV PATCH | track, revision, patch | Edit a placement using the project revision |
+| midi-undo REV | revision | Undo the latest arrangement edit if undoKind is midi |
 | clip-double TRACK CLIP_REV | track, revision | Duplicate the existing clip within limits |
 | list [filter] | none | Selected AU catalog, optional local substring filter |
 | get ID, set ID VALUE | id, value for set | Read or edit an exposed AU parameter in its native range |
@@ -272,3 +274,19 @@ overrides the track. The project stores overrides independently of appearance.
 Region and color edits share the 32-entry arrangement history. Check `undoKind`
 before issuing `regions-undo` or `colors-undo` with the latest revision.
 `regionUndoDepth` counts the shared history. A mismatched undo is rejected.
+
+## MIDI placements
+
+Read `./relay project` for the project revision and `./relay clip TRACK` for the full lane and its separate clip revision. For example, on an empty track, use `./relay midi-edit TRACK REV '{"action":"add","startTick":0,"name":"Intro"}'`. Read back the new revision and generated ID before editing again. Pass JSON, a file or stdin as with other patches.
+
+| action | Required fields | Optional fields |
+| --- | --- | --- |
+| arrange | Populated legacy clip | Converts it to ID `original` at tick zero |
+| add | startTick | id, name, bars, enabled, notes |
+| move | id, startTick | |
+| duplicate | id, startTick | newId, name |
+| update | id | name, bars, enabled, notes (replaces all local notes) |
+| delete | id | |
+| lane | At least one of bars, loop, enabled | |
+
+The version 4 lane holds `bars`, `loop`, `enabled` and sorted, non-overlapping `placements`. Each placement has a unique string ID, name, absolute startTick (960 ticks per beat), 1–16 bars, enabled flag and up to 256 notes with local ticks. New clips default to one enabled, empty bar named after the track. Adding to a populated legacy clip preserves it as `original`. The lane grows to fit edits. Use `lane` to shorten it without cutting off clips. Deleting the final placement clears the lane. Use duplicate in place of legacy `clip-double`. MIDI and region edits share the arrangement undo stack.

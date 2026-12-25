@@ -206,4 +206,28 @@ mod tests {
         rx.begin(&b, 48000., false, |_| panic!())
             .until(128, |_| panic!());
     }
+
+    #[test]
+    fn reader_never_reclaims_retired_schedules() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        struct Probe<'a>(&'a AtomicUsize);
+        impl Drop for Probe<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        let drops = AtomicUsize::new(0);
+        {
+            let (mut writer, mut reader) = relay_exchange::channel();
+            let mut current = Probe(&drops);
+            for _ in 0..100 {
+                writer.publish(Probe(&drops));
+                let before = drops.load(Ordering::Relaxed);
+                assert!(reader.claim(&mut current));
+                assert_eq!(drops.load(Ordering::Relaxed), before);
+            }
+            assert!(drops.load(Ordering::Relaxed) > 0);
+        }
+        assert_eq!(drops.load(Ordering::Relaxed), 101);
+    }
 }
