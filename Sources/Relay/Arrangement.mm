@@ -50,9 +50,12 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
  double fpt=BeatClock{sampleRate,double(tempo)}.framesPerTick();
  auto x=[&](double tick){return w*page.fraction(tick);};
  double majorStep=page.division(),step=majorStep/4;
+ auto grid=ink(graphite);
+ auto majorGrid=[grid colorWithAlphaComponent:.15];
+ auto minorGrid=[grid colorWithAlphaComponent:.045];
  for(double t=ceil(first/step)*step;t<first+page.duration;t+=step){
   bool major=std::fmod(t,majorStep)==0;
-  [[ink(graphite)colorWithAlphaComponent:major?.15:.045]setFill];
+  [(major?majorGrid:minorGrid) setFill];
   NSRectFillUsingOperation(NSMakeRect(round(x(t)*scale)/scale,0,1/scale,h),NSCompositingOperationSourceOver);
  }
  unsigned base=TrackColors::base(track);

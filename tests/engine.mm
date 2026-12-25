@@ -416,6 +416,15 @@ int main(int argc,char **argv){@autoreleasepool{
  while(!imported&&deadline.timeIntervalSinceNow>0)
   [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.01]];
  assert(imported&&!loadingSamples);
+ // More slots than workers, with instrument slots interspersed.
+ auto rows=[NSMutableArray array];
+ for(unsigned i=0;i<17;i++)[rows addObject:i%3?@{@"kind":@"sample",@"source":path}:@{@"kind":@"au"}];
+ auto ordered=loadSamples(rows,rate);
+ assert(ordered.size()==rows.count);
+ for(size_t i=0;i<ordered.size();i++){
+  if(i%3)assert(ordered[i].pcm==engine.voices[0]->sample.pcm);
+  else assert(ordered[i].pcm.empty());
+ }
  @try{loadSamples(invalid.tracks,rate);assert(false);}
  @catch(NSException *e){assert([engine.project.document isEqual:next.document]);}
  engine.removeTrack(1);
