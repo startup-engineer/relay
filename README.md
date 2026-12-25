@@ -4,13 +4,22 @@ See the [product roadmap](ROADMAP.md) for milestones, dependencies and open work
 
 Press **A** to edit [arrangement automation](docs/automation.md), or right-click a mixer control and choose **Show Automation**.
 
-Local macOS audio host for a producer and a programmatic collaborator. The desktop combines a Rust project core, transport, sequencer and audio backend with an Objective-C++ macOS host, Audio Units v2, Core Audio, Core MIDI and a local JSON control client. Requires Xcode command-line tools, stable Rust with Cargo, Python 3 and the plug-ins used by your projects. No hosted service, bundled plug-ins, microphone recording or network listener.
+Local macOS audio host for a producer and a programmatic collaborator. The desktop combines a Rust project core, transport, sequencer and audio backend with an Objective-C++ macOS host, Audio Units v2, Core Audio, Core MIDI and a local JSON control client. Requires Xcode command-line tools, stable Rust with Cargo, Python 3 and the plug-ins used by your projects. Audio input is opt-in. No hosted service, bundled plug-ins or network listener.
 
 See the [complete desktop CLI and JSON interface](CONTROL.md) for project, track, mixer, sampler and async commands. Run `./relay commands` against a compatible desktop build. Set [`RELAY_CLIENT`](CONTROL.md#external-control-attribution) to label external actions in Diagnostics and inspect the latest with `./relay control-state`.
 
 Rust is the only engine. The desktop bundle and CLI host commands use the same executable, `build/live-relay`. Benchmarks and host tests link the same Rust library. Use `make test RELAY_NO_HOST=1` while a session is active. The [Rust desktop notes](rust/README.md#desktop-integration) describe which pieces run in each language and what still needs hardware testing.
 
 Use **⌘Z** and **⇧⌘Z** for [project undo and redo](CONTROL.md#arrangement-history), including track creation and removal, tempo and agent parameter changes. Restoring an instrument loads a fresh instance in the background. Keep the session open to retain its history. Changes made inside the native plug-in editor do not create undo steps.
+
+## Record audio
+
+1. Press **⌘T** or choose **File → Insert Audio Track**. Click **In** on its strip or right-click the track name and open **Audio Input**.
+2. Choose **External Stereo**, **Input 1** or **Input 2**. With headphones connected, choose **Enable Audio Input** and allow macOS microphone access. The Mac’s default input and output must have the same sample rate. To capture the stereo mix instead, choose **Resampling** (Σ). This works with the microphone disabled.
+3. Choose **Monitor Auto** to listen while armed, **In** to listen continuously, or **Off** for hardware monitoring. Arm the track. Command-click additional audio arms to record together.
+4. Set the playhead, or select a time range and press **⌘L** for a loop. Press **F9** to record. Press it again to finish while playing, or stop transport. After finalization the waveform is an editable region. **⌘Z** undoes the entire take.
+
+Audio replaces only the interval covered. The most recent pass at each point wins and earlier passes remain in the underlying WAV. Takes stop at **120 seconds**. Record audio and MIDI separately. Files stay beside a saved project in its Media/Recorded folder or in **~/Music/Relay/Recorded** for unsaved projects. Keep the media when moving the project. See [recording controls and recovery](CONTROL.md#audio-recording).
 
 ## Record MIDI
 

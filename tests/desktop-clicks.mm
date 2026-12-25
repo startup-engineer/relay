@@ -838,6 +838,12 @@ static void recordingControls(){
   engine.addTrack(@"offline.wav",@"sample",&silence);
  }
  engine.addTrack(@"Return",@"return");[studio refresh];
+ auto menu=audioInputMenu(engine.project.tracks[0][@"id"]);
+ assert([menu itemWithTitle:@"MIDI"].state==NSControlStateValueOn);
+ auto master=[menu itemWithTitle:@"Resampling"];
+ assert([master.representedObject[@"source"] isEqual:@"resample"]);
+ assert([master.representedObject[@"monitor"] isEqual:@"off"]);
+ assert(!audioInputMenu(engine.project.tracks[2][@"id"]));
  auto first=findKey(scroll.rows[0],RelayKey::Arm);
  auto second=findKey(scroll.rows[1],RelayKey::Arm);
  assert(first&&second&&!findKey(scroll.rows[2],RelayKey::Arm));
@@ -932,6 +938,9 @@ int main(){@autoreleasepool{
  checkRulerSeek();checkRegionRateCue();checkRegionGestures();checkMidiGestures();
  presentationControls();presentationMotion();
  auto file=projectMenu(studio);
+ auto insert=[file itemWithTitle:@"Insert Audio Track"];
+ assert(insert.action==@selector(insertAudioTrack:)&&[insert.keyEquivalent isEqual:@"t"]);
+ assert(insert.keyEquivalentModifierMask==NSEventModifierFlagCommand);
  auto save=[file itemWithTitle:@"Save"],saveAs=[file itemWithTitle:@"Save As…"];
  assert(save.action==@selector(save:)&&saveAs.action==@selector(saveAs:));
  assert([save.keyEquivalent isEqual:@"s"]&&[saveAs.keyEquivalent isEqual:@"s"]);
