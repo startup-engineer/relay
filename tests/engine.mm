@@ -216,7 +216,71 @@ static void checkLoopAudio(){
  puts("PASS: sample-accurate region and file wraps, peaks, live keyboard continuity");
 }
 
+// Exercise the real C++ / Rust boundary with deterministic stereo processors.
+static void testInsertOrder(){
+ Track track(1);
+ track.sampler=std::make_unique<Sampler>();
+ track.sample.pcm={.125f,-.25f};
+ track.playing=true;
+ AudioTimeStamp ts{};
+ ts.mSampleTime=23;
+ RenderBlock block{{{0,true,false,120}},&ts,0,engine.scratch};
+ auto read=[&](unsigned n){
+  block.n=n;
+  track.player.beginPlan(block.plan,rate,false,RenderBlock::sender(track));
+  return block.source(track);
+ };
+ struct Processor{
+  float gain,offset;
+  static bool process(void *ctx,const AudioTimeStamp *time,unsigned n,
+                      const float *l,const float *r,float *a,float *b,bool){
+   auto &p=*static_cast<Processor*>(ctx);
+   assert(time->mSampleTime==23&&l!=a&&r!=b);
+   for(unsigned i=0;i<n;++i){
+    a[i]=p.gain*l[i]+p.offset;
+    b[i]=p.gain*r[i]+p.offset;
+   }
+   return p.gain!=0;
+  }
+ };
+ Processor gain{2,0},offset{1,.25f},failed{0,99};
+ EffectBinding g{&gain,Processor::process,false,0},o{&offset,Processor::process,false,0},f{&failed,Processor::process,false,0};
+ auto install=[&](std::vector<EffectBinding> order){
+  EffectChain next;
+  assert(next.prepare(order));
+  track.chain.swap(next);
+ };
+ install({o,g});
+ auto x=read(blockLimit);assert(x.left[blockLimit-1]==.75f&&x.right[0]==0);
+ install({g,f,o});
+ x=read(7);assert(x.left[0]==.5f&&x.right[6]==-.25f&&track.chain.errors()==1);
+ g.bypass=true;install({g});
+ x=read(32);assert(x.left[31]==.1875f&&x.right[31]==-.375f);
+ install({g}); // Republish while ramping. A new ramp would not yet be dry.
+ x=read(33);assert(x.left[30]>.125f&&x.left[31]==.125f&&x.left[32]==.125f);
+ float tail=0;
+ auto delay=[](void *ctx,const AudioTimeStamp *,unsigned n,
+               const float *l,const float *r,float *a,float *b,bool panic){
+  auto &memory=*static_cast<float*>(ctx);
+  if(panic)memory=0;
+  for(unsigned i=0;i<n;++i){a[i]=memory;memory=l[i];b[i]=r[i];}
+  return true;
+ };
+ install({{&tail,delay,false,0}});
+ x=read(1);assert(x.left[0]==0&&x.right[0]==-.25f);
+ track.playing=false;
+ x=read(2);assert(x.left[0]==.125f&&x.left[1]==0&&x.right[0]==0);
+ tail=1;block.panic=true;
+ x=read(1);assert(tail==0&&x.left[0]==0);
+ install({});assert(!read(1).left);
+ EffectChain invalid;
+ assert(!invalid.prepare(std::vector<EffectBinding>(33,g)));
+ assert(!invalid.prepare({{nullptr,nullptr,false,0}}));
+ puts("PASS: ordered stereo inserts, bypass ramp, failed stage, silent tail, panic and empty fast path");
+}
+
 int main(int argc,char **argv){@autoreleasepool{
+ testInsertOrder();
  testMeterBars();
  for(double gain:{0.,.01,.355,.71,1.})
   assert(fabs(mixerValue(false,faderPosition(false,gain))-gain)<1e-9);

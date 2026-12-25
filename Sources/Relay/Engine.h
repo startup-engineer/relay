@@ -11,11 +11,13 @@ static constexpr auto sendInstrumentMIDI=relay_au_midi;
 
 // Fixed capacity, published after setup. No file access, ARC or allocation in mixTracks.
 constexpr unsigned blockLimit=8192;
+#include "EffectChain.h"
 struct Track {
  ClipPlayer player;
  NSString *editingClip=nil; // UI selection by stable placement ID
  NSString *revision=NSUUID.UUID.UUIDString; // Control thread only.
  Instrument instrument;
+ EffectChain chain;
  NSWindow *window=nil;
  MidiEndpoint port;
  // The graph and a staged history restore can share immutable decoded buffers.
@@ -60,6 +62,7 @@ struct RenderBlock {
  const AudioTimeStamp *ts;
  unsigned n;
  float (*scratch)[blockLimit];
+ bool panic=false;
  // Clip events use channel 16 on AUs and a separate gated voice owner on samplers.
  static auto sender(Track &v){
   return [&v](unsigned key,unsigned velocity,unsigned offset){
@@ -75,9 +78,9 @@ struct RenderBlock {
  template<class Tracks>
  unsigned prepare(const Tracks &voices,unsigned count){
   const auto block=liveBlock(ts,n);
-  const bool reset=input.panic.load();
+  panic=input.panic.load();
   for(unsigned i=0;i<count;++i)
-   voices[i]->player.beginPlan(plan,rate,reset,sender(*voices[i]));
+   voices[i]->player.beginPlan(plan,rate,panic,sender(*voices[i]));
   input.render(block,count,[&](unsigned i)->MidiEndpoint&{return voices[i]->port;},
    [&](unsigned i,unsigned s,unsigned d,unsigned value,unsigned offset){
     voices[i]->player.until(offset+1,sender(*voices[i]));
@@ -98,7 +101,10 @@ struct RenderBlock {
   if(v.instrument.unit){
    const auto status=relay_au_render(v.instrument.unit,ts,n,a,b);
    v.error=status==1?noErr:status;
-   if(status){v.mix.peak=0;return {};}
+   if(status){
+    if(v.chain.empty()){v.mix.peak=0;return {};}
+    std::fill_n(a,n,0);std::fill_n(b,n,0);
+   }
   }else{
    const auto &timeline=plan.block;
    if(timeline.rewind){v.position=0;v.sampler->stop();}
@@ -114,7 +120,7 @@ struct RenderBlock {
      if(frame+count==plan.end)cursor=unsigned(plan.start%v.length());
     });
     v.position=2*cursor;
-   }else if(idle){
+   }else if(idle&&v.chain.empty()){
     v.mix.peak.store(0,std::memory_order_relaxed);
     return {};
    }else{
@@ -122,6 +128,7 @@ struct RenderBlock {
    }
    if(!idle)v.sampler->render(v.sample.pcm.data(),v.length(),a,b,n,unsigned(rate*.001));
   }
+  if(!v.chain.empty())v.chain.render(ts,n,a,b,scratch[2],scratch[3],panic);
   return {a,b,v.mix.mute.load()?0.f:v.mix.gain.load(),v.mix.pan.load()};
  }
 };
@@ -150,7 +157,7 @@ struct Engine {
   }
  }
 
-float scratch[2][blockLimit];
+float scratch[4][blockLimit]{};
 std::atomic<float> masterPeak{0};
 MeterPeak masterMeters[2];
 OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n,AudioBufferList *io){
