@@ -207,3 +207,23 @@ fn remote_controls_take_effect_together_before_solo_and_after_preflight() {
     session.render(0, &[&[], &[]], &mut output).unwrap();
     assert_eq!(output, [[0.; 2]; 4]);
 }
+
+#[test]
+fn wrapped_session_outputs_every_source_frame_in_order() {
+    let source = [[0.1; 2], [0.2; 2], [0.3; 2]];
+    let mut a = track(&source);
+    a.full_loop = true;
+    a.channel.gain = 1.;
+    let (mut control, mut session) = Session::new(48000., Mixer::default()).unwrap();
+    session
+        .add(a, Clip::compile(1, false, true, &[]).unwrap())
+        .unwrap();
+    let mut output = vec![[0.; 2]; 8192];
+    assert!(control.set_loop(100, 4196));
+    assert!(control.play_from(4193));
+    session.render(20, &[&[]], &mut output).unwrap();
+    for (index, frame) in output.iter().enumerate() {
+        assert_eq!(*frame, source[(100 + (4093 + index) % 4096) % 3]);
+    }
+    assert_eq!(control.position(), 4193);
+}

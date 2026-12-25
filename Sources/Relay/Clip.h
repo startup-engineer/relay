@@ -16,6 +16,7 @@ extern "C" {
  void relay_clip_destroy(ClipEndpoints);
  bool relay_clip_compile(RustPublisher *,uint32_t,bool,bool,const ProjectNote *,size_t);
  bool relay_clip_begin(RustPlayer *,Transport::Block,double,bool,void *,ClipSend);
+ bool relay_clip_begin_plan(RustPlayer *,Transport::Plan,double,bool,void *,ClipSend);
  unsigned relay_clip_until(RustPlayer *,unsigned,void *,ClipSend);
 }
 
@@ -54,6 +55,10 @@ public:
     template<class Send>
     void begin(Transport::Block block,double rate,bool panic,Send send){
         active=relay_clip_begin(endpoints.player,block,rate,panic,&send,emit<Send>);
+    }
+    template<class Send>
+    void beginPlan(Transport::Plan plan,double rate,bool panic,Send send){
+        active=relay_clip_begin_plan(endpoints.player,plan,rate,panic,&send,emit<Send>);
     }
     template<class Send>
     void until(unsigned exclusive,Send send){

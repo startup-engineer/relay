@@ -2,7 +2,7 @@
 //! Send is synchronous and must never reenter the player or unwind.
 use relay_engine::{
     clip::{clip_channel, Clip, ClipPublisher, Note, PublishedPlayer},
-    Block,
+    Block, Plan,
 };
 use std::ffi::c_void;
 
@@ -73,6 +73,22 @@ pub extern "C" fn relay_clip_begin(
 ) -> bool {
     player
         .begin(&block, rate, panic, |e| {
+            send(context, e.key, e.velocity, e.offset)
+        })
+        .active()
+}
+
+#[no_mangle]
+pub extern "C" fn relay_clip_begin_plan(
+    player: &mut PublishedPlayer,
+    plan: Plan,
+    rate: f64,
+    panic: bool,
+    context: *mut c_void,
+    send: Send,
+) -> bool {
+    player
+        .begin_plan(&plan, rate, panic, |e| {
             send(context, e.key, e.velocity, e.offset)
         })
         .active()

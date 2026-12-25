@@ -130,7 +130,17 @@ struct Cursor {
     next: usize,
 }
 
+#[derive(Clone, Copy)]
+struct Wrap {
+    next: u64,
+    offset: u32,
+    window: crate::Window,
+    bpm: u16,
+    rate: f64,
+}
+
 pub struct ClipPlayer {
+    wrap: Option<Wrap>,
     cursor: Option<Cursor>,
     clip: Clip,
     held: u128,
@@ -141,6 +151,7 @@ impl ClipPlayer {
     pub fn new(clip: Clip) -> Self {
         Self {
             clip,
+            wrap: None,
             cursor: None,
             held: 0,
             changed: false,
@@ -154,6 +165,29 @@ impl ClipPlayer {
         self.changed = true;
     }
 
+    pub fn begin_plan(
+        &mut self,
+        plan: &crate::Plan,
+        rate: f64,
+        panic: bool,
+        emit: impl FnMut(Event),
+    ) -> Schedule<'_> {
+        let mut block = plan.block;
+        block.rewind |= plan.wrapped;
+        self.begin(&block, rate, panic, emit);
+        let window = plan.window;
+        if self.cursor.is_some() && window.end > block.start && window.end > window.start {
+            self.wrap = Some(Wrap {
+                next: window.end - block.start,
+                offset: 0,
+                window,
+                bpm: block.bpm,
+                rate,
+            });
+        }
+        Schedule(self)
+    }
+
     /// A borrow keeps the clip unchanged until the callback is done.
     /// An invalid clock silences the track and releases pending notes.
     pub fn begin(
@@ -163,6 +197,7 @@ impl ClipPlayer {
         panic: bool,
         mut emit: impl FnMut(Event),
     ) -> Schedule<'_> {
+        self.wrap = None;
         // An edit to an empty clip must still drain the previous held notes.
         if self.clip.edges.is_empty() && !self.changed {
             return Schedule(self);
@@ -220,6 +255,40 @@ impl ClipPlayer {
     }
 
     fn until(&mut self, exclusive: u32, mut emit: impl FnMut(Event)) {
+        let Some(mut wrap) = self.wrap else {
+            return self.drain(exclusive, emit);
+        };
+        if exclusive <= wrap.offset {
+            return;
+        }
+        // Offsets are relative to the original device callback. Live events can
+        // interrupt a span at any frame, including exactly on the boundary.
+        while wrap.next < u64::from(exclusive) {
+            self.drain(wrap.next as u32 - wrap.offset, |mut event| {
+                event.offset += wrap.offset;
+                emit(event);
+            });
+            wrap.offset = wrap.next as u32;
+            let restart = Block {
+                start: wrap.window.start,
+                running: true,
+                rewind: true,
+                bpm: wrap.bpm,
+            };
+            self.begin(&restart, wrap.rate, false, |mut release| {
+                release.offset = wrap.offset;
+                emit(release);
+            });
+            wrap.next += wrap.window.end - wrap.window.start;
+        }
+        self.wrap = Some(wrap);
+        self.drain(exclusive - wrap.offset, |mut event| {
+            event.offset += wrap.offset;
+            emit(event);
+        });
+    }
+
+    fn drain(&mut self, exclusive: u32, mut emit: impl FnMut(Event)) {
         let Some(cursor) = self.cursor.as_mut() else {
             return;
         };

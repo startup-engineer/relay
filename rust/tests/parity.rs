@@ -404,3 +404,52 @@ fn resume_only_after_a_contiguous_drain_on_the_same_clock() {
         .until(25, &mut send);
     assert_eq!(events, [(0, 0), (24, 1)]);
 }
+
+#[test]
+fn audition_loop_is_atomic_and_display_follows_presented_samples() {
+    let (mut control, mut cursor) = transport();
+    assert!(!control.set_loop(300, 299));
+    assert!(!control.play_loop(300, 4395));
+    assert!(!control.set_loop(300, u64::MAX));
+    assert!(control.set_loop(300, 4396));
+    assert!(!cursor.plan(128, 1000).block.running);
+    control.play();
+    let lead = cursor.plan(4300, 2000);
+    assert_eq!(lead.block.start, 0);
+    assert!(!lead.wrapped);
+    assert!(!control.play_loop(0, 0));
+    let cross = cursor.plan(128, 6300);
+    assert_eq!(cross.block.start, 4300);
+    assert_eq!(control.position(), 332);
+    assert_eq!(control.display_frame(6395, 1.), 4395.);
+    assert_eq!(control.display_frame(6396, 1.), 300.);
+    assert_eq!(control.display_frame(7000, 1.), 332.);
+    let next = cursor.plan(128, 6428);
+    assert!(!next.block.rewind && !next.wrapped);
+    assert_eq!(control.display_frame(6395, 1.), 4395.);
+    control.pause();
+    cursor.plan(256, 6556);
+    assert_eq!(control.display_frame(6396, 1.), 300.);
+    assert_eq!(control.position(), 460);
+    assert!(control.play_loop(1000, 5096));
+    assert_eq!(control.position(), 1000);
+    let two = cursor.plan(8192, 10000);
+    assert!(two.block.rewind && two.block.running);
+    assert_eq!(control.display_frame(14095, 1.), 5095.);
+    assert_eq!(control.display_frame(14096, 1.), 1000.);
+    assert_eq!(control.position(), 1000);
+    control.clear_loop();
+    let after = cursor.plan(4096, 18192);
+    assert!(after.wrapped && !after.block.rewind);
+    assert_eq!(control.position(), 5096);
+    assert!(control.set_loop(1000, 5096));
+    assert!(control.seek(5096));
+    assert_eq!(cursor.plan(200, 22288).block.start, 5096);
+    assert_eq!(control.position(), 5296);
+    control.stop();
+    assert_eq!(cursor.advance(128, 22488).start, 0);
+    assert_eq!(control.position(), 0);
+    control.play();
+    cursor.advance(5096, 22616);
+    assert_eq!(control.position(), 1000);
+}

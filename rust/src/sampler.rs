@@ -2,7 +2,7 @@
 use crate::{clip::Event, Block};
 
 pub const MAX_SLICES: usize = 32;
-pub const MAX_HITS: usize = 4096;
+pub const MAX_HITS: usize = 6144;
 pub const MAX_VOICES: usize = 16;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -308,19 +308,20 @@ impl<'a> Sampler<'a> {
         choke: bool,
     ) -> Result<State, Error> {
         Self::validate(output.len(), hits)?;
-        Ok(self.render_prepared(block, loop_enabled, output, hits, choke))
+        Ok(self.render_prepared(&(*block).into(), loop_enabled, output, hits, choke))
     }
 
     // Either validated as one complete batch, or merged in offset order by Session.
     pub(crate) fn render_prepared(
         &mut self,
-        block: &Block,
+        plan: &crate::Plan,
         loop_enabled: bool,
         output: &mut [[f32; 2]],
         hits: &[Hit],
         choke: bool,
     ) -> State {
         debug_assert!(Self::validate(output.len(), hits).is_ok());
+        let block = &plan.block;
         if block.rewind {
             self.playback.voices.fill(Voice::default());
             self.loop_cursor = 0;
@@ -328,14 +329,27 @@ impl<'a> Sampler<'a> {
         if block.running && loop_enabled {
             // Source cannot be empty because the validated map has a nonempty slice.
             let mut position = (block.start % self.source.len() as u64) as usize;
+            let mut until_wrap = plan
+                .window
+                .end
+                .checked_sub(block.start)
+                .filter(|&n| n > 0)
+                .unwrap_or(u64::MAX);
             let mut remaining = &mut output[..];
             while !remaining.is_empty() {
-                let count = remaining.len().min(self.source.len() - position);
+                let count = remaining
+                    .len()
+                    .min(self.source.len() - position)
+                    .min(until_wrap as usize);
                 let (dst, rest) = remaining.split_at_mut(count);
                 dst.copy_from_slice(&self.source[position..position + count]);
                 remaining = rest;
                 position += count;
-                if position == self.source.len() {
+                until_wrap -= count as u64;
+                if until_wrap == 0 {
+                    position = (plan.window.start % self.source.len() as u64) as usize;
+                    until_wrap = plan.window.end - plan.window.start;
+                } else if position == self.source.len() {
                     position = 0;
                 }
             }

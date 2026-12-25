@@ -7,7 +7,7 @@ pub mod project;
 pub mod sampler;
 pub mod session;
 mod transport;
-pub use transport::{transport, Block, Controller, Mode, RenderCursor};
+pub use transport::{transport, Block, Controller, Mode, Plan, RenderCursor, Window};
 
 pub const PPQ: u64 = 960;
 pub const BAR: u64 = 4 * PPQ;
