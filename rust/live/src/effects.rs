@@ -51,7 +51,7 @@ pub unsafe extern "C" fn relay_effects_destroy(plan: *mut Chain<Binding>) {
 }
 
 #[no_mangle]
-pub extern "C" fn relay_effects_inherit(next: &mut Chain<Binding>, old: &Chain<Binding>) {
+pub extern "C" fn relay_effects_inherit(next: &mut Chain<Binding>, old: &mut Chain<Binding>) {
     next.inherit(old, |a, b| a.context == b.context);
 }
 
@@ -87,7 +87,7 @@ pub unsafe extern "C" fn relay_effects_render(
             slice::from_raw_parts_mut(temp_r, frames),
         ]
     };
-    let (flipped, failed) = plan.process(input, temp, |b, [l, r], [out_l, out_r]| {
+    let (flipped, failed) = plan.process(input, temp, panic, |b, [l, r], [out_l, out_r]| {
         b.process.is_some_and(|render| {
             render(
                 b.context,

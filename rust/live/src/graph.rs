@@ -1,6 +1,7 @@
 //! Rust owns prepared host resources. Only the control thread can retire them.
 //! The resource pointer is opaque: all access to its fields stays in the host.
-use relay_engine::graph::Graph;
+use relay_engine::{graph::Graph, mixer::Channel, routing::Routes};
+use std::slice;
 use std::{ffi::c_void, mem::ManuallyDrop, ptr::NonNull};
 
 type Dispose = extern "C" fn(*mut c_void);
@@ -79,7 +80,7 @@ pub extern "C" fn relay_graph_remove(graph: &mut Graph<Node>, index: u32) -> *mu
 // Host callbacks are synchronous. Prepare delivers live MIDI and returns one
 // solo bit per track. Sources must run even when muted to advance device state.
 type Prepare = extern "C" fn(*mut c_void, *const *mut c_void, u32) -> u32;
-type Source = extern "C" fn(*mut c_void, *mut c_void) -> Signal;
+type Source = extern "C" fn(*mut c_void, *mut c_void, *const f32, *const f32) -> Signal;
 type Meter = extern "C" fn(*mut c_void, crate::Peaks);
 
 #[repr(C)]
@@ -93,10 +94,14 @@ pub struct Signal {
 /// # Safety
 /// The output planes are disjoint, writable for frames samples, and live for
 /// this call. Each source lends two disjoint-from-output planes until the next
-/// source call, or returns null for silence. No callback may unwind or reenter.
+/// source call, or returns null for silence. The panic flag is updated by
+/// prepare. Return inputs may only be read inside source, which must never
+/// return them as outputs. No callback may unwind or reenter.
 #[no_mangle]
 pub unsafe extern "C" fn relay_graph_render(
     graph: &Graph<Node>,
+    routes: Option<&mut Routes>,
+    panic: *const bool,
     context: *mut c_void,
     frames: usize,
     left: *mut f32,
@@ -119,8 +124,43 @@ pub unsafe extern "C" fn relay_graph_render(
         count += 1;
     }
     let solos = prepare(context, tracks.as_ptr(), count as u32);
+    if let Some(plan) = routes {
+        if plan.order().len() != count {
+            return crate::Peaks::default();
+        }
+        plan.begin(frames, unsafe { *panic });
+        let master_l = unsafe { slice::from_raw_parts_mut(left, frames) };
+        let master_r = unsafe { slice::from_raw_parts_mut(right, frames) };
+        for i in 0..count {
+            let index = plan.order()[i];
+            let track = tracks[index];
+            let [l, r] = plan
+                .input(index)
+                .map_or([std::ptr::null(); 2], |[l, r]| [l.as_ptr(), r.as_ptr()]);
+            let signal = source(context, track, l, r);
+            let samples = if signal.left.is_null() || signal.right.is_null() {
+                None
+            } else {
+                Some(unsafe {
+                    [
+                        slice::from_raw_parts(signal.left, frames),
+                        slice::from_raw_parts(signal.right, frames),
+                    ]
+                })
+            };
+            let gains = Channel {
+                gain: signal.gain,
+                pan: signal.pan,
+                ..Channel::default()
+            }
+            .gains(false);
+            let [left, right] = plan.mix(index, samples, gains, solos, [master_l, master_r]);
+            meter(track, crate::Peaks { left, right });
+        }
+        return unsafe { crate::relay_master(left, right, frames) };
+    }
     for (index, &track) in tracks[..count].iter().enumerate() {
-        let signal = source(context, track);
+        let signal = source(context, track, std::ptr::null(), std::ptr::null());
         if signal.left.is_null() || signal.right.is_null() {
             continue;
         }

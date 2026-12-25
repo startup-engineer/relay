@@ -1,5 +1,6 @@
 //! Ordered stereo inserts. The caller lends one pair of ping-pong buffers per
 //! render worker. The plan owns only render state, never plug-in lifetimes.
+use crate::routing::{Delay, MAX_LATENCY};
 const MAX_INSERTS: usize = 32;
 const RAMP: u32 = 64;
 
@@ -8,6 +9,7 @@ struct Stage<D> {
     device: D,
     bypass: bool,
     wet: u32,
+    dry: Delay,
 }
 
 pub struct Chain<D> {
@@ -15,16 +17,18 @@ pub struct Chain<D> {
 }
 
 impl<D> Chain<D> {
-    /// Control thread. Reject uncompensated latency until a routing plan
-    /// can align all paths to the master.
+    /// Allocate compensation storage only during preparation.
     pub fn prepare(devices: impl IntoIterator<Item = (D, bool, u32)>) -> Option<Self> {
         let mut stages = Vec::new();
+        let mut total = 0u32;
         for (device, bypass, latency) in devices {
-            if latency != 0 || stages.len() == MAX_INSERTS {
+            total = total.checked_add(latency)?;
+            if total > MAX_LATENCY || stages.len() == MAX_INSERTS {
                 return None;
             }
             stages.push(Stage {
                 device,
+                dry: Delay::new(latency),
                 bypass,
                 wet: if bypass { 0 } else { RAMP },
             });
@@ -34,10 +38,15 @@ impl<D> Chain<D> {
 
     /// Exclusive publication. Reordering an existing processor mid-ramp
     /// must not jump its gain or restart its transition.
-    pub fn inherit(&mut self, old: &Self, same: impl Fn(&D, &D) -> bool) {
+    pub fn inherit(&mut self, old: &mut Self, same: impl Fn(&D, &D) -> bool) {
         for stage in &mut self.stages {
-            if let Some(previous) = old.stages.iter().find(|s| same(&s.device, &stage.device)) {
+            if let Some(previous) = old
+                .stages
+                .iter_mut()
+                .find(|s| same(&s.device, &stage.device))
+            {
                 stage.wet = previous.wet;
+                stage.dry.inherit(&mut previous.dry);
             }
         }
     }
@@ -48,6 +57,7 @@ impl<D> Chain<D> {
         &mut self,
         mut input: Stereo<'a>,
         mut output: Stereo<'a>,
+        panic: bool,
         mut run: impl FnMut(&mut D, [&[f32]; 2], Stereo) -> bool,
     ) -> (bool, u32) {
         let mut flipped = false;
@@ -55,7 +65,15 @@ impl<D> Chain<D> {
         for stage in &mut self.stages {
             // Keep bypassed processors running to preserve their clocks and tails.
             let [out_l, out_r] = &mut output;
-            if !run(&mut stage.device, [input[0], input[1]], [out_l, out_r]) {
+            let ok = run(&mut stage.device, [input[0], input[1]], [out_l, out_r]);
+            // A failed AU may already have written part of its wet result.
+            // Advance the dry path on every block, even at unity wet gain.
+            if panic {
+                stage.dry.reset();
+            }
+            let [a, b] = &mut input;
+            stage.dry.align([a, b]);
+            if !ok {
                 errors += 1;
                 continue;
             }

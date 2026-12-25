@@ -15,24 +15,27 @@ struct RustEffects;
 extern "C" {
  RustEffects *relay_effects_create(const EffectBinding*,size_t);
  void relay_effects_destroy(RustEffects*);
- void relay_effects_inherit(RustEffects*,const RustEffects*);
+ void relay_effects_inherit(RustEffects*,RustEffects*);
  bool relay_effects_render(RustEffects*,const AudioTimeStamp*,unsigned,float*,float*,float*,float*,bool,unsigned*);
 }
 
 class EffectChain {
  RustEffects *plan=nullptr;
+ unsigned frames=0;
  std::atomic<uint64_t> failures{0};
 public:
  EffectChain()=default;
  EffectChain(const EffectChain&)=delete;
  EffectChain &operator=(const EffectChain&)=delete;
  ~EffectChain(){if(plan)relay_effects_destroy(plan);}
+ unsigned latency() const noexcept{return frames;}
  bool empty() const {return !plan;}
  uint64_t errors() const {return failures.load(std::memory_order_relaxed);}
  bool prepare(const std::vector<EffectBinding> &order){
   if(plan)return false;
   if(order.empty())return true;
   plan=relay_effects_create(order.data(),order.size());
+  if(plan)for(const auto &slot:order)frames+=slot.latency;
   return plan!=nullptr;
  }
  // Publish only under exclusive graph access. The old plan is retired
@@ -40,6 +43,7 @@ public:
  void swap(EffectChain &next) noexcept{
   if(plan&&next.plan)relay_effects_inherit(next.plan,plan);
   std::swap(plan,next.plan);
+  std::swap(frames,next.frames);
  }
  void render(const AudioTimeStamp *ts,unsigned n,float *&a,float *&b,float *l,float *r,bool panic) noexcept{
   unsigned failed=0;

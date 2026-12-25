@@ -112,3 +112,4 @@ fn planar_peaks_and_clipping() {
     assert_eq!(right, [1., -1.]);
 }
 mod effects;
+mod routing;
