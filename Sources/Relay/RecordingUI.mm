@@ -1,0 +1,97 @@
+// Record and arm commands always go through the same revision-checked
+// controller as external clients. No timers write transport or project state.
+static RelayButton *recordKey;
+
+@interface RecordingPanel:Canvas{
+ NSTextField *count;
+ RelayButton *retry,*relocate;
+ unsigned lastCount;
+}
+-(void)sync;
+-(void)updateCount;
+@end
+static RecordingPanel *recordPanel;
+
+@implementation RecordingPanel
+-(instancetype)initWithFrame:(NSRect)frame{
+ if(!(self=[super initWithFrame:frame]))return nil;
+ count=label(self,@"",NSMakeRect(4,5,90,21),11,RelayStyle::Text);
+ count.font=RelayStyle::plex(11,true);
+ retry=cap(self,@"Retry",NSMakeRect(95,0,44,24),@selector(commitTake:));
+ retry.toolTip=@"Commit take at its original position";
+ relocate=cap(self,@"At cursor",NSMakeRect(140,0,62,24),@selector(commitTake:),1);
+ relocate.toolTip=@"Move take to the playhead and commit";
+ cap(self,@"Discard…",NSMakeRect(203,0,62,24),@selector(discardTake:));
+ return self;
+}
+-(void)sync{
+ bool pending=hasPendingTake();
+ self.hidden=!pending&&!isRecording();
+ retry.hidden=relocate.hidden=!pending;
+ lastCount=UINT_MAX;
+ if(!self.hidden)[self updateCount];
+}
+-(void)updateCount{
+ unsigned notes=recordedNotes();
+ if(lastCount==notes)return;
+ lastCount=notes;
+ count.stringValue=[NSString stringWithFormat:@"%@ · %u",hasPendingTake()?@"Pending":@"REC",notes];
+ count.accessibilityLabel=[NSString stringWithFormat:@"%@ · %u notes",hasPendingTake()?@"Pending take":@"Recording",notes];
+}
+@end
+
+static void syncRecordingUI(){
+ if(!recordKey)return;
+ recordKey.state=isRecording();
+ recordKey.toolTip=hasPendingTake()?@"Retry pending MIDI take · F9":
+                   isRecording()?@"Finish recording · F9":@"Arrangement Record · F9";
+ recordKey.accessibilityLabel=recordKey.toolTip;
+ [recordPanel sync];
+ CGFloat y=recordPanel.hidden?23:8;
+ [titleLabel setFrameOrigin:NSMakePoint(123,y)];
+ [issueLabel setFrameOrigin:NSMakePoint(123,y)];
+ for(TrackStrip *strip in scroll.rows)[strip syncArm];
+}
+static void buildRecordingUI(){
+ recordKey=keyFace(header,RelayKey::Record,@"Arrangement Record",NSMakeRect(477,13.5,37,37),@selector(toggleRecord:));
+ recordPanel=[[RecordingPanel alloc]initWithFrame:NSMakeRect(119,32,265,26)];
+ [header addSubview:recordPanel];
+ syncRecordingUI();
+}
+
+static void submitRecord(NSDictionary *command){
+ NSDictionary *result=desktopCommand(command);
+ if(result[@"error"]){
+  syncRecordingUI();
+  showIssue(result[@"error"]);NSBeep();
+ }
+}
+static void armStrip(RelayButton *key,NSEventModifierFlags modifiers){
+ unsigned i=unsigned(key.tag);
+ if(i>=scroll.rows.count||key.superview!=scroll.rows[i])return;
+ submitRecord(@{@"op":@"track-arm",@"track":engine.project.tracks[i][@"id"],@"revision":projectRevision(),
+                @"armed":@(!trackArmed(i)),@"additive":@((modifiers&NSEventModifierFlagCommand)!=0)});
+}
+@implementation Studio (Recording)
+-(void)armTrack:(RelayButton*)key{armStrip(key,NSApp.currentEvent.modifierFlags);}
+-(void)toggleRecord:(id)sender{
+ NSString *op=hasPendingTake()?@"record-commit":isRecording()?@"record-stop":@"record-start";
+ submitRecord(@{@"op":op,@"revision":projectRevision()});
+}
+-(void)commitTake:(RelayButton*)button{
+ if(!hasPendingTake())return;
+ submitRecord(@{@"op":@"record-commit",@"revision":projectRevision(),@"atCursor":@(button.tag==1)});
+}
+-(void)discardTake:(id)sender{
+ if(!isRecording()&&!hasPendingTake())return;
+ NSString *revision=projectRevision();
+ NSAlert *alert=[NSAlert new];
+ alert.messageText=@"Discard this MIDI take?";
+ alert.informativeText=@"Recorded notes will be lost. Existing clips will stay unchanged.";
+ [alert addButtonWithTitle:@"Keep Take"];
+ [alert addButtonWithTitle:@"Discard"];
+ [alert beginSheetModalForWindow:mainWindow completionHandler:^(NSModalResponse response){
+  if(response==NSAlertSecondButtonReturn)submitRecord(@{@"op":@"record-cancel",@"revision":revision});
+ }];
+}
+@end

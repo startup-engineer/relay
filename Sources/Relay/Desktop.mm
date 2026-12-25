@@ -228,6 +228,7 @@ static void finishSave(NSString *path,NSData *data){
 static void refreshAutomation(unsigned index);
 static void presentAutomation(NSDictionary *q);
 #include "AgentControl.mm"
+#include "RecordingUI.mm"
 #include "AutomationUI.mm"
 #include "ColorUI.mm"
 #include "SendUI.mm"
@@ -524,6 +525,13 @@ static void redrawTheme(NSView *view){
     for(TrackStrip *strip in scroll.rows)cancelMotion(strip);
   }else if(!editorPanel.hidden&&NSPointInRect(point,editorPanel.frame))cancelMotion(editorPanel);
  }
+ if(event.type==NSEventTypeKeyDown&&event.charactersIgnoringModifiers.length==1&&
+    [event.charactersIgnoringModifiers characterAtIndex:0]==NSF9FunctionKey&&
+    !(event.modifierFlags&(NSEventModifierFlagCommand|NSEventModifierFlagControl|NSEventModifierFlagOption|NSEventModifierFlagShift))&&
+    !self.attachedSheet&&![self.firstResponder isKindOfClass:NSText.class]){
+  if(!event.isARepeat)[studio toggleRecord:nil];
+  return;
+ }
  if(event.type==NSEventTypeKeyDown&&[event.charactersIgnoringModifiers.lowercaseString isEqual:@"a"]&&
     !(event.modifierFlags&(NSEventModifierFlagCommand|NSEventModifierFlagControl|NSEventModifierFlagOption|NSEventModifierFlagShift))&&
     !self.attachedSheet&&![self.firstResponder isKindOfClass:NSText.class]){
@@ -583,15 +591,16 @@ static void discoverInstruments(NSPopUpButton *menu){
  v.layer.cornerRadius=0;
  header=[[TransportPanel alloc]initWithFrame:NSMakeRect(0,0,width,64)];[v addSubview:header];
  label(header,@"Relay",NSMakeRect(47,19,69,28),19,graphite).font=RelayStyle::plex(19,true);
- titleLabel=label(header,@"",NSMakeRect(123,23,266,22),13,graphite);titleLabel.font=RelayStyle::plex(13);
- issueLabel=label(header,@"",NSMakeRect(123,23,298,22),12,graphite);issueLabel.hidden=YES;
+ titleLabel=label(header,@"",NSMakeRect(123,23,254,22),13,graphite);titleLabel.font=RelayStyle::plex(13);
+ issueLabel=label(header,@"",NSMakeRect(123,23,254,22),12,graphite);issueLabel.hidden=YES;
  clockLabel=[[TransportClock alloc]initWithFrame:NSMakeRect(519,12,132,40)];
  clockLabel.position=@"001.1.000";[header addSubview:clockLabel];
  constexpr RelayKey roles[]={RelayKey::Play,RelayKey::Pause,RelayKey::Stop};
  for(int i=0;i<3;i++){
-  auto b=keyFace(header,roles[i],(@[@"Play",@"Pause",@"Stop"])[i],NSMakeRect(i==2?477:430,13.5,37,37),@selector(loops:));
+  auto b=keyFace(header,roles[i],(@[@"Play",@"Pause",@"Stop"])[i],NSMakeRect(i==2?432:385,13.5,37,37),@selector(loops:));
   b.toolTip=b.title;
  }
+ buildRecordingUI();
  speed=label(header,@"",NSMakeRect(732,24,92,22),13,graphite);
  masterLabel=label(header,@"Master",NSMakeRect(830,24,210,20),12,graphite);
  masterLabel.alignment=NSTextAlignmentLeft;
@@ -671,6 +680,7 @@ static void discoverInstruments(NSPopUpButton *menu){
   // Text and meters need fewer redraws than cursors.
   if(now<nextMeterUpdate)return;
   nextMeterUpdate=now+.06;
+  if(isRecording())[recordPanel updateCount];
   if(!editorPanel.hidden)[editorPanel tick];
   auto pos=clock.position(uint64_t(frame));
   if(!roll.hidden)[roll showPosition:pos];

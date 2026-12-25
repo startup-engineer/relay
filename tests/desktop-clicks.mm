@@ -826,6 +826,70 @@ static void checkAutomation(){
  puts("PASS: automation reveal, snap, free drag, history, shape, enable, stepped edits and A shortcut");
 }
 
+// Exercise the same controls and keyboard shortcut a user sees. Raw
+// controller input enters the ordinary scheduler without using a device.
+static void recordingControls(){
+ engine.replaceProject([RelayProject new]);
+ history.reset();clearRange();clipCue={};
+ for(int i=0;i<2;++i){
+  SampleData silence;
+  silence.pcm.resize(9600);
+  silence.waveform.build(silence.pcm);
+  engine.addTrack(@"offline.wav",@"sample",&silence);
+ }
+ engine.addTrack(@"Return",@"return");[studio refresh];
+ auto first=findKey(scroll.rows[0],RelayKey::Arm);
+ auto second=findKey(scroll.rows[1],RelayKey::Arm);
+ assert(first&&second&&!findKey(scroll.rows[2],RelayKey::Arm));
+ auto f9=[](BOOL repeat=NO){
+  NSString *key=[NSString stringWithFormat:@"%C",unichar(NSF9FunctionKey)];
+  [mainWindow sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+     modifierFlags:NSEventModifierFlagFunction timestamp:0 windowNumber:mainWindow.windowNumber context:nil
+     characters:key charactersIgnoringModifiers:key isARepeat:repeat keyCode:101]];
+ };
+ auto block=[](uint32_t word=0){
+  if(word)input.receive(word,0,input.sourceToken(0));
+  float l[512],r[512];
+  struct {UInt32 count;AudioBuffer ch[2];} out={2,{{1,sizeof(l),l},{1,sizeof(r),r}}};
+  assert(!engine.mixTracks(nullptr,nullptr,512,(AudioBufferList*)&out));
+ };
+ assert(recordPanel.hidden&&!recordKey.state);
+ press(first);assert(first.state&&!second.state&&engine.selected()==0);
+ press(second);assert(!first.state&&second.state&&engine.selected()==1);
+ armStrip(first,NSEventModifierFlagCommand);assert(first.state&&second.state);
+ press(first);assert(!first.state&&second.state);
+ [studio focusRow:0];assert(!first.state&&second.state);
+ requestTransport(RelayKey::Stop);block();
+ f9();assert(recordKey.state&&isRecording()&&!recordPanel.hidden&&!second.enabled);
+ f9(YES);[header syncMode];assert(recordKey.state&&isRecording());
+ block();block(0x20903060);block(0x20803000);
+ assert(recordedNotes()==1);
+ press(recordKey);
+ assert(!isRecording()&&!hasPendingTake()&&recordPanel.hidden&&second.enabled);
+ auto parts=[]()->NSArray*{return engine.project.tracks[1][@"clip"][@"placements"];};
+ assert(parts().count==1&&[parts()[0][@"notes"] count]==1&&!engine.project.tracks[0][@"clip"]);
+ // Even if another clip is selected, F9 starts at the cursor. A collision
+ // preserves the original take and offers a retry after moving the cursor.
+ requestTransport(RelayKey::Stop);block();
+ NSDictionary *original=parts()[0];
+ desktopCommand(@{@"op":@"seek",@"tick":@960});
+ clipCue={ClipCue::Midi,engine.project.tracks[1][@"id"],original[@"id"],0};
+ assert(clipCue.frame()&&*clipCue.frame()==0);
+ press(recordKey);block();
+ assert(engine.transport.position()>512);
+ block(0x20903470);block(0x20803400);f9();
+ assert(!recordKey.state&&hasPendingTake()&&!recordPanel.hidden&&[parts()[0] isEqual:original]);
+ auto relocate=findKey(recordPanel,RelayKey::Action,1);
+ assert(relocate&&!relocate.hidden);
+ requestTransport(RelayKey::Pause);block();
+ desktopCommand(@{@"op":@"seek",@"tick":@(BeatClock::bar*2)});
+ press(relocate);
+ assert(!hasPendingTake()&&recordPanel.hidden&&parts().count==2);
+ assert([parts()[1][@"startTick"] unsignedIntValue]==BeatClock::bar*2);
+ [studio undoArrangement:nil];assert(parts().count==1&&[parts()[0] isEqual:original]);
+ puts("PASS: exclusive and additive arm, F9, recorded MIDI, collision recovery at cursor and undo");
+}
+
 int main(){@autoreleasepool{
  [NSApplication sharedApplication];
  engine.project=[RelayProject new];studio=[Studio new];NSApp.delegate=studio;
@@ -1042,5 +1106,6 @@ int main(){@autoreleasepool{
  puts("PASS: row controls follow removal and empty project replacement");
  projectRefresh(4);projectRefresh(32);
  deviceControls();
+ recordingControls();
  engine.shutdown();
 }}

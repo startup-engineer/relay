@@ -59,6 +59,7 @@ static void requestTransport(RelayKey key,PlayFrom from=PlayFrom::Selection){
  for(NSView *v in self.subviews){
   if(![v isKindOfClass:RelayButton.class])continue;
   RelayButton *key=(RelayButton*)v;
+  if(key.role==RelayKey::Record)continue; // Recording and playback can both be active.
   if(key.role==RelayKey::Play)key.hidden=selected==RelayKey::Play;
   if(key.role==RelayKey::Pause)key.hidden=selected!=RelayKey::Play;
   BOOL active=key.role==selected;

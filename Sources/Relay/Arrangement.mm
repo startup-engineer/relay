@@ -436,7 +436,7 @@ static bool automationMode=false;
 // Built once per track-list change. Keep references to the views that
 // change during playback instead of rediscovering them by class or tag.
 @interface TrackStrip:Canvas {
- RelayButton *_selectKey,*_source,*_flags[2];
+ RelayButton *_selectKey,*_source,*_arm,*_flags[2];
  RelayFader *_faders[2];
  RelayFader *_sends[2];
  RelayButton *_parameter;
@@ -448,6 +448,7 @@ static bool automationMode=false;
 -(void)showSelection:(BOOL)selected;
 -(void)prepareControls;
 -(void)syncMix;
+-(void)syncArm;
 -(void)syncSends;
 -(void)animateMix:(Timing)timing;
 -(void)showName:(NSString*)name;
@@ -460,7 +461,7 @@ static bool automationMode=false;
 @end
 static NSMenu *revealMenu(TrackStrip *strip,NSDictionary *target);
 static NSRect trackNameFace(bool arranged){
- return NSMakeRect(8,5,arranged?131:102,22);
+ return NSMakeRect(8,5,arranged?116:94,22);
 }
 static NSMenu *trackMenu(NSString *key);
 @implementation TrackStrip
@@ -488,7 +489,7 @@ static NSMenu *trackMenu(NSString *key);
  using namespace Layout;
  unsigned i=_wave.index;
  auto &v=*engine.voices[i];
- _source=cap(self,@"",NSMakeRect(111,3,29,26),@selector(play:),i);
+ _source=cap(self,@"",NSMakeRect(102,3,24,26),@selector(play:),i);
  _source.toolTip=v.instrument.unit?@"Open instrument":@"Toggle full sample playback independently of the sequencer";
  _source.contextMenu=_selectKey.contextMenu;
  for(int j=0;j<2;j++){
@@ -498,7 +499,7 @@ static NSMenu *trackMenu(NSString *key);
   slider.toolTip=j?@"Pan":@"Level (dB)";
   slider.accessibilityLabel=slider.toolTip;
   [self addSubview:slider];
-  auto b=keyFace(self,j?RelayKey::Solo:RelayKey::Mute,j?@"S":@"M",NSMakeRect(142+j*26,6,22,20),@selector(toggle:),2*i+j);
+  auto b=keyFace(self,j?RelayKey::Solo:RelayKey::Mute,j?@"S":@"M",NSMakeRect(126+j*22,6,20,20),@selector(toggle:),2*i+j);
   b.toolTip=j?@"Solo":@"Mute";b.accessibilityLabel=b.toolTip;
   if(!j){
    __weak TrackStrip *strip=self;
@@ -506,8 +507,21 @@ static NSMenu *trackMenu(NSString *key);
   }
   _flags[j]=b;
  }
+ if(!v.isReturn){
+  _arm=keyFace(self,RelayKey::Arm,@"Arm",NSMakeRect(170,6,20,20),@selector(armTrack:),i);
+  _arm.toolTip=@"Arm for MIDI recording · ⌘-click to arm multiple tracks";
+  _arm.accessibilityLabel=[@"Arm " stringByAppendingString:_selectKey.title];
+  [self syncArm];
+ }
  [self syncMix];
  if(automationMode)[self syncAutomation];
+}
+-(void)syncArm{
+ if(!_arm)return;
+ BOOL enabled=!isRecording()&&!hasPendingTake();
+ if(_arm.enabled!=enabled)_arm.enabled=enabled;
+ BOOL armed=trackArmed(_wave.index);
+ if(_arm.state!=armed)_arm.state=armed;
 }
 -(void)syncSends{
  if(!_source)return;
@@ -536,6 +550,7 @@ static NSMenu *trackMenu(NSString *key);
 }
 -(void)showName:(NSString*)name{
  _selectKey.title=name;
+ if(_arm)_arm.accessibilityLabel=[@"Arm " stringByAppendingString:name];
  _selectKey.toolTip=name;
  _selectKey.accessibilityLabel=[@"Select " stringByAppendingString:name];
 }
