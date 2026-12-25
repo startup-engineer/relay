@@ -40,6 +40,7 @@ static void restoreInstrument(HistoryEdit edit,MediaCompletion done){
 }
 
 static void removeProjectTrack(unsigned index,HistoryEdit edit){
+ require(!recording||!trackArmed(index),@"Finish or discard this track’s take before removing it");
  auto &voice=*engine.voices[index];
  if(voice.isReturn){
   NSString *target=engine.project.tracks[index][@"id"];

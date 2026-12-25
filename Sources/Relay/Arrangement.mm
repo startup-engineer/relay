@@ -631,6 +631,7 @@ static double arrangementLength(){
 @end
 static Ruler *ruler;
 static void seekArrangement(uint64_t frame){
+ if(isRecording()){showIssue(@"Finish recording before seeking");return;}
  if(!engine.transport.seek(frame)){showIssue(@"Position outside seek range");return;}
  clipCue={};clearRange();
  BeatClock clock{rate,double(engine.transport.bpm())};

@@ -52,6 +52,7 @@ static void duplicateRange(const ArrangementRange::Plan &plan,NSString *client){
 }
 
 static void startAudition(){
+ require(!isRecording(),@"Finish recording before looping");
  require(rangeSelection!=nil,@"Select a time range first");
  BeatClock clock{rate,double(engine.transport.bpm())};
  auto start=clock.frame([rangeSelection[@"startTick"] unsignedLongLongValue]);

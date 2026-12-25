@@ -34,6 +34,10 @@ static RelayKey selectedTransportKey(Transport::Mode mode){
 }
 enum class PlayFrom { Selection, Cursor };
 static void requestTransport(RelayKey key,PlayFrom from=PlayFrom::Selection){
+ if(isRecording()&&(key==RelayKey::Stop||key==RelayKey::Pause)){
+  stopRecordingForTransport();
+  if(isRecording())return; // Could not acquire exclusive access. Keep the clock running.
+ }
  switch(key){
   case RelayKey::Play:{
    if(!engine.audio.retry())break;

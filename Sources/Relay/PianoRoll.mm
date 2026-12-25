@@ -43,6 +43,7 @@ static RelayButton *editorSwitch,*samplerTab;
 static void changeTempo(unsigned bpm,HistoryEdit edit={}){
  unsigned previous=engine.transport.bpm();
  if(previous==bpm)return;
+ require(!isRecording(),@"Finish recording before changing tempo");
  engine.setBpm(bpm);
  clearAudition();
  [header syncMode];
@@ -159,7 +160,8 @@ static void changeTempo(unsigned bpm,HistoryEdit edit={}){
  updateLabel(velocityLabel,[NSString stringWithFormat:@"Velocity   %d",velocity.intValue]);
 }
 -(void)tempo:(id)sender{
- changeTempo(unsigned(tempo.indexOfSelectedItem)+30);
+ @try{changeTempo(unsigned(tempo.indexOfSelectedItem)+30);}
+ @catch(NSException *e){[self bind];showIssue(e.reason);}
 }
 -(void)commit:(NSDictionary*)value index:(int)index {
  auto v=engine.current();if(!v||v->port.id!=token){[self bind];return;}

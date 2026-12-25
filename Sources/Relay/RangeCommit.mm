@@ -1,7 +1,7 @@
-// Main-thread commit for ArrangementRange::Plan.changes. The planner and
+// Atomic publication shared by range duplication and MIDI recording. Both planners and
 // history both provide replacements for existing lanes. No selection or
 // command state is needed to apply or reverse the transaction.
-static void commitRange(NSDictionary *changes,HistoryEdit edit={}){
+static void commitRange(NSDictionary *changes,HistoryEdit edit={},bool take=false){
  if(edit.entry)changes=edit.entry;
  require([changes isKindOfClass:NSDictionary.class]&&changes.count&&changes.count<=engine.voices.size(),
          @"Expected changed arrangement tracks");
@@ -24,7 +24,7 @@ static void commitRange(NSDictionary *changes,HistoryEdit edit={}){
   require([patch isKindOfClass:NSDictionary.class]&&patch.count,@"Expected a non-empty range patch");
   for(NSString *field in patch)
    require([field isEqual:@"regions"]||[field isEqual:@"clip"],@"Invalid range field");
-  if(patch[@"clip"])require(before[@"clip"][@"placements"]&&[patch[@"clip"] isKindOfClass:NSDictionary.class]&&
+  if(!take&&patch[@"clip"])require(before[@"clip"][@"placements"]&&[patch[@"clip"] isKindOfClass:NSDictionary.class]&&
        patch[@"clip"][@"placements"],@"Range edits require MIDI placements");
   if(patch[@"regions"])require(before[@"regions"]&&[patch[@"regions"] isKindOfClass:NSArray.class],
        @"Range edits require an audio region lane");
@@ -73,5 +73,16 @@ static void commitRange(NSDictionary *changes,HistoryEdit edit={}){
   [scroll.rows[lane.index] wave].needsDisplay=YES;
  }
  if(clipCue.track&&changes[clipCue.track]&&!clipCue.frame())clipCue={};
- history.commit(edit,@"range",inverse,@"Duplicated arrangement range",[](HistoryEdit e){commitRange(nil,e);});
+ if(take){
+  size_t bytes=0;
+  for(NSDictionary *patch in inverse.allValues){
+   NSDictionary *clip=patch[@"clip"];
+   if([clip isKindOfClass:NSDictionary.class]){
+    bytes+=256*[clip[@"notes"] count];
+    for(NSDictionary *part in clip[@"placements"])bytes+=512+256*[part[@"notes"] count];
+   }
+  }
+  history.commit(edit,@"midi",inverse,@"Recorded MIDI take",[](HistoryEdit e){commitRange(nil,e,true);},nil,bytes);
+ }
+ else history.commit(edit,@"range",inverse,@"Duplicated arrangement range",[](HistoryEdit e){commitRange(nil,e);});
 }
