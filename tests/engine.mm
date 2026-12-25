@@ -124,6 +124,98 @@ static void testMeterBars(){
  puts("PASS: continuous stereo meter fills and independent peak lengths");
 }
 
+static void checkLoopScheduling(){
+ Clip clip;
+ assert(clip.add(4,400,48,99));
+ ClipPlayer player;
+ assert(player.publish(clip));
+ Transport transport;
+ assert(transport.playLoop(100,4196)); // 25 frames/tick at 48 kHz, 120 BPM.
+ struct Edge{unsigned velocity,offset;};
+ std::vector<Edge> events;
+ auto collect=[&](unsigned key,unsigned velocity,unsigned offset){
+  assert(key==48);
+  events.push_back({velocity,offset});
+ };
+ player.beginPlan(transport.plan(8192),48000,false,collect);
+ player.until(4096,collect);
+ assert(events.size()==1&&events[0].velocity==99&&events[0].offset==0);
+ player.until(4097,collect); // drain through same-frame live input
+ assert(events.size()==3&&!events[1].velocity&&events[2].velocity==99);
+ assert(events[1].offset==4096&&events[2].offset==4096);
+ player.until(8192,collect);
+ assert(events.size()==3);
+ player.beginPlan(transport.plan(256),48000,false,collect);
+ player.until(256,collect);
+ assert(events.size()==5&&!events[3].velocity&&events[4].velocity==99);
+ assert(!events[3].offset&&!events[4].offset&&player.triggers==3);
+ // Publishing while an AU buffer is being scheduled must affect only
+ // the following callback. Exercise two interior wraps with live offsets.
+ assert(transport.playFrom(4193));
+ events.clear();
+ player.beginPlan(transport.plan(8192),48000,false,collect);
+ player.until(2,collect);
+ assert(player.publish(Clip{}));
+ player.until(4,collect);
+ player.until(5000,collect);
+ player.until(8192,collect);
+ assert(events.size()==4&&events[0].offset==0&&!events[0].velocity);
+ assert(events[1].offset==3&&events[1].velocity==99);
+ assert(events[2].offset==4099&&!events[2].velocity);
+ assert(events[3].offset==4099&&events[3].velocity==99);
+ player.beginPlan(transport.plan(256),48000,false,collect);
+ player.until(256,collect);
+ assert(events.size()==5&&!events[4].velocity&&!events[4].offset);
+ puts("PASS: channel-16 schedule releases before retriggers at interior and exact callback wraps");
+}
+
+static void checkLoopAudio(){
+ auto &a=*engine.voices[0],&b=*engine.voices[1];
+ a.regions.loop=10000;
+ a.regions.spans={{100,103,0,3,nullptr},{4194,4196,3,2,nullptr}};
+ a.sample.pcm[0]=.5;a.sample.pcm[6]=1;
+ b.playing=true;
+ for(unsigned i=0;i<b.length();++i)b.sample.pcm[2*i+1]=float(i)/64;
+ float l[8192],r[8192];
+ struct {UInt32 count;AudioBuffer ch[2];} buf={2,{{1,sizeof(l),l},{1,sizeof(r),r}}};
+ assert(engine.transport.setLoop(100,4196));
+ assert(engine.transport.playFrom(4194));
+ assert(!mixTracks(nullptr,nullptr,8192,(AudioBufferList*)&buf));
+ for(unsigned i=0;i<8192;++i){
+  unsigned frame=100+(4094+i)%4096;
+  assert(l[i]==(frame==4194?.6f:frame==100?.3f:0.f));
+  assert(r[i]==.6f*float(frame%b.length())/64);
+ }
+ assert(engine.transport.position()==4194);
+ assert(engine.masterPeak==.6f&&a.mix.peak==.6f);
+ assert(engine.masterMeters[0].drain()==.6f&&engine.masterMeters[1].drain()>0);
+ assert(!mixTracks(nullptr,nullptr,2,(AudioBufferList*)&buf));
+ assert(b.position==2*(100%b.length()));
+ assert(engine.transport.seek(4194));
+ // A live hit spanning the wrap must play through to its natural end.
+ input.receive(0x2090307f,0,0);
+ assert(!mixTracks(nullptr,nullptr,4,(AudioBufferList*)&buf));
+ assert(b.sampler->activeVoices==1&&b.sampler->cursor==4&&input.held==1);
+ input.receive(0x20803000,0,0);
+ Clip sequence;
+ assert(sequence.add(4,200,48,100));
+ assert(b.player.publish(sequence));
+ auto old=b.sampler->triggerCount.load();
+ assert(engine.transport.playFrom(4194));
+ assert(!mixTracks(nullptr,nullptr,8192,(AudioBufferList*)&buf));
+ assert(b.sampler->triggerCount==old+2);
+ assert(b.player.publish(Clip{}));
+ engine.transport.clearLoop();engine.transport.stop();
+ assert(!mixTracks(nullptr,nullptr,32,(AudioBufferList*)&buf));
+ assert(!input.held);
+ a.regions={};
+ a.sample.pcm[0]=a.sample.pcm[6]=0;
+ for(unsigned i=0;i<b.length();++i)b.sample.pcm[2*i+1]=0;
+ b.playing=false;
+ for(auto &m:engine.masterMeters)m.drain();
+ puts("PASS: sample-accurate region and file wraps, peaks, live keyboard continuity");
+}
+
 int main(int argc,char **argv){@autoreleasepool{
  testMeterBars();
  for(double gain:{0.,.01,.355,.71,1.})
@@ -290,6 +382,7 @@ int main(int argc,char **argv){@autoreleasepool{
  auto partial=stereoPath(engine.current()->sample,{1,7},NSMakeRect(20,10,40,48),2);
  assert(partial->samples.front().x==20&&partial->samples.back().x==60);
  assert(partial->samples.front().y==22&&partial->samples.back().y==46);
+ checkLoopScheduling();checkLoopAudio();
  engine.transport.play();engine.setMix(0,@{@"loopEnabled":@YES});engine.setMix(1,@{@"loopEnabled":@YES});
  engine.voices[0]->sample.pcm[0]=.25;engine.voices[1]->sample.pcm[0]=.5;
  float left[256],right[256];

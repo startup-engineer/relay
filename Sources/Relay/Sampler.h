@@ -59,7 +59,8 @@ class Sampler {
     std::atomic<unsigned> middle{2};
     using Hit=LiveHit;
     std::unique_ptr<LiveSampler,decltype(&relay_sampler_destroy)> live{relay_sampler_create(),relay_sampler_destroy};
-    Hit hits[4096];
+    static constexpr unsigned capacity=6144; // matches rust/src/sampler.rs MAX_HITS
+    Hit hits[capacity];
     unsigned pending=0;
     std::atomic<int> audition{-1};
     std::atomic<bool> silence{false};
@@ -79,15 +80,15 @@ public:
     void preview(unsigned i) {audition=int(i);}
     void stop() {silence=true;audition=-1;}
     void sequence(unsigned key,unsigned velocity,unsigned offset) {
-        if(pending<4096)hits[pending++]={offset,key,velocity,true};
+        if(pending<capacity)hits[pending++]={offset,key,velocity,true};
         else stop();
     }
     void midi(unsigned status,unsigned key,unsigned velocity,unsigned offset) {
         if ((status>>4)==11 && (key==120 || key==123)) {
-            if (pending<4096) hits[pending++]={offset,0,0};
+            if (pending<capacity) hits[pending++]={offset,0,0};
             else stop();
         }
-        if ((status>>4)==9 && velocity && pending<4096) {
+        if ((status>>4)==9 && velocity && pending<capacity) {
             lastKey=int(key);
             hits[pending++]={offset,key,velocity};
         }

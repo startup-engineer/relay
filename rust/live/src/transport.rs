@@ -1,5 +1,5 @@
 //! Independent handles allow the control and audio threads to borrow disjoint state.
-use relay_engine::{transport, Block, Controller, Mode, RenderCursor};
+use relay_engine::{transport, Controller, Mode, Plan, RenderCursor};
 
 #[repr(C)]
 pub struct Endpoints {
@@ -47,6 +47,18 @@ pub extern "C" fn relay_transport_play_from(c: &mut Controller, frame: u64) -> b
     c.play_from(frame)
 }
 #[no_mangle]
+pub extern "C" fn relay_transport_set_loop(c: &mut Controller, start: u64, end: u64) -> bool {
+    c.set_loop(start, end)
+}
+#[no_mangle]
+pub extern "C" fn relay_transport_play_loop(c: &mut Controller, start: u64, end: u64) -> bool {
+    c.play_loop(start, end)
+}
+#[no_mangle]
+pub extern "C" fn relay_transport_clear_loop(c: &mut Controller) {
+    c.clear_loop();
+}
+#[no_mangle]
 pub extern "C" fn relay_transport_pause(c: &mut Controller) {
     c.pause();
 }
@@ -67,6 +79,6 @@ pub extern "C" fn relay_transport_display(c: &Controller, target: u64, scale: f6
     c.display_frame(target, scale)
 }
 #[no_mangle]
-pub extern "C" fn relay_transport_advance(r: &mut RenderCursor, frames: u32, time: u64) -> Block {
-    r.advance(frames, time)
+pub extern "C" fn relay_transport_advance(r: &mut RenderCursor, frames: u32, time: u64) -> Plan {
+    r.plan(frames, time)
 }

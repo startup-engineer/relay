@@ -53,7 +53,7 @@ struct GraphOutput {
 
 // One callback borrows the device timestamp and reusable stereo scratch.
 struct RenderBlock {
- Transport::Block timeline;
+ Transport::Plan plan;
  const AudioTimeStamp *ts;
  unsigned n;
  float (*scratch)[blockLimit];
@@ -74,7 +74,7 @@ struct RenderBlock {
   const auto block=liveBlock(ts,n);
   const bool reset=input.panic.load();
   for(unsigned i=0;i<count;++i)
-   voices[i]->player.begin(timeline,rate,reset,sender(*voices[i]));
+   voices[i]->player.beginPlan(plan,rate,reset,sender(*voices[i]));
   input.render(block,count,[&](unsigned i)->MidiEndpoint&{return voices[i]->port;},
    [&](unsigned i,unsigned s,unsigned d,unsigned value,unsigned offset){
     voices[i]->player.until(offset+1,sender(*voices[i]));
@@ -97,12 +97,20 @@ struct RenderBlock {
    v.error=status==1?noErr:status;
    if(status){v.mix.peak=0;return {};}
   }else{
+   const auto &timeline=plan.block;
    if(timeline.rewind){v.position=0;v.sampler->stop();}
    const bool idle=v.sampler->idle();
    if(timeline.running&&v.regions.loop){
-    v.regions.read(v.sample.pcm.data(),timeline.start,a,b,n);
+    plan.read(n,[&](uint64_t frame,unsigned offset,unsigned count){
+     v.regions.read(v.sample.pcm.data(),frame,a+offset,b+offset,count);
+    });
    }else if(timeline.running&&v.playing.load()){
-    v.position=2*relay_loop(v.sample.pcm.data(),v.length(),timeline.start,a,b,n);
+    unsigned cursor=0;
+    plan.read(n,[&](uint64_t frame,unsigned offset,unsigned count){
+     cursor=relay_loop(v.sample.pcm.data(),v.length(),frame,a+offset,b+offset,count);
+     if(frame+count==plan.end)cursor=unsigned(plan.start%v.length());
+    });
+    v.position=2*cursor;
    }else if(idle){
     v.mix.peak.store(0,std::memory_order_relaxed);
     return {};
@@ -147,7 +155,7 @@ OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n
  float *left=(float*)io->mBuffers[0].mData,*right=(float*)io->mBuffers[1].mData;
  if(!left||!right||io->mBuffers[0].mDataByteSize<n*sizeof(float)||
     io->mBuffers[1].mDataByteSize<n*sizeof(float))return kAudio_ParamError;
- RenderBlock block{transport.advance(n,ts&&(ts->mFlags&kAudioTimeStampHostTimeValid)?ts->mHostTime:0),ts,n,scratch};
+ RenderBlock block{transport.plan(n,ts&&(ts->mFlags&kAudioTimeStampHostTimeValid)?ts->mHostTime:0),ts,n,scratch};
  const auto [highL,highR]=voices.render(block,n,left,right);
  masterPeak=std::max(highL,highR);
  masterMeters[0].publish(highL);masterMeters[1].publish(highR);
@@ -319,6 +327,7 @@ void installGraph(RelayProject *next,TrackGraph &staged){
  publishGraph([&]{
   input.selected=0;
   input.clear();
+  transport.clearLoop();
   transport.stop();
   voices.swap(staged);
   retired.swap(staged);

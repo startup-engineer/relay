@@ -11,8 +11,9 @@ pub use controls::{InvalidControls, TrackController, TrackControls};
 
 pub const MAX_LIVE: usize = 2048;
 // At 8 kHz and 300 BPM the shortest loop lasts 6,400 frames.
-// A block touches at most three cycles plus 128 pending releases.
-const _: () = assert!(MAX_FRAMES <= 2 * 6400 && MAX_LIVE + 3 * 2 * MAX_NOTES + 128 <= MAX_HITS);
+// Two wraps make three spans. Each can straddle two adjacent placements,
+// and at most one can cover an extra full bar. Reserve all releases too.
+const _: () = assert!(MAX_FRAMES <= 2 * 6400 && MAX_LIVE + 7 * 2 * MAX_NOTES + 3 * 128 <= MAX_HITS);
 
 // Each scheduler stays bound to the sampler it controls.
 struct Lane<'a> {
@@ -183,7 +184,7 @@ impl<'a> Session<'a> {
         output: &mut [[f32; 2]],
     ) -> f32 {
         let frames = output.len();
-        let block = self.cursor.advance(frames as u32, presentation);
+        let plan = self.cursor.plan(frames as u32, presentation);
         // Snapshot all pending edits before rendering the first track.
         let mut any_solo = false;
         for lane in &mut self.lanes {
@@ -201,7 +202,7 @@ impl<'a> Session<'a> {
             let mut schedule = lane
                 .player
                 .current()
-                .begin(&block, self.rate, reset, |event| {
+                .begin_plan(&plan, self.rate, reset, |event| {
                     hits.push(Hit::Sequence(event))
                 });
             let dispatch = |hit: Hit| {
@@ -221,7 +222,7 @@ impl<'a> Session<'a> {
             }
             schedule.until(frames as u32, |event| hits.push(Hit::Sequence(event)));
             self.mixer
-                .mix_track(&block, &mut lane.track, hits, any_solo, output);
+                .mix_track(&plan, &mut lane.track, hits, any_solo, output);
         }
         self.mixer.finish(output)
     }

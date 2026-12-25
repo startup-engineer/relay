@@ -51,6 +51,18 @@ impl PublishedPlayer {
         self.player.until(exclusive, emit);
     }
 
+    /// Wraps reuse this snapshot through the entire device callback.
+    pub fn begin_plan(
+        &mut self,
+        plan: &crate::Plan,
+        rate: f64,
+        panic: bool,
+        emit: impl FnMut(Event),
+    ) -> Schedule<'_> {
+        self.refresh();
+        self.player.begin_plan(plan, rate, panic, emit)
+    }
+
     /// Claim at most one update per callback. No allocation, locking or retries.
     pub fn begin(
         &mut self,

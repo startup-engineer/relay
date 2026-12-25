@@ -168,7 +168,7 @@ impl Mixer {
         }
         output.fill([0.; 2]);
         for (track, events) in tracks.iter_mut().zip(hits) {
-            self.mix_track(block, track, events, any_solo, output);
+            self.mix_track(&(*block).into(), track, events, any_solo, output);
         }
         Ok(self.finish(output))
     }
@@ -176,7 +176,7 @@ impl Mixer {
     /// Call only after validating all channels and events for the block.
     pub(crate) fn mix_track(
         &mut self,
-        block: &Block,
+        plan: &crate::Plan,
         track: &mut Track<'_>,
         events: &[Hit],
         any_solo: bool,
@@ -186,7 +186,7 @@ impl Mixer {
         track.state =
             track
                 .sampler
-                .render_prepared(block, track.full_loop, scratch, events, track.choke);
+                .render_prepared(plan, track.full_loop, scratch, events, track.choke);
         track.sum(scratch, output, any_solo);
     }
 
