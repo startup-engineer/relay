@@ -883,6 +883,49 @@ static void checkReturnTrack(){
  puts("PASS: return creation, silent source, MIDI isolation, recall and replay");
 }
 
+// Render a saved route with real audio units in private buffers, using
+// the same Rust graph and sample clock that the output callback consumes.
+static void checkDelayReturn(NSString *dir,NSString *sample,NSDictionary *delay){
+ finishOperation(beginOperation(@{@"op":@"project-new",@"discard":@YES,@"revision":revision()}));
+ finishOperation(beginOperation(addSample(sample)));
+ NSString *source=engine.project.selected;
+ success(@{@"op":@"return-add",@"name":@"Echo",@"revision":revision()});
+ NSString *bus=engine.project.selected;
+ success(@{@"op":@"send-set",@"revision":revision(),@"track":source,@"target":bus,@"gain":@0.5});
+ NSMutableDictionary *insert=[delay mutableCopy];
+ [insert addEntriesFromDictionary:@{@"op":@"device-edit",@"revision":revision(),@"track":bus,@"action":@"add"}];
+ finishOperation(beginOperation(insert));
+ NSString *key=trackState(bus)[@"inserts"][0][@"id"];
+ auto set=[&](unsigned id,float value){
+  success(@{@"op":@"device-edit",@"revision":revision(),@"track":bus,@"action":@"set",@"device":key,
+            @"id":@(id),@"value":@(value)});
+ };
+ set(kDelayParam_WetDryMix,100);set(kDelayParam_Feedback,0);set(kDelayParam_DelayTime,.01f);
+ NSString *path=[dir stringByAppendingPathComponent:@"return.relayproject"];
+ finishOperation(beginOperation(@{@"op":@"project-save-as",@"revision":revision(),@"path":path}));
+ finishOperation(beginOperation(@{@"op":@"project-open",@"revision":revision(),@"discard":@YES,@"path":path}));
+ assert([trackState(source)[@"sends"][bus] isEqual:@0.5]);
+ assert([trackState(bus)[@"inserts"][0][@"id"] isEqual:key]);
+ engine.voices[0]->sample.pcm[0]=.5f;
+ engine.voices[0]->playing=true;
+ engine.transport.play();
+ float l[256],r[256],peak=0;
+ for(unsigned block=0;block<4;block++){
+  RenderBlock context{engine.transport.plan(256,0),nullptr,256,engine.scratch};
+  engine.voices.render(context,engine.routes,256,l,r);
+  assert(!engine.voices[1]->chain.errors());
+  for(unsigned i=0;i<256;i++){
+   assert(r[i]==0&&std::isfinite(l[i]));
+   if(!block&&!i)assert(l[i]>.2f);
+   else if(!block)assert(l[i]==0);
+   else peak=std::max(peak,std::abs(l[i]));
+  }
+ }
+ assert(peak>.01f&&peak<=.16f);
+ engine.transport.stop();
+ puts("PASS: saved post-fader send through Apple Delay returns a channel-isolated tail across callbacks");
+}
+
 static void checkDeviceHistory(NSString *dir,NSString *sample){
  NSDictionary *delay=nil;
  for(NSDictionary *r in success(@{@"op":@"effects"})[@"effects"])
@@ -934,6 +977,7 @@ static void checkDeviceHistory(NSString *dir,NSString *sample){
  finishOperation(beginOperation(@{@"op":@"project-open",@"revision":revision(),@"discard":@YES,@"path":path}));
  assert([order()[1][@"id"] isEqual:first]&&[order()[1][@"bypass"] boolValue]);
  assert([success(read)[@"value"] floatValue]==17);
+ checkDelayReturn(dir,sample,delay);
  puts("PASS: identical AU inserts, reorder, UI bypass, parameter undo, track restore and project recall");
 }
 

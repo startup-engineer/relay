@@ -27,7 +27,7 @@ The [arrangement edit contract](docs/arrangement-edits.md) describes how both ef
 
 ## 2. Device chains and routing
 
-See the [device-chain proposal](docs/device-chains.md) for the signal path, ownership and verification gates.
+Shipped in version 5. See the [device-chain implementation](docs/device-chains.md) for the signal path, ownership and verification gates.
 
 - [Ordered AU effect inserts, bypass and recall](https://github.com/startup-engineer/relay/issues/27)
 - [Latency compensation, sends and returns](https://github.com/startup-engineer/relay/issues/28)
