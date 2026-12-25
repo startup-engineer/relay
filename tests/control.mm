@@ -247,12 +247,41 @@ static void checkRestartFailure(NSString *dir,NSString *sample){
  puts("PASS: stop failure preserves state, restart failure commits open/move/remove/new, GUI and CLI save safely, Play retries");
 }
 
+static void checkMidiLane(NSString *track){
+ auto edit=[&](NSDictionary *fields){
+  NSMutableDictionary *command=[fields mutableCopy];
+  [command addEntriesFromDictionary:@{@"op":@"midi-edit",@"track":track,@"revision":revision()}];
+  return command;
+ };
+ auto add=edit(@{@"action":@"add",@"id":@"a",@"startTick":@0});
+ auto result=success(add);
+ assert([result[@"version"] intValue]==4);
+ rejected(add,@"conflict");
+ success(edit(@{@"action":@"duplicate",@"id":@"a",@"newId":@"b",@"startTick":@7680}));
+ auto before=revision();
+ rejected(edit(@{@"action":@"move",@"id":@"b",@"startTick":@1}));
+ rejected(edit(@{@"action":@"update",@"id":@"a",@"bars":@3}));
+ rejected(edit(@{@"action":@"lane",@"bars":@2}));
+ rejected(@{@"op":@"regions-undo",@"revision":revision()},@"empty_history");
+ assert([before isEqual:revision()]);
+ success(edit(@{@"action":@"move",@"id":@"b",@"startTick":@11520}));
+ success(edit(@{@"action":@"update",@"id":@"b",@"name":@"Later",@"enabled":@NO}));
+ success(edit(@{@"action":@"lane",@"bars":@32,@"loop":@NO}));
+ NSDictionary *lane=trackState(track)[@"clip"];
+ assert([lane[@"placements"] count]==2&&[lane[@"bars"] intValue]==32&&![lane[@"loop"] boolValue]);
+ assert([lane[@"placements"][0][@"enabled"] boolValue]&&[lane[@"placements"][1][@"name"] isEqual:@"Later"]);
+ success(edit(@{@"action":@"delete",@"id":@"b"}));
+ success(@{@"op":@"midi-undo",@"revision":revision()});
+ assert([trackState(track)[@"clip"] isEqual:lane]);
+ puts("PASS: MIDI lane edits, rollback, independent placements and undo");
+}
 static void checkProject(NSString *dir,NSString *sample){
  NSString *path=[dir stringByAppendingPathComponent:@"round trip.relayproject"];
  finishOperation(beginOperation(addSample(sample)));
  NSString *first=projectState()[@"selected"];
  assert([trackState(first)[@"source"] isEqual:sample]&&[trackState(first)[@"kind"] isEqual:@"sample"]);
  checkSampler(first);
+ checkMidiLane(first);
  finishOperation(beginOperation(addSample(sample)));
  NSString *second=projectState()[@"selected"];
  assert(![first isEqual:second]);
@@ -280,6 +309,7 @@ static void checkProject(NSString *dir,NSString *sample){
  finishOperation(beginOperation(@{@"op":@"project-open",@"revision":revision(),@"path":path}));
  assert([activity.stringValue isEqual:@""]&&[projectState()[@"path"] isEqual:path]);
  NSDictionary *state=projectState();
+ assert([trackState(first)[@"clip"][@"placements"] count]==2);
  assert([state[@"tracks"] count]==1&&[state[@"selected"] isEqual:first]&&![state[@"dirty"] boolValue]);
  rejected(@{@"op":@"track-remove",@"track":first,@"revision":old});
  NSDictionary *restored=trackState(first);

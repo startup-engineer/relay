@@ -17,6 +17,7 @@ static constexpr auto sendInstrumentMIDI=MusicDeviceMIDIEvent;
 constexpr unsigned blockLimit=8192;
 struct Track {
  ClipPlayer player;
+ NSString *editingClip=nil; // UI selection by stable placement ID
  NSString *revision=NSUUID.UUID.UUIDString; // Control thread only.
  Instrument instrument;
  NSWindow *window=nil;
@@ -229,8 +230,7 @@ bool setSampler(unsigned i,const SliceMap *map,NSNumber *choke){
 void setClip(unsigned i,NSDictionary *doc){
  require(i<voices.size(),@"Unknown track");
  Clip clip;
- require(decodeClip(doc,clip),@"Invalid clip. Check bounds, same-key overlaps and the 256 note limit.");
- updateTrack(i,@{@"clip":doc});
+ require([project update:i values:@{@"clip":doc?:NSNull.null} preparedClip:&clip],@"Invalid MIDI clip. Check bounds, overlapping placements or notes, and the 256 notes per clip limit.");
  ++voices[i]->laneRevision;
  voices[i]->revision=NSUUID.UUID.UUIDString;
  voices[i]->player.publish(clip);

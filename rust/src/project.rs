@@ -19,7 +19,7 @@ pub enum Error {
 
 #[derive(Clone, Debug)]
 pub struct Pattern {
-    pub bars: u8,
+    pub bars: u32,
     pub looping: bool,
     pub enabled: bool,
     pub notes: Vec<Note>,
@@ -70,7 +70,7 @@ impl Track {
             }
         }
         if let Some(c) = &self.clip {
-            Clip::compile(c.bars, c.looping, c.enabled, &c.notes).map_err(|_| Error::Clip)?;
+            Clip::compile_lane(c.bars, c.looping, c.enabled, &c.notes).map_err(|_| Error::Clip)?;
         }
         Ok(())
     }

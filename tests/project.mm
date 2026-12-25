@@ -27,6 +27,30 @@ static void checkDocuments(){
  }
 }
 
+static void checkPlacements(){
+ RelayProject *p=[RelayProject new];[p add:@"test" kind:@"instrument"];
+ NSMutableArray *parts=[NSMutableArray array];
+ for(unsigned i=0;i<1024;i++){
+  [parts addObject:@{@"id":@(i).stringValue,@"name":@"Test",@"startTick":@(i*2*BeatClock::bar),
+   @"bars":@1,@"enabled":@YES,@"notes":@[@{@"tick":@0,@"duration":@1,@"key":@0,@"velocity":@1}]}];
+ }
+ auto lane=@{@"bars":@2048,@"enabled":@YES,@"loop":@YES,@"placements":parts};
+ assert([p update:0 values:@{@"clip":lane}]);
+ assert([p.formatVersion intValue]==4&&[[RelayProject read:p.document].document isEqual:p.document]);
+ auto before=p.document;
+ parts[1]=parts[0];
+ assert(![p update:0 values:@{@"clip":lane}]&&[p.document isEqual:before]);
+ Clip schedule;assert(decodeClip(p.tracks[0][@"clip"],schedule));
+ ClipPlayer player;player.publish(schedule);
+ BeatClock clock{48000,120};
+ unsigned count=0;
+ auto send=[&](unsigned key,unsigned velocity,unsigned offset){
+  assert(key==0&&velocity==1-count&&offset==count*25);count++;
+ };
+ player.begin({clock.frame(2046*BeatClock::bar),true,true,120},48000,false,send);
+ player.until(64,send);assert(count==2);
+ puts("PASS: 1024 independent MIDI placements, immutable document, long seek and precise release");
+}
 static void checkDenseEdits(){
  RelayProject *p=[RelayProject new];
  [p add:@"test" kind:@"instrument"];
@@ -49,7 +73,7 @@ static void checkDenseEdits(){
 }
 
 int main(){@autoreleasepool{
- checkDocuments();checkDenseEdits();
+ checkDocuments();checkPlacements();checkDenseEdits();
  RelayProject *p=[RelayProject new];
  assert([RelayProject read:p.document]);
  auto a=[p add:@"Serum2" kind:@"instrument"];

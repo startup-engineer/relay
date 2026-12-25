@@ -60,13 +60,15 @@ struct MixChannel {
 -(NSDictionary *)add:(NSString *)source kind:(NSString *)kind;
 -(BOOL)append:(NSDictionary*)row;
 -(BOOL)update:(unsigned)i values:(NSDictionary*)values;
+-(BOOL)update:(unsigned)i values:(NSDictionary*)values preparedClip:(Clip*)out;
 -(void)move:(unsigned)from to:(unsigned)to;
 -(void)remove:(unsigned)i;
+-(NSNumber *)formatVersion;
 -(NSDictionary *)document;
 +(instancetype)read:(NSDictionary *)doc;
 @end
 
-static bool validRow(NSDictionary *t,bool keepClip=false,bool keepRegions=false){
+static bool validRow(NSDictionary *t,Clip &schedule,bool keepClip=false,bool keepRegions=false){
  if(![t isKindOfClass:NSDictionary.class])return false;
  for(NSString *k in @[@"id",@"source",@"name",@"kind"])
   if(![t[k] isKindOfClass:NSString.class]||![t[k] length])return false;
@@ -98,8 +100,12 @@ static bool validRow(NSDictionary *t,bool keepClip=false,bool keepRegions=false)
   }
  }
  if(keepClip||!t[@"clip"])return true;
- Clip clip;
- return decodeClip(t[@"clip"],clip);
+#ifdef RELAY_RUST
+ // commitRow passes these events to the Rust document for validation.
+ return decodeClip(t[@"clip"],schedule,false);
+#else
+ return decodeClip(t[@"clip"],schedule);
+#endif
 }
 
 @implementation RelayProject {
@@ -171,12 +177,13 @@ static bool validRow(NSDictionary *t,bool keepClip=false,bool keepRegions=false)
  return [self append:row]?_tracks.lastObject:nil;
 }
 -(BOOL)append:(NSDictionary*)row{
- if(_tracks.count>=32||!validRow(row)||[[_tracks valueForKey:@"id"] containsObject:row[@"id"]])return NO;
+ Clip schedule;
+ if(_tracks.count>=32||!validRow(row,schedule)||[[_tracks valueForKey:@"id"] containsObject:row[@"id"]])return NO;
  // Freeze nested containers as well as the row (including imported AU state).
  row=CFBridgingRelease(CFPropertyListCreateDeepCopy(nullptr,(__bridge CFPropertyListRef)row,kCFPropertyListImmutable));
  if(!row)return NO;
 #ifdef RELAY_RUST
- if(!commitRow(_core,_tracks.count,row))return NO;
+ if(!commitRow(_core,_tracks.count,row,schedule))return NO;
 #else
  _selected=row[@"id"];
 #endif
@@ -184,6 +191,9 @@ static bool validRow(NSDictionary *t,bool keepClip=false,bool keepRegions=false)
  return YES;
 }
 -(BOOL)update:(unsigned)i values:(NSDictionary*)values{
+ return [self update:i values:values preparedClip:nullptr];
+}
+-(BOOL)update:(unsigned)i values:(NSDictionary*)values preparedClip:(Clip*)out{
  if(i>=_tracks.count||values[@"id"]||values[@"kind"]||values[@"source"])return NO;
  NSMutableDictionary *row=[_tracks[i] mutableCopy];
  for(NSString *key in values){
@@ -194,10 +204,12 @@ static bool validRow(NSDictionary *t,bool keepClip=false,bool keepRegions=false)
  }
  // An omitted clip is unchanged. An explicit null clears it.
  bool keepClip=values[@"clip"]==nil;
- if(!validRow(row,keepClip,!values[@"regions"]))return NO;
+ Clip schedule;
+ if(!validRow(row,schedule,keepClip,!values[@"regions"]))return NO;
 #ifdef RELAY_RUST
- if(!commitRow(_core,i,row,keepClip))return NO;
+ if(!commitRow(_core,i,row,schedule,keepClip))return NO;
 #endif
+ if(out)*out=std::move(schedule);
  NSDictionary *edited=[row copy];
  NSMutableArray *next=[_tracks mutableCopy];next[i]=edited;_tracks=[next copy];
  return YES;
@@ -220,16 +232,20 @@ static bool validRow(NSDictionary *t,bool keepClip=false,bool keepRegions=false)
 #endif
  _tracks=[next copy];
 }
+-(NSNumber *)formatVersion{
+ for(NSDictionary *row in _tracks)if(row[@"clip"][@"placements"])return @4;
+ return self.arrangement?@3:@2;
+}
 -(NSDictionary *)document {
- NSMutableDictionary *doc=[@{@"version":self.arrangement?@3:@2,@"bpm":@(self.bpm),@"tracks":_tracks,@"selected":self.selected} mutableCopy];
+ NSMutableDictionary *doc=[@{@"version":self.formatVersion,@"bpm":@(self.bpm),@"tracks":_tracks,@"selected":self.selected} mutableCopy];
  if(self.arrangement)doc[@"arrangement"]=self.arrangement;
  return [doc copy];
 }
 +(instancetype)read:(NSDictionary *)doc {
- if(![doc isKindOfClass:NSDictionary.class]||!integerIn(doc[@"version"],1,3)||
+ if(![doc isKindOfClass:NSDictionary.class]||!integerIn(doc[@"version"],1,4)||
     ![doc[@"tracks"] isKindOfClass:NSArray.class]||[doc[@"tracks"] count]>32)return nil;
  RelayProject *p=[self new];
- if([doc[@"version"] intValue]==3){
+ if([doc[@"version"] intValue]==3||([doc[@"version"] intValue]==4&&doc[@"arrangement"])){
   if(![doc[@"arrangement"] isKindOfClass:NSDictionary.class])return nil;
   p.arrangement=doc[@"arrangement"];
  }else if(doc[@"arrangement"])return nil;
@@ -238,6 +254,7 @@ static bool validRow(NSDictionary *t,bool keepClip=false,bool keepRegions=false)
   p.bpm=[doc[@"bpm"] unsignedIntValue];
  }
  for(NSDictionary *t in doc[@"tracks"])if(![p append:t]||(t[@"regions"]&&!p.arrangement))return nil;
+ if([doc[@"version"] intValue]<4&&[p.formatVersion intValue]==4)return nil;
  if(p.tracks.count?![[p.tracks valueForKey:@"id"] containsObject:doc[@"selected"]]:![@"" isEqual:doc[@"selected"]])return nil;
  p.selected=doc[@"selected"];return p;
 }

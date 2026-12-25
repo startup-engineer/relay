@@ -6,3 +6,6 @@ publish = false
 
 [lints.rust]
 unsafe_code = "forbid"
+
+[dependencies]
+relay-exchange = { path = "exchange" }

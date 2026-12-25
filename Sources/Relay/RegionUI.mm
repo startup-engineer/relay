@@ -7,13 +7,14 @@ static bool submitRegionEdit(NSDictionary *edit,uint64_t revision,NSNumber *loop
    NSMutableDictionary *q=[@{@"op":@"regions-edit",@"edits":@[edit]} mutableCopy];
    if(loop)q[@"loopFrames"]=loop;
    editRegions(q);
-  }else if(regionHistory.lastObject[@"colors"])editColors(@{@"op":@"colors-undo"});
+  }else if(regionHistory.lastObject[@"midi"])editMidi(@{@"op":@"midi-undo"});
+  else if(regionHistory.lastObject[@"colors"])editColors(@{@"op":@"colors-undo"});
   else editRegions(@{@"op":@"regions-undo"});
   return true;
  }@catch(NSException *e){showIssue(e.reason);NSBeep();return false;}
 }
 static double laneHeight(unsigned i){
- return [engine.project.tracks[i][@"clip"][@"notes"] count]?Layout::row/2.:Layout::row;
+ return hasMidi(engine.project.tracks[i][@"clip"])?Layout::row/2.:Layout::row;
 }
 @implementation ClipLane (RegionEditing)
 -(double)framesPerPoint{
@@ -113,7 +114,10 @@ static double laneHeight(unsigned i){
  auto header=engine.project.arrangement;
  unsigned loop=[header[@"loopFrames"] unsignedIntValue];
  auto point=[self convertPoint:event.locationInWindow fromView:nil];
- if(!engine.voices[_index]->sampler||(t[@"regions"]&&point.y>=laneHeight(_index)))return colorMenu(track,nil,true);
+ if(!engine.voices[_index]->sampler||(t[@"regions"]&&point.y>=laneHeight(_index))){
+  NSMenu *menu=colorMenu(track,nil,true);
+  [self addMidiActions:menu at:point];return menu;
+ }
  unsigned at=0;int edge=0;
  auto r=[self hitRegion:point frame:&at edge:&edge];
  at=snapFrame(at,event.modifierFlags&NSEventModifierFlagOption?0:240,header,engine.project.bpm);
@@ -149,6 +153,7 @@ static double laneHeight(unsigned i){
   [menu addItem:NSMenuItem.separatorItem];
   item(@"Clear Regions and Return to Sampler",@{@"action":@"detach",@"track":track});
  }
+ [self addMidiActions:menu at:point];
  return menu;
 }
 -(void)regionAction:(NSMenuItem*)sender{

@@ -33,6 +33,7 @@ static unsigned trackIndex(NSDictionary *q){
  return unsigned(i);
 }
 #include "ColorControl.mm"
+#include "MidiControl.mm"
 #include "RegionControl.mm"
 static NSDictionary *readTrack(unsigned i,bool includeParameters){
  auto &v=*engine.voices[i];
@@ -91,9 +92,9 @@ static NSDictionary *readProject(){
           @"transport":[status dictionaryWithValuesForKeys:@[@"transportMode",@"transportFrame",@"bar",@"beat",@"tick",@"running"]],
           @"revision":projectRevision(),@"path":currentPath?:@"",@"selected":engine.project.selected,
           @"tracks":rows,@"dirty":@(dirty),@"needsSave":@(needsSavePrompt()),@"bpm":@(engine.project.bpm),
-          @"ppq":@(BeatClock::ppq),@"rate":@(rate),@"version":engine.project.arrangement?@3:@2,
+          @"ppq":@(BeatClock::ppq),@"rate":@(rate),@"version":engine.project.formatVersion,
           @"arrangement":engine.project.arrangement?:NSNull.null,@"regionSelection":regionSelection?:NSNull.null,
-          @"regionUndoDepth":@(regionHistory.count),@"undoKind":regionHistory.count?(regionHistory.lastObject[@"colors"]?@"colors":@"regions"):NSNull.null};
+          @"regionUndoDepth":@(regionHistory.count),@"undoKind":regionHistory.count?(regionHistory.lastObject[@"colors"]?@"colors":regionHistory.lastObject[@"midi"]?@"midi":@"regions"):NSNull.null};
 }
 
 // Keep compact receipts, never snapshots of samples, projects or plug-in state.
@@ -196,7 +197,7 @@ static NSDictionary *fileCommand(NSDictionary *q){
 static id dispatchDesktop(NSDictionary *q){
  NSString *op=textField(q,@"op");
  NSArray *files=@[@"regions-import",@"project-new",@"project-open",@"project-save",@"project-save-as",@"track-add"];
- NSArray *edits=@[@"colors-set",@"colors-undo",@"regions-edit",@"regions-undo",@"track-rename",@"track-remove",@"track-move",@"track-mix",@"sampler-set",@"sampler-preview"];
+ NSArray *edits=@[@"midi-edit",@"midi-undo",@"colors-set",@"colors-undo",@"regions-edit",@"regions-undo",@"track-rename",@"track-remove",@"track-move",@"track-mix",@"sampler-set",@"sampler-preview"];
  NSArray *legacy=@[@"status",@"tracks",@"seek",@"play",@"pause",@"stop",@"tempo",@"panic",@"select",@"clip",@"clip-set",@"clip-double",
                    @"list",@"get",@"set",@"save",@"restore",@"capture",@"quit"];
  if([op isEqual:@"commands"]){
@@ -205,6 +206,7 @@ static id dispatchDesktop(NSDictionary *q){
   return @{@"commands":names,@"async":files,@"requiresRevision":[files arrayByAddingObjectsFromArray:edits],
            @"clipRevision":@[@"clip-set",@"clip-double"],@"version":@1,
            @"uiActions":uiFields(),@"fields":@{@"seek":@[@"tick"],@"regions-import":@[@"path",@"discard?"],@"regions-edit":@[@"edits?",@"loopFrames?",@"gridTicks?"],
+             @"midi-edit":@[@"track",@"action",@"id?",@"newId?",@"name?",@"startTick?",@"bars?",@"notes?",@"enabled?",@"loop?"],@"midi-undo":@[],
              @"colors":@[],@"colors-set":@[@"edits"],@"colors-undo":@[],@"regions-undo":@[],@"ui":@[@"action",@"revision?"],@"project-open":@[@"path",@"discard?"],@"project-new":@[@"discard?"],@"project-save-as":@[@"path"],
              @"track-add":@[@"kind",@"source"],@"track-rename":@[@"track",@"name"],@"track-move":@[@"track",@"index"],
              @"track":@[@"track"],@"track-remove":@[@"track"],@"sampler-preview":@[@"track",@"slice"],
@@ -237,7 +239,8 @@ static id dispatchDesktop(NSDictionary *q){
  expect([projectRevision() isEqual:q[@"revision"]],@"conflict",@"Missing or stale revision. Read project again before editing.");
  expect(![operations.lastObject[@"status"] isEqual:@"pending"],@"busy",@"Wait for the active file operation");
  if([files containsObject:op])return fileCommand(q);
- if([op hasPrefix:@"colors-"])editColors(q);
+ if([op hasPrefix:@"midi-"])editMidi(q);
+ else if([op hasPrefix:@"colors-"])editColors(q);
  else if([op hasPrefix:@"regions-"])editRegions(q);
  else editTrack(q,trackIndex(q));
  return readProject();

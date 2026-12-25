@@ -29,13 +29,13 @@ struct Edge {
     velocity: u8,
 }
 
-/// Fixed-size storage allows replacing a prepared clip without freeing memory.
+/// Immutable sorted edges. Storage is allocated and retired on the control thread.
+#[derive(Clone)]
 pub struct Clip {
     length: u64,
     looping: bool,
     enabled: bool,
-    edges: [Edge; MAX_NOTES * 2],
-    len: usize,
+    edges: Box<[Edge]>,
 }
 
 impl Clip {
@@ -52,8 +52,21 @@ impl Clip {
         if notes.len() > MAX_NOTES {
             return Err(ClipError::TooManyNotes);
         }
+        Self::compile_lane(u32::from(bars), looping, enabled, notes)
+    }
+
+    /// Flattened events from independently validated non-overlapping placements.
+    pub fn compile_lane(
+        bars: u32,
+        looping: bool,
+        enabled: bool,
+        notes: &[Note],
+    ) -> Result<Self, ClipError> {
         let length = u64::from(bars) * BAR;
-        let mut edges = [Edge::default(); MAX_NOTES * 2];
+        if length == 0 || length > u64::from(u32::MAX) {
+            return Err(ClipError::InvalidBars);
+        }
+        let mut edges = vec![Edge::default(); notes.len() * 2].into_boxed_slice();
         for (pair, &note) in edges.chunks_exact_mut(2).zip(notes) {
             let Note {
                 tick,
@@ -95,7 +108,6 @@ impl Clip {
             looping,
             enabled,
             edges,
-            len,
         })
     }
 }
@@ -152,11 +164,11 @@ impl ClipPlayer {
         mut emit: impl FnMut(Event),
     ) -> Schedule<'_> {
         // An edit to an empty clip must still drain the previous held notes.
-        if self.clip.len == 0 && !self.changed {
+        if self.clip.edges.is_empty() && !self.changed {
             return Schedule(self);
         }
         let clip = &self.clip;
-        let clock = if block.running && !panic && clip.enabled && clip.len != 0 {
+        let clock = if block.running && !panic && clip.enabled && !clip.edges.is_empty() {
             BeatClock::new(rate, block.bpm)
         } else {
             None
@@ -193,8 +205,9 @@ impl ClipPlayer {
             } else {
                 0
             };
-            let next =
-                clip.edges[..clip.len].partition_point(|edge| u64::from(edge.tick) < first - base);
+            let next = clip
+                .edges
+                .partition_point(|edge| u64::from(edge.tick) < first - base);
             Cursor {
                 clock,
                 base,
@@ -214,7 +227,7 @@ impl ClipPlayer {
             .drained_to
             .max(cursor.start.saturating_add(u64::from(exclusive)));
         loop {
-            if cursor.next == self.clip.len {
+            if cursor.next == self.clip.edges.len() {
                 if !self.clip.looping {
                     return;
                 }

@@ -13,7 +13,7 @@ struct ProjectRow {
  bool mute,solo,sample;
  uint8_t root;
  bool loopEnabled,choke;
- uint8_t bars;
+ uint32_t bars;
  bool looping,enabled;
 };
 static_assert(sizeof(ProjectNote)==12&&sizeof(ProjectRow)==112);
@@ -35,13 +35,12 @@ static ProjectSpan<char> projectText(NSString *s){
 }
 // Rust accepts the exact values or rejects the whole edit. The immutable
 // input doubles as the UI snapshot and retains opaque plug-in fields.
-static bool commitRow(RustProject *project,NSUInteger index,NSDictionary *input,bool keepClip=false){
+static bool commitRow(RustProject *project,NSUInteger index,NSDictionary *input,const Clip &schedule,bool keepClip=false){
  ProjectRow r{};
  r.id=projectText(input[@"id"]);r.name=projectText(input[@"name"]);r.source=projectText(input[@"source"]);
  r.gain=[input[@"gain"] doubleValue];r.pan=[input[@"pan"] doubleValue];
  r.mute=[input[@"mute"] boolValue];r.solo=[input[@"solo"] boolValue];
  double cuts[33];
- ProjectNote notes[Clip::limit];
  r.sample=[input[@"kind"] isEqual:@"sample"];
  if(r.sample){
   NSArray *edges=input[@"cuts"]?:@[@0,@1];
@@ -52,14 +51,9 @@ static bool commitRow(RustProject *project,NSUInteger index,NSDictionary *input,
  }
  NSDictionary *clip=keepClip?nil:input[@"clip"];
  if(clip){
-  r.bars=[clip[@"bars"] unsignedCharValue];
-  r.looping=[clip[@"loop"] boolValue];r.enabled=[clip[@"enabled"] boolValue];
-  NSUInteger n=0;
-  for(NSDictionary *note in clip[@"notes"]){
-   notes[n++]={[note[@"tick"] unsignedIntValue],[note[@"duration"] unsignedIntValue],
-               [note[@"key"] unsignedCharValue],[note[@"velocity"] unsignedCharValue]};
-  }
-  r.notes={notes,n};
+  r.bars=schedule.length/BeatClock::bar;
+  r.looping=schedule.loop;r.enabled=schedule.enabled;
+  r.notes={schedule.notes.data(),schedule.size};
  }
  return relay_project_put(project,index,&r,keepClip);
 }

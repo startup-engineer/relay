@@ -16,6 +16,7 @@ root = Path(os.environ.get("RELAY_HOME", base / ".local" / "session")).absolute(
 # Entries name wire fields in positional order. A patch adds top-level fields.
 arguments = {
     "commands": "", "project": "", "track": "track", "operation": "operation",
+    "midi-edit": "track revision patch", "midi-undo": "revision",
     "colors": "", "colors-set": "revision patch", "colors-undo": "revision",
     "regions-import": "revision path", "regions-edit": "revision patch", "regions-undo": "revision",
     "project-new": "revision", "project-open": "revision path",

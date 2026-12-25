@@ -1,7 +1,7 @@
 //! Control-only compilation and a separate audio endpoint per track.
 //! Send is synchronous and must never reenter the player or unwind.
 use relay_engine::{
-    clip::{clip_channel, Clip, ClipPublisher, Note, PublishedPlayer, MAX_NOTES},
+    clip::{clip_channel, Clip, ClipPublisher, Note, PublishedPlayer},
     Block,
 };
 use std::ffi::c_void;
@@ -37,21 +37,25 @@ pub unsafe extern "C" fn relay_clip_destroy(channel: Channel) {
 #[no_mangle]
 pub unsafe extern "C" fn relay_clip_compile(
     publisher: Option<&mut ClipPublisher>,
-    bars: u8,
+    bars: u32,
     looping: bool,
     enabled: bool,
     notes: *const Note,
     count: usize,
 ) -> bool {
-    if notes.is_null() || count > MAX_NOTES {
+    if count > isize::MAX as usize / size_of::<Note>() || (count != 0 && notes.is_null()) {
         return false;
     }
-    let notes = unsafe { std::slice::from_raw_parts(notes, count) };
-    let Ok(clip) = Clip::compile(bars, looping, enabled, notes) else {
+    let notes = if count == 0 {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(notes, count) }
+    };
+    let Ok(clip) = Clip::compile_lane(bars, looping, enabled, notes) else {
         return false;
     };
     if let Some(tx) = publisher {
-        tx.publish(&clip);
+        tx.publish_owned(clip);
     }
     true
 }

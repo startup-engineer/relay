@@ -17,6 +17,7 @@ static NSDictionary *clipCommand(NSDictionary *q){
  NSDictionary *value=q[@"clip"];
  if([op isEqual:@"clip-double"]){
   NSDictionary *old=state[@"clip"];
+  require(!old[@"placements"],@"Use midi-edit duplicate for arranged clips");
   int bars=[old[@"bars"] intValue];
   NSArray *notes=old[@"notes"];
   require(bars<=8&&notes.count<=Clip::limit/2,@"Doubling would exceed the clip limit");
@@ -28,7 +29,7 @@ static NSDictionary *clipCommand(NSDictionary *q){
   }
   NSMutableDictionary *d=[old mutableCopy];d[@"bars"]=@(bars*2);d[@"notes"]=[all copy];value=[d copy];
  }
- engine.setClip(unsigned(i),value);
- changed(@"Agent   /   Updated MIDI clip");[roll bind];
+ require([value isKindOfClass:NSDictionary.class],@"Provide a MIDI clip");
+ commitMidi(unsigned(i),value,engine.voices[i]->editingClip);[roll bind];
  return clipState(unsigned(i));
 }

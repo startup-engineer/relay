@@ -74,6 +74,7 @@ static Monitor *masterMeter;
 #include "Motion.mm"
 #include "Arrangement.mm"
 #include "SliceEditor.mm"
+static void commitMidi(unsigned i,NSDictionary *lane,NSString *focus,bool undo=false);
 #include "PianoRoll.mm"
 #include "Diagnostics.mm"
 @interface Studio:NSObject<NSApplicationDelegate,NSWindowDelegate>{
@@ -209,6 +210,7 @@ static void finishSave(NSString *path,NSData *data){
 #include "AgentControl.mm"
 #include "ColorUI.mm"
 #include "RegionUI.mm"
+#include "MidiUI.mm"
 static void redrawTheme(NSView *view){
  if([view isKindOfClass:RelayLabel.class]){
   RelayLabel *field=(RelayLabel*)view;
