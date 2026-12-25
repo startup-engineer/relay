@@ -27,6 +27,14 @@ static NSTextField *label(NSView *v,NSString *text,NSRect r,int size,unsigned co
 static constexpr unsigned mint=RelayStyle::Note,white=RelayStyle::Text,dim=RelayStyle::Secondary,bg=RelayStyle::Surface;
 static NSTextField *activity,*masterLabel,*titleLabel;
 static NSWindow *mainWindow;
+static NSTextField *issueLabel;
+static double issueUntil;
+static void showIssue(NSString *message){
+ activity.stringValue=message;
+ issueLabel.stringValue=message;issueLabel.toolTip=message;
+ issueLabel.hidden=NO;titleLabel.hidden=YES;
+ issueUntil=CACurrentMediaTime()+4;
+}
 static RelayButton *themeKey,*followKey,*closeEditor;
 static NSPopUpButton *picker;
 static NSString *currentPath,*savedSelection;
@@ -67,9 +75,12 @@ static Monitor *masterMeter;
 #include "Arrangement.mm"
 #include "SliceEditor.mm"
 #include "PianoRoll.mm"
+#include "Diagnostics.mm"
 @interface Studio:NSObject<NSApplicationDelegate,NSWindowDelegate>{
  TransportClock *clockLabel;
- NSTextField *counts,*load,*speed;
+ NSTextField *speed;
+ MidiIndicator *midiLight;
+ Diagnostics *diagnostics;
  double nextMeterUpdate;
 }
 -(void)refresh;
@@ -207,6 +218,13 @@ static void redrawTheme(NSView *view){
  for(NSView *child in view.subviews)redrawTheme(child);
 }
 @implementation Studio
+-(void)showDiagnostics:(id)sender{
+ if(diagnostics.shown){[diagnostics performClose:sender];return;}
+ diagnostics.appearance=mainWindow.appearance;
+ redrawTheme(diagnostics.contentViewController.view);
+ [diagnostics refreshStats];
+ [diagnostics showRelativeToRect:midiLight.bounds ofView:midiLight preferredEdge:NSRectEdgeMaxY];
+}
 -(void)sequence:(id)sender{presentEditor(sender!=samplerTab);}
 -(void)panic:(id)sender{stopNotes();}
 // Recreate views only when the track list changes.
@@ -497,6 +515,7 @@ static void discoverInstruments(NSPopUpButton *menu){
  header=[[TransportPanel alloc]initWithFrame:NSMakeRect(0,0,width,64)];[v addSubview:header];
  label(header,@"Relay",NSMakeRect(47,19,69,28),19,graphite).font=RelayStyle::plex(19,true);
  titleLabel=label(header,@"",NSMakeRect(123,23,266,22),13,graphite);titleLabel.font=RelayStyle::plex(13);
+ issueLabel=label(header,@"",NSMakeRect(123,23,298,22),12,graphite);issueLabel.hidden=YES;
  clockLabel=[[TransportClock alloc]initWithFrame:NSMakeRect(519,12,132,40)];
  clockLabel.position=@"001.1.000";[header addSubview:clockLabel];
  constexpr RelayKey roles[]={RelayKey::Play,RelayKey::Pause,RelayKey::Stop};
@@ -531,22 +550,24 @@ static void discoverInstruments(NSPopUpButton *menu){
   key.toolTip=(@[@"Zoom out",@"Fit entire arrangement",@"Zoom in"])[i];
   key.accessibilityLabel=key.toolTip;
  }
- scroll=[[TrackList alloc]initWithFrame:NSMakeRect(0,top,width,height-top-324)];
+ scroll=[[TrackList alloc]initWithFrame:NSMakeRect(0,top,width,height-top-editorHeight)];
  scroll.hasHorizontalScroller=NO;
  scroll.horizontalScrollElasticity=NSScrollElasticityNone;
  scroll.verticalScrollElasticity=NSScrollElasticityNone;
  scroll.drawsBackground=NO;scroll.hasVerticalScroller=NO;[v addSubview:scroll];
- editorPanel=[[SliceEditor alloc]initWithFrame:NSMakeRect(0,height-323,width,287)];
+ editorPanel=[[SliceEditor alloc]initWithFrame:NSMakeRect(0,height-editorHeight,width,editorHeight)];
  editorPanel.wantsLayer=YES;editorPanel.layer.backgroundColor=ink(paper).CGColor;
  roll=[[PianoRoll alloc]initWithFrame:editorPanel.frame];
  [v addSubview:roll];
  [editorPanel prepareControls];
  [v addSubview:editorPanel];
- counts=label(v,@"",NSMakeRect(12,height-26,221,20),11,muted);
- activity=label(v,@"Session ready",NSMakeRect(238,height-27,571,20),12,graphite);
- load=label(v,@"",NSMakeRect(811,height-27,231,20),12,muted);
- load.alignment=NSTextAlignmentRight;
- load.toolTip=@"Average render time as a fraction of buffer duration. Overruns since launch.";
+ diagnostics=[Diagnostics new];
+ midiLight=[[MidiIndicator alloc]initWithFrame:NSMakeRect(679,16,32,32)];
+ midiLight.bordered=NO;midiLight.title=@"";
+ midiLight.toolTip=@"MIDI input · Click for diagnostics";
+ midiLight.accessibilityLabel=@"MIDI input and diagnostics";
+ midiLight.target=self;midiLight.action=@selector(showDiagnostics:);
+ [header addSubview:midiLight];
  [studio refresh];
  startDisplayLink(ruler,self,@selector(display:));
 }
@@ -566,14 +587,15 @@ static void discoverInstruments(NSPopUpButton *menu){
   if(!roll.hidden)[roll showTick:tick atTime:now];
   if(!editorPanel.hidden)[editorPanel showFrame:frame];
 
+  [midiLight tick:now];
+  [diagnostics tick:now];
+  if(issueUntil&&now>=issueUntil){
+   issueUntil=0;issueLabel.hidden=YES;titleLabel.hidden=NO;
+  }
   // Text and meters need fewer redraws than cursors.
   if(now<nextMeterUpdate)return;
   nextMeterUpdate=now+.06;
-  auto overruns=renderStats.overruns.load();
-  updateLabel(load,[NSString stringWithFormat:@"DSP  %.1f%%     /     %llu overruns",renderStats.loadPermille.load()/10.,overruns]);
-  if(overruns&&![load.textColor isEqual:ink(0xac4011)])load.textColor=ink(0xac4011);
   if(!editorPanel.hidden)[editorPanel tick];
-  auto box=input.selected.load()?&engine.current()->port:nullptr;
   auto pos=clock.position(uint64_t(frame));
   if(!roll.hidden)[roll showPosition:pos];
   NSString *position=[NSString stringWithFormat:@"%03llu.%u.%03u",pos.bar,pos.beat,pos.tick];
@@ -581,7 +603,6 @@ static void discoverInstruments(NSPopUpButton *menu){
    clockLabel.position=position;clockLabel.needsDisplay=YES;
   }
   updateLabel(speed,[NSString stringWithFormat:@"%u BPM",engine.transport.bpm()]);
-  updateLabel(counts,box?[NSString stringWithFormat:@"MIDI   %u on   /   %u off",box->on.load(),box->off.load()]:@"No MIDI target");
   NSString *audioMessage=nil;
   if(startingDevices)audioMessage=@"Connecting audio…";
   else if(engine.audio.restartError)audioMessage=@"Audio offline · Play to retry";
@@ -667,6 +688,9 @@ static int desktopMain(){
  [edit.submenu addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
  [edit.submenu addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
  [edit.submenu addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
+ NSMenu *view=[[NSMenu alloc]initWithTitle:@"View"];
+ [menu addItemWithTitle:@"View" action:NULL keyEquivalent:@""].submenu=view;
+ [view addItemWithTitle:@"Diagnostics" action:@selector(showDiagnostics:) keyEquivalent:@"i"].target=studio;
  NSApp.mainMenu=menu;
  startDevices();
  double start=CACurrentMediaTime();

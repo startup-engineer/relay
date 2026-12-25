@@ -10,7 +10,7 @@ static bool submitRegionEdit(NSDictionary *edit,uint64_t revision,NSNumber *loop
   }else if(regionHistory.lastObject[@"colors"])editColors(@{@"op":@"colors-undo"});
   else editRegions(@{@"op":@"regions-undo"});
   return true;
- }@catch(NSException *e){activity.stringValue=e.reason;NSBeep();return false;}
+ }@catch(NSException *e){showIssue(e.reason);NSBeep();return false;}
 }
 static double laneHeight(unsigned i){
  return [engine.project.tracks[i][@"clip"][@"notes"] count]?Layout::row/2.:Layout::row;
@@ -56,7 +56,7 @@ static double laneHeight(unsigned i){
 -(void)dragRegion:(NSEvent*)event{
  if(documentRevision!=dragRevision||![dragSource[@"id"] isEqual:regionSelection[@"region"]]||
     ![regionSelection[@"track"] isEqual:engine.project.tracks[_index][@"id"]]){
-  dragSource=nil;pendingEdit=nil;self.needsDisplay=YES;activity.stringValue=@"Selection changed. Drag again.";return;
+  dragSource=nil;pendingEdit=nil;self.needsDisplay=YES;showIssue(@"Selection changed. Drag again.");return;
  }
  double dx=[self convertPoint:event.locationInWindow fromView:nil].x-downX;
  if(!pendingEdit&&fabs(dx)<2)return;

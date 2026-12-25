@@ -255,7 +255,7 @@ static RelayButton *editorSwitch,*samplerTab;
 @end
 // Keep the sequencer and waveform editor bound to the same selected track.
 static void presentEditor(bool notes,bool collapsed=false){
- CGFloat height=NSHeight(mainWindow.contentView.bounds)-Layout::top-(collapsed?36:324);
+ CGFloat height=NSHeight(mainWindow.contentView.bounds)-Layout::top-(collapsed?0:Layout::editorHeight);
  if(scroll&&height>0&&height!=NSHeight(scroll.frame)){
   [scroll setFrameSize:NSMakeSize(Layout::width,height)];
   [scroll.documentView setFrameSize:NSMakeSize(Layout::width,std::max(height,double(scroll.rows.count*Layout::row)))];
