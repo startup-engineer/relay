@@ -82,7 +82,11 @@ with tempfile.TemporaryDirectory() as tmp:
     selection = {"tracks": ["a", "b"], "startTick": 0, "endTick": 3840}
     check(["return-add", "0001", "Echo"], [({"op": "return-add", **rev, "name": "Echo"}, rev)])
     check(["effects"], [({"op": "effects"}, rev)])
-    check(["device", "t", "fx"], [({"op": "device", "track": "t", "device": "fx"}, rev)])
+    device = {"op": "device", "track": "t", "device": "fx"}
+    for status in (0, -10863):
+        state = {**rev, "id": "fx", "error": status}
+        assert check(["device", "t", "fx"], [(device, state)]) == state
+    check(["device", "t", "fx"], [(device, {"error": "Unknown device"})], error="host_error")
     check(["device-edit", "t", "0001", '{"action":"remove","device":"fx"}'],
           [({"op": "device-edit", "track": "t", **rev, "action": "remove", "device": "fx"}, rev)])
     check(["range-state"], [({"op": "range-state"}, rev)])
