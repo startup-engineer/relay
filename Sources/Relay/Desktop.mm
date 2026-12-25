@@ -207,7 +207,7 @@ struct ProjectOpen {
 static void installProject(PreparedProject &media,uint64_t expectedRevision){
  require(expectedRevision==documentRevision,@"The session changed during loading. Open the project again to continue.");
  engine.installGraph(media.project,media.staged);
- auditionLoop=nil;
+ auditionLoop=nil;lastRecording.reset();
  history.reset();regionSelection=nil;clipCue={};clearRange();
  ++documentRevision;
 }

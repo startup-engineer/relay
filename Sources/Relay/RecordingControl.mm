@@ -1,8 +1,17 @@
 #include "TakePlacement.h"
+#include "TakeMerge.h"
 
-static void startRecording(NSString *client){
+static NSString *checkedRecordMode(NSDictionary *q){
+ NSString *value=textField(q,@"mode");
+ require([@[@"overdub",@"replace",@"protect"] containsObject:value],@"Choose overdub, replace or protect");
+ return value;
+}
+
+static void startRecording(NSDictionary *q,NSString *client){
  expect(!recording,@"busy",@"Finish or discard the current take first");
- require(!auditionLoop,@"Turn off range loop before recording a linear take");
+ NSString *mode=q[@"mode"]?checkedRecordMode(q):recordMode;
+ require(!auditionLoop||![mode isEqual:@"protect"],@"Choose overdub or replace to record a loop");
+ if(q[@"loopId"])expect([q[@"loopId"] isEqual:auditionLoop[@"selectionId"]],@"conflict",@"Read range-state again");
  expect(canStartImport()&&!mainWindow.attachedSheet,@"busy",@"Wait for loading or file selection");
  NSMutableDictionary *destinations=[NSMutableDictionary dictionary];
  for(unsigned i=0;i<engine.voices.size();++i)if(trackArmed(i))
@@ -13,10 +22,20 @@ static void startRecording(NSString *client){
  next->destinations=[destinations copy];next->client=client;
  next->initialDrops=input.drops.load();
  require(next->capture.tape.begin(rate,engine.transport.bpm(),0),@"Unable to prepare MIDI take");
+ next->mode=mode;
  auto *capture=&next->capture;
+ BeatClock clock{rate,double(engine.transport.bpm())};
+ if(auditionLoop){
+  next->loopStart=[auditionLoop[@"startTick"] unsignedIntValue];
+  next->loopEnd=[auditionLoop[@"endTick"] unsignedIntValue];
+  require(capture->tape.setLoop(next->loopStart,next->loopEnd),@"Invalid MIDI recording loop");
+ }
+ auto from=clock.frame(next->loopStart),to=clock.frame(next->loopEnd);
  publishArrangement([&]() noexcept {
   engine.capture=capture;
-  if(!engine.transport.running())engine.transport.play();
+  auto cursor=engine.transport.position();
+  if(to&&(cursor<from||cursor>=to))engine.transport.playFrom(from);
+  else if(!engine.transport.running())engine.transport.play();
  });
  recording=std::move(next);
  ++documentRevision;
@@ -47,16 +66,23 @@ static void commitRecording(NSDictionary *q,bool initial){
   if([q[@"atCursor"] boolValue])
    start=llround(BeatClock{rate,double(engine.transport.bpm())}.tick(engine.transport.position()));
  }
- auto parts=TakePlacement::segments(tape,start,tape.lengthTicks());
+ // Relocating a pending performance writes every pass in order into
+ // empty space. Never apply replace to a different range implicitly.
+ bool protect=[take.mode isEqual:@"protect"]||q[@"startTick"]||[q[@"atCursor"] boolValue];
+ NSArray *parts=protect?TakePlacement::segments(tape,start,tape.lengthTicks()):nil;
  NSMutableDictionary *changes=[NSMutableDictionary dictionary];
  for(NSString *key in take.destinations){
   unsigned i=trackIndex(@{@"track":key});
   if(initial)expect([take.destinations[key] isEqual:engine.voices[i]->revision],@"conflict",
                     @"MIDI changed while recording. Review the destination and retry.");
-  changes[key]=@{@"clip":TakePlacement::lane(engine.project.tracks[i],parts)};
+  NSDictionary *row=engine.project.tracks[i];
+  NSDictionary *lane=protect?TakePlacement::lane(row,parts):
+    TakeMerge::lane(row,tape,start,tape.lengthTicks(),take.loopStart,take.loopEnd,[take.mode isEqual:@"overdub"]);
+  if(lane!=row[@"clip"]&&![lane isEqual:row[@"clip"]])changes[key]=@{@"clip":lane?:NSNull.null};
  }
- commitRange(changes,{take.client},true);
- recording.reset();
+ if(changes.count)commitRange(changes,{take.client},true);
+ else ++documentRevision;
+ lastRecording=std::move(recording);
 }
 
 static void finishRecording(RelayKey transport=RelayKey::Record){
@@ -78,10 +104,15 @@ static void stopRecordingForTransport(RelayKey key){
 static NSDictionary *recordCommand(NSDictionary *q,NSString *client){
  NSString *op=q[@"op"];
  bool retry=[op isEqual:@"record-commit"];
- checkFields(q,retry?@[@"atCursor",@"startTick"]:@[]);
+ bool start=[op isEqual:@"record-start"],mode=[op isEqual:@"record-mode"];
+ checkFields(q,retry?@[@"atCursor",@"startTick"]:start?@[@"mode",@"loopId"]:mode?@[@"mode"]:@[]);
  require(!q[@"track"],@"Use track-arm to choose recording destinations");
  @try{
-  if([op isEqual:@"record-start"])startRecording(client);
+  if(mode){
+   expect(!recording,@"busy",@"Finish the current take before changing recording mode");
+   NSString *value=checkedRecordMode(q);
+   if(![recordMode isEqual:value]){recordMode=[value copy];++documentRevision;}
+  }else if(start)startRecording(q,client);
   else if([op isEqual:@"record-cancel"]){
    require(recording!=nullptr,@"No take to discard");
    if(isRecording())detachRecording();else ++documentRevision;

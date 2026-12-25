@@ -32,7 +32,8 @@ arguments = {
     "automation-targets": "track patch", "automation-edit": "track revision patch",
     "automation-reset": "track revision",
     "send-set": "track revision patch",
-    "record-state": "", "record-start": "revision", "record-stop": "revision",
+    "record-mode": "revision mode", "record-take": "",
+    "record-state": "", "record-start": "revision patch", "record-stop": "revision",
     "record-cancel": "revision", "record-commit": "revision patch",
     "track-arm": "track revision patch",
     "track-mix": "track revision patch", "sampler-set": "track revision patch",
@@ -121,7 +122,7 @@ def command(op, args):
     if discard:
         args = args.copy()
         args.remove("--discard")
-    if (op == "record-commit" and len(args) == 1) or (op == "device" and len(args) == 2) or (op == "automation-targets" and len(args) == 1):
+    if (op in ("record-start", "record-commit") and len(args) == 1) or (op == "device" and len(args) == 2) or (op == "automation-targets" and len(args) == 1):
         args = [*args, "{}"]
     fields = arguments[op].split()
     if len(args) != len(fields):

@@ -26,7 +26,7 @@ static id externalCommand(NSDictionary *q){
   }
   id result=dispatchDesktop(q,client);
   NSString *op=q[@"op"];
-  static NSSet *reads=[NSSet setWithArray:@[@"commands",@"record-state",@"effects",@"device",@"range-state",@"range-preview",@"control-state",@"colors",@"project",@"track",@"operation",
+  static NSSet *reads=[NSSet setWithArray:@[@"commands",@"record-take",@"record-state",@"effects",@"device",@"range-state",@"range-preview",@"control-state",@"colors",@"project",@"track",@"operation",
                                          @"automation-targets",@"status",@"tracks",@"clip",@"list",@"get"]];
   if([reads containsObject:op]||([op isEqual:@"ui"]&&[q[@"action"] isEqual:@"state"]))return result;
   NSDictionary *response=[result isKindOfClass:NSDictionary.class]?result:nil;

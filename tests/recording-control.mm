@@ -49,6 +49,41 @@ static void checkRecording(NSString *dir,NSString *sample){
  auto selection=success(@{@"op":@"range-select",@"revision":revision(),@"tracks":@[a],@"startTick":@0,@"endTick":@3840});
  NSString *token=selection[@"rangeSelection"][@"selectionId"];
  success(@{@"op":@"range-loop",@"revision":revision(),@"selectionId":token,@"enabled":@YES});
+ // An interior start is a partial first pass. Both armed tracks receive
+ // one copy of each physical note, never the preview of a previous pass.
+ rejected(@{@"op":@"record-mode",@"mode":@"bogus",@"revision":revision()},@"invalid_request");
+ rejected(@{@"op":@"record-start",@"loopId":@"stale",@"revision":revision()},@"conflict");
+ success(@{@"op":@"record-mode",@"mode":@"overdub",@"revision":revision()});
+ success(@{@"op":@"seek",@"tick":@3600});
+ success(cmd(@"record-start"));
+ rejected(@{@"op":@"record-mode",@"mode":@"replace",@"revision":revision()},@"busy");
+ rejected(@{@"op":@"range-loop",@"revision":revision(),@"selectionId":token,@"enabled":@NO},@"busy");
+ block(0x20903452);block(0x20803400);
+ for(unsigned n=0;n<100&&engine.transport.position()>BeatClock{rate,double(engine.transport.bpm())}.frame(3000);++n)block();
+ block(0x20903c60);block(0x20803c00);
+ assert([success(@{@"op":@"record-state"})[@"recording"][@"pass"] intValue]==2);
+ success(cmd(@"record-stop"));
+ NSDictionary *last=success(@{@"op":@"record-take"})[@"take"];
+ assert([last[@"passes"] intValue]==2&&[last[@"startTick"] intValue]==3600&&[last[@"notes"] count]==2);
+ for(NSString *key in @[a,b]){
+  NSArray *notes=trackState(key)[@"clip"][@"placements"][0][@"notes"];
+  assert(notes.count==2&&[notes[0][@"key"] intValue]==60&&[notes[1][@"key"] intValue]==52);
+ }
+ auto layered=engine.project.document;
+ success(cmd(@"project-undo"));assert([engine.project.document isEqual:before]);
+ success(cmd(@"project-redo"));assert([engine.project.document isEqual:layered]);
+ success(@{@"op":@"record-mode",@"mode":@"replace",@"revision":revision()});
+ success(@{@"op":@"seek",@"tick":@3840});
+ success(cmd(@"record-start"));
+ block(0x20903655);block(0x20803600);block();block();
+ success(cmd(@"record-stop"));
+ for(NSString *key in @[a,b]){
+  NSArray *notes=trackState(key)[@"clip"][@"placements"][0][@"notes"];
+  assert(notes.count==2&&[notes[0][@"key"] intValue]==54&&[notes[1][@"key"] intValue]==52);
+ }
+ success(cmd(@"project-undo"));success(cmd(@"project-undo"));
+ assert([engine.project.document isEqual:before]);
+ success(@{@"op":@"record-mode",@"mode":@"protect",@"revision":revision()});
  rejected(cmd(@"record-start"),@"invalid_request");
  success(@{@"op":@"range-loop",@"revision":revision(),@"selectionId":token,@"enabled":@NO});
  success(@{@"op":@"seek",@"tick":@960});
@@ -98,6 +133,7 @@ static void checkRecording(NSString *dir,NSString *sample){
  assert(hasPendingTake()&&[engine.project.document isEqual:concurrent]);
  success(cmd(@"record-cancel"));success(cmd(@"project-undo"));
  assert([engine.project.document isEqual:placed]);
+ success(@{@"op":@"record-mode",@"mode":@"replace",@"revision":revision()});
  NSString *path=[dir stringByAppendingPathComponent:@"recorded.relayproject"];
  finishOperation(beginOperation(@{@"op":@"project-save-as",@"path":path,@"revision":revision()}));
  finishOperation(beginOperation(@{@"op":@"project-open",@"path":path,@"revision":revision(),@"discard":@YES}));

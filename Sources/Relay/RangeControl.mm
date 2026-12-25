@@ -66,6 +66,8 @@ static void startAudition(){
 }
 
 static void rangeAction(NSString *action){
+ if(isRecording()&&([action isEqual:@"loop"]||([action isEqual:@"clear"]&&auditionLoop)))
+  expect(false,@"busy",@"Finish recording before changing the loop");
  expect(!fileOperationPending(),@"busy",@"Wait for the active file operation");
  if([action isEqual:@"clear"]){clearAudition();clearRange();return;}
  if([action isEqual:@"loop"]){
@@ -88,6 +90,7 @@ static NSDictionary *rangeCommand(NSDictionary *q,NSString *client){
   return rangeState();
  }
  if([op isEqual:@"range-loop"]){
+  expect(!isRecording(),@"busy",@"Finish recording before changing the loop");
   checkFields(q,@[@"enabled",@"selectionId"]);
   require(clipFlag(q[@"enabled"]),@"Expected boolean enabled");
   bool enable=[q[@"enabled"] boolValue];
