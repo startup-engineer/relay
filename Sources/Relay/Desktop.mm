@@ -172,7 +172,7 @@ static id legacyCommand(NSDictionary *q,NSString *client=nil){
    // value happens to match. Other tracks and independent edits stay valid.
    for(NSUInteger i=history.undo.count;i>0;--i){
     auto step=history.undo[i-1];
-    if([step.kind isEqual:@"parameter"]&&[step.patch[@"track"] isEqual:engine.project.selected])
+    if([step.kind isEqual:@"parameter"]&&![step.patch[@"device"] length]&&[step.patch[@"track"] isEqual:engine.project.selected])
      history.remove(history.undo,i-1);
    }
    changed(@"Agent restored a track snapshot");
@@ -185,7 +185,7 @@ static bool needsSavePrompt(){
  if(dirty)return true;
  if(!engine.voices.size())return false;
  if(!currentPath||![engine.project.selected isEqual:savedSelection])return true;
- for(unsigned i=0;i<engine.voices.size();i++)if(engine.voices[i]->instrument.unit)return true;
+ for(unsigned i=0;i<engine.voices.size();i++)if(engine.voices[i]->instrument.unit||!engine.voices[i]->rack.devices.empty())return true;
  return false;
 }
 // Keep presentation work out of the media loader. Page images are optional
@@ -217,12 +217,14 @@ static void finishSave(NSString *path,NSData *data){
  titleLabel.stringValue=path.lastPathComponent.stringByDeletingPathExtension;
  activity.stringValue=@"Project saved";
 }
+static void refreshDevices();
 #include "AgentControl.mm"
 #include "ColorUI.mm"
 #include "SendUI.mm"
 #include "RegionUI.mm"
 #include "MidiUI.mm"
 #include "RangeUI.mm"
+static void refreshDevices(){}
 static void redrawTheme(NSView *view){
  if([view isKindOfClass:RelayLabel.class]){
   RelayLabel *field=(RelayLabel*)view;

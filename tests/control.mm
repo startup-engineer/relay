@@ -865,6 +865,56 @@ static void checkParameterHistory(){
  puts("PASS: Apple AU parameter history, override membership, focus, native edits and preset boundary");
 }
 
+static void checkDeviceHistory(NSString *dir,NSString *sample){
+ NSDictionary *delay=nil;
+ for(NSDictionary *r in success(@{@"op":@"effects"})[@"effects"])
+  if([r[@"subtype"] unsignedIntValue]==kAudioUnitSubType_Delay&&
+     [r[@"manufacturer"] unsignedIntValue]==kAudioUnitManufacturer_Apple)delay=r;
+ if(!delay){puts("SKIP: system delay unavailable");return;}
+ finishOperation(beginOperation(@{@"op":@"project-new",@"discard":@YES,@"revision":revision()}));
+ finishOperation(beginOperation(addSample(sample)));
+ NSString *track=engine.project.selected;
+ auto edit=[&](NSString *action,NSString *device,NSDictionary *options){
+  NSMutableDictionary *q=[options mutableCopy];
+  q[@"op"]=@"device-edit";q[@"action"]=action;q[@"track"]=track;q[@"revision"]=revision();q[@"device"]=device;
+  return [q copy];
+ };
+ auto undo=[](){return @{@"op":@"project-undo",@"revision":revision()};};
+ auto redo=[](){return @{@"op":@"project-redo",@"revision":revision()};};
+ auto order=[&]()->NSArray *{return trackState(track)[@"inserts"];};
+ for(int i=0;i<2;i++)finishOperation(beginOperation(edit(@"add",nil,delay)));
+ assert(order().count==2&&[engine.project.formatVersion isEqual:@5]);
+ NSString *first=order()[0][@"id"];
+ auto handle=engine.current()->rack.devices[0].get();
+ NSDictionary *move=edit(@"move",first,@{@"index":@1});
+ success(move);rejected(move,@"conflict");
+ assert(engine.current()->rack.devices[1].get()==handle);
+ deviceAction(@"bypass",track,first,@{@"bypass":@YES});
+ assert([order()[1][@"bypass"] boolValue]);
+ success(undo());assert(![order()[1][@"bypass"] boolValue]);
+ success(redo());
+ auto wet=@(kDelayParam_WetDryMix);
+ auto read=@{@"op":@"device",@"track":track,@"device":first,@"id":wet};
+ float initial=[success(read)[@"value"] floatValue];
+ success(edit(@"set",first,@{@"id":wet,@"value":@17}));
+ assert([success(read)[@"value"] floatValue]==17);
+ success(edit(@"remove",first,@{}));
+ assert(order().count==1);
+ finishOperation(beginOperation(undo()));
+ assert(order().count==2&&[success(read)[@"value"] floatValue]==17);
+ success(undo());assert([success(read)[@"value"] floatValue]==initial);
+ success(redo());
+ success(@{@"op":@"track-remove",@"revision":revision(),@"track":track});
+ finishOperation(beginOperation(undo()));
+ assert([success(read)[@"value"] floatValue]==17);
+ NSString *path=[dir stringByAppendingPathComponent:@"fx.relayproject"];
+ finishOperation(beginOperation(@{@"op":@"project-save-as",@"revision":revision(),@"path":path}));
+ finishOperation(beginOperation(@{@"op":@"project-open",@"revision":revision(),@"discard":@YES,@"path":path}));
+ assert([order()[1][@"id"] isEqual:first]&&[order()[1][@"bypass"] boolValue]);
+ assert([success(read)[@"value"] floatValue]==17);
+ puts("PASS: identical AU inserts, reorder, UI bypass, parameter undo, track restore and project recall");
+}
+
 // Opt-in third-party integration. Use the same worker and control boundary
 // as the app with a fresh instance. Never open an audio device or editor.
 static void checkInstrumentLifecycle(NSString *source){
@@ -995,6 +1045,7 @@ int main(){@autoreleasepool{
   checkMediaBudget();
   checkSendControl(dir,sample);
   checkParameterHistory();
+  checkDeviceHistory(dir,sample);
   checkInstrumentLifecycle(NSProcessInfo.processInfo.environment[@"RELAY_TEST_AU"]);
  }@finally{
   engine.shutdown();

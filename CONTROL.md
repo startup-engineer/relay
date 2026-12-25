@@ -96,6 +96,22 @@ A patch is flat on the wire. `{"op":"sampler-set","track":"…","revision":"…"
 
 Project rows include ID, index, kind, name, source, gain, pan, mute, solo, clip and clipRevision, peak and MIDI, render and trigger counters. Samplers add decoded frame count, loop, cuts, mapping, rootKey, choke, cursor, active voices and mask, triggers, lastKey and lastSlice (zero-based, −1 before a trigger). The legacy status sampler uses a one-based lastSlice. Instruments include override values, editor visibility and parameter count. The single-track response reads each exposed parameter with metadata, current value or read error. Opaque AU binary state is preserved in project files and snapshots. Project files reference sample paths and installed plug-ins. Keep those sources available. Limit 32 tracks.
 
+## Stereo insert effects
+
+Use `./relay effects` to list installed AUv2 effect candidates. Availability depends on the component accepting Relay's stereo format. Instrument and sample tracks share one ordered list of up to 32 inserts. The first insert receives the source signal. Track gain, pan, mute and solo apply after the last insert. A bypassed effect keeps processing to preserve timing, with a 64-frame transition to dry.
+
+| CLI | Behavior |
+| --- | --- |
+| `effects` | Return the catalog. Each item has name and numeric type, subtype and manufacturer. |
+| `device TRACK DEVICE` | Read one insert by stable ID, including parameter catalog, bypass, reported latency, tail and render errors. |
+| `device TRACK DEVICE PATCH` | With `{"id":0}`, query one parameter by its numeric ID. |
+| `device-edit TRACK REV PATCH` | Edit a device. Supply one action below and the current project revision. No change of track selection is required. |
+
+- To add, take the four fields from a catalog item and add `"action":"add"`. An optional zero-based `index` defaults to the end. Wait for the operation receipt, then read the track's `inserts` for the assigned device ID. Preparation failure leaves the original chain active.
+- For subsequent actions include `"device":"DEVICE_ID"` in the patch. Use `"action":"move"` with `index`, `"action":"bypass"` with a boolean `bypass`, `"action":"set"` with parameter `id` and numeric `value`, or `"action":"remove"`. Use `"action":"editor"` to open the plug-in window.
+- Track and project readback include ordered insert summaries. Device IDs survive reorder, undo, track restoration and reopen. Insert edits and explicit parameter changes use shared history. Restoring a removed insert or a track with inserts can return an asynchronous operation. Check for an operation ID and wait before issuing dependent edits.
+- Projects containing inserts use version 5. Native editor changes are captured on save and removal. Keep the plug-ins installed. Opening fails safely if a required component is unavailable. As with instruments, an active effect can require a save prompt even if the dirty indicator is clear.
+
 ## Post-fader sends
 
 Right-click a track name and choose **Sends → New Return Track…**. On the source track choose **Sends**, the return, then a percentage or **Custom…**. The Devices panel opens the same menu with **Sends…**. The menu shows the current send level for each return. **Off** disconnects the send.
@@ -133,7 +149,7 @@ Native editor gestures and entire preset recalls are outside history. Successful
 
 Read `historyMediaBytes` and `historyMediaLimit` for the shared retention budget (256 MiB). It counts each retained primary or region asset’s PCM and waveform buffers once across both directions, including assets shared with live tracks. It also counts serialized AU track archives. Other metadata, live plug-ins and the rest of the project are outside this budget. Crossing either limit evicts the farthest actions on the growing side. If one action alone exceeds the budget it still takes effect, but the path back through it is discarded.
 
-1. Read `./relay project`. Inspect `undoDepth`, `redoDepth`, `undoKind` and `redoKind`. Kinds are `regions`, `midi`, `colors`, `mix`, `sampler`, `rename`, `move`, `range`, `tempo`, `track`, `parameter` or null for an empty direction. `regionUndoDepth` remains an alias for the shared undo depth.
+1. Read `./relay project`. Inspect `undoDepth`, `redoDepth`, `undoKind` and `redoKind`. Kinds are `regions`, `midi`, `colors`, `mix`, `sampler`, `rename`, `move`, `range`, `tempo`, `track`, `parameter`, `insert` or null for an empty direction. `regionUndoDepth` remains an alias for the shared undo depth.
 2. Run `./relay project-undo "$revision"` or send `{"op":"project-undo","revision":"…"}`. To redo, use `./relay project-redo "$new_revision"` with the revision returned by undo. Every successful replay advances the revision exactly once.
 3. Check for an `operation` field. Restoring a removed AU or redoing an instrument addition prepares a new instance on a worker. Call `./relay wait ID` with the receipt’s operation ID. On success, read `./relay project` again. Discovery lists these two commands under `conditionalAsync`. An unavailable plug-in or failed state restore leaves the project and history cursor untouched.
 4. Inspect the returned project. `undoClient` and `redoClient` are the original self-reported client labels for the next step in each direction, null when absent. `control-state` identifies the most recent external action, which can be a different client replaying that step.

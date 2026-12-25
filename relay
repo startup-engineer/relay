@@ -17,6 +17,7 @@ root = Path(os.environ.get("RELAY_HOME", base / ".local" / "session")).absolute(
 # Entries name wire fields in positional order. A patch adds top-level fields.
 arguments = {
     "commands": "", "control-state": "", "project": "", "track": "track", "operation": "operation",
+    "effects": "", "device": "track device patch", "device-edit": "track revision patch",
     "range-state": "", "range-select": "revision patch",
     "range-loop": "revision patch", "range-duplicate": "revision patch", "range-preview": "revision patch", "range-clear": "revision selectionId",
     "project-undo": "revision", "project-redo": "revision",
@@ -109,6 +110,8 @@ def command(op, args):
     if discard:
         args = args.copy()
         args.remove("--discard")
+    if op == "device" and len(args) == 2:
+        args = [*args, "{}"]
     fields = arguments[op].split()
     if len(args) != len(fields):
         raise ValueError(f"Usage: relay {op} {arguments[op].upper()}".rstrip())
