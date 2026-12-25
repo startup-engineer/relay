@@ -26,7 +26,9 @@ static void commitInsert(NSDictionary *q,HistoryEdit edit,EffectHandle added={})
  }
  EffectChain chain;
  next.prepare(plan.order,chain);
+ auto routes=prepareRoutes(project,engine.voices,i,chain.latency());
  publishArrangement([&]() noexcept {
+  engine.routes.swap(routes);
   voice.chain.swap(chain);
   voice.rack.devices.swap(next.devices);
  });

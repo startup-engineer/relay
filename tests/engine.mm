@@ -279,8 +279,87 @@ static void testInsertOrder(){
  puts("PASS: ordered stereo inserts, bypass ramp, failed stage, silent tail, panic and empty fast path");
 }
 
+static void testReturnGraph(){
+ TrackGraph graph;
+ // A return before its source in visual order. Its one-frame, inverted
+ // output must cancel the aligned dry tap across callback boundaries.
+ auto bus=std::make_unique<Track>(11);
+ bus->isReturn=true;
+ bus->mix.gain=1;
+ float memory=0;
+ auto invert=[](void *context,const AudioTimeStamp*,unsigned n,const float *l,const float *r,float *a,float *b,bool panic){
+  auto &last=*static_cast<float*>(context);
+  if(panic)last=0;
+  for(unsigned i=0;i<n;++i){a[i]=-last;last=l[i];b[i]=0;assert(r[i]==0);}
+  return true;
+ };
+ assert(bus->chain.prepare({{&memory,invert,false,1}}));
+ assert(bus->chain.latency()==1);
+ graph.append(std::move(bus));
+ auto send=std::make_unique<Track>(12);
+ send->sampler=std::make_unique<Sampler>();
+ send->sample.pcm={.5f,.125f};
+ send->playing=true;
+ send->mix.gain=.5f;send->mix.pan=-1;
+ graph.append(std::move(send));
+ RoutePlan plan;
+ assert(plan.prepare(routeNodes(graph),{{1,0,1}})&&plan.latency()==1);
+ RenderBlock block{{{0,true,false,120}},nullptr,1,engine.scratch};
+ auto frame=[&]{
+  float l,r;
+  graph.render(block,plan,1,&l,&r);
+  assert(r==0);
+  return l;
+ };
+ assert(frame()==0&&frame()==0);
+ graph[1]->mix.solo=true;
+ assert(frame()==0);
+ graph[1]->mix.solo=false;graph[0]->mix.solo=true;
+ assert(frame()==-.25f);
+ graph[0]->mix.solo=false;
+ graph[1]->playing=false;
+ assert(frame()==0&&frame()==0);
+ // Extend the active graph to thirty sources feeding two returns. Exercise
+ // delay taps across both direct and cascaded sends without a device.
+ auto last=std::make_unique<Track>(13);
+ last->isReturn=true;
+ graph.append(std::move(last));
+ std::vector<RouteSend> sends{{0,2,.5f}};
+ graph[0]->mix.solo=false;
+ for(unsigned i=3;i<32;i++){
+  auto track=std::make_unique<Track>(11+i);
+  track->sampler=std::make_unique<Sampler>();
+  track->sample.pcm={.125f,0};
+  track->playing=true;
+  graph.append(std::move(track));
+ }
+ for(unsigned i=1;i<32;i++)if(i!=2){
+  sends.push_back({i,0,.125f});
+  sends.push_back({i,2,.125f});
+ }
+ RoutePlan dense;
+ assert(dense.prepare(routeNodes(graph),sends));
+ for(unsigned n:{64u,128u,256u}){
+  float l[256],r[256];
+  block.n=n;
+  std::array<double,500> times;
+  for(auto &elapsed:times){
+   auto start=std::chrono::steady_clock::now();
+   graph.render(block,dense,n,l,r);
+   elapsed=std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-start).count();
+   assert(std::isfinite(l[n-1])&&r[n-1]==0);
+  }
+  std::sort(times.begin(),times.end());
+  double budget=n*1e6/48000;
+  printf("32 tracks, 61 sends, %u frames: p99 %.1f us, max %.1f us, budget %.1f us, misses %td\n",
+         n,times[495],times.back(),budget,times.end()-std::upper_bound(times.begin(),times.end(),budget));
+ }
+ puts("PASS: delayed return cancellation, topological render, post-pan and solo feeder paths");
+}
+
 int main(int argc,char **argv){@autoreleasepool{
  testInsertOrder();
+ testReturnGraph();
  testMeterBars();
  for(double gain:{0.,.01,.355,.71,1.})
   assert(fabs(mixerValue(false,faderPosition(false,gain))-gain)<1e-9);
