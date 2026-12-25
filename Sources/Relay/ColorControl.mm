@@ -1,24 +1,15 @@
 // Color changes share the arrangement undo order. They never replace DSP
 // objects or publish anything to the render thread.
-static void rememberEdit(NSDictionary *entry){
- if(!regionHistory)regionHistory=[NSMutableArray array];
- if(regionHistory.count>=32)[regionHistory removeObjectAtIndex:0];
- [regionHistory addObject:entry];
-}
 static NSDictionary *colorPalette(){
  NSMutableArray *colors=[NSMutableArray array];
  for(auto &row:TrackColors::palette)for(unsigned value:row)[colors addObject:TrackColors::hex(value)];
  return @{@"columns":@10,@"colors":colors};
 }
-static void editColors(NSDictionary *q){
- bool undo=[q[@"op"] isEqual:@"colors-undo"];
- checkFields(q,undo?@[]:@[@"edits"]);
+static void editColors(NSDictionary *q,HistoryEdit context={}){
  NSMutableDictionary *changes=[NSMutableDictionary dictionary];
- if(undo){
-  NSDictionary *patch=regionHistory.lastObject[@"colors"];
-  expect(patch!=nil,@"empty_history",@"The latest edit is not a color change");
-  [changes addEntriesFromDictionary:patch];
- }else{
+ if(context.entry)[changes addEntriesFromDictionary:context.entry];
+ else{
+  checkFields(q,@[@"edits"]);
   NSArray *edits=q[@"edits"];
   require([edits isKindOfClass:NSArray.class]&&edits.count&&edits.count<=4096,@"Provide 1 to 4096 color edits");
   for(NSDictionary *edit in edits){
@@ -50,11 +41,10 @@ static void editColors(NSDictionary *q){
   require([next update:i values:changes[key]],@"Invalid color patch");
  }
  engine.project=next;
- if(undo)[regionHistory removeLastObject];else rememberEdit(@{@"colors":inverse});
  for(unsigned i=0;i<engine.voices.size();i++)if(changes[next.tracks[i][@"id"]]){
   ++engine.voices[i]->laneRevision;
   [scroll.rows[i] syncMix];
   [scroll.rows[i] wave].needsDisplay=YES;
  }
- changed(undo?@"Undid color change":@"Updated colors");
+ history.commit(context,@"colors",inverse,@"Updated colors");
 }

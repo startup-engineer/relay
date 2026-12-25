@@ -63,15 +63,13 @@ static void selectRegion(NSDictionary *selection){
  }
  regionSelection=selection;
 }
-static void editRegions(NSDictionary *q,RegionSources *staged=nil){
- bool undo=[q[@"op"] isEqual:@"regions-undo"];
- checkFields(q,undo?@[]:@[@"loopFrames",@"gridTicks",@"edits"]);
+static void editRegions(NSDictionary *q,HistoryEdit context={},RegionSources *staged=nil){
+ if(!context.entry)checkFields(q,@[@"loopFrames",@"gridTicks",@"edits"]);
  auto current=engine.project;
  NSDictionary *header=current.arrangement;
  NSMutableDictionary *changes=[NSMutableDictionary dictionary];
- NSDictionary *previous=regionHistory.lastObject;
- if(undo){
-  expect(previous[@"changes"]!=nil,@"empty_history",@"No region edit to undo");
+ NSDictionary *previous=context.entry;
+ if(previous){
   header=previous[@"header"];
   [changes addEntriesFromDictionary:previous[@"changes"]];
  }else{
@@ -110,17 +108,15 @@ static void editRegions(NSDictionary *q,RegionSources *staged=nil){
   recompile[i]=true;
   RegionSources *available=engine.voices[i]->regions.sources;
   if(NSDictionary *patch=changes[key]){
-   if(undo)available=previous[@"media"][key];
-   else{
-    if(available)inverseSources[key]=available;
-    if(staged){
-     NSMutableDictionary *merged=[available mutableCopy]?:[NSMutableDictionary dictionary];
-     [merged addEntriesFromDictionary:staged];
-     available=merged;
-    }
+   if(available)inverseSources[key]=available;
+   if(previous)available=previous[@"media"][key];
+   else if(staged){
+    NSMutableDictionary *merged=[available mutableCopy]?:[NSMutableDictionary dictionary];
+    [merged addEntriesFromDictionary:staged];
+    available=merged;
    }
    inverse[key]=@{@"regions":t[@"regions"]?:NSNull.null,@"loopEnabled":t[@"loopEnabled"]?:NSNull.null};
-   if(!undo&&patch[@"regions"]!=NSNull.null)
+   if(!previous&&patch[@"regions"]!=NSNull.null)
     [patch[@"regions"] sortUsingDescriptors:@[[NSSortDescriptor sortDescriptorWithKey:@"startFrame" ascending:YES]]];
    require([next update:i values:patch],@"Invalid region edit");
   }
@@ -146,16 +142,11 @@ static void editRegions(NSDictionary *q,RegionSources *staged=nil){
   usleep(50);
  }
  engine.project=next;
- if(undo){
-  [regionHistory removeLastObject];
-  selectRegion(previous[@"selection"]);
- }else{
-  NSMutableDictionary *entry=[@{@"changes":inverse} mutableCopy];
-  if(inverseSources.count)entry[@"media"]=inverseSources;
-  if(current.arrangement)entry[@"header"]=current.arrangement;
-  if(regionSelection)entry[@"selection"]=regionSelection;
-  rememberEdit(entry);
- }
+ NSMutableDictionary *entry=[@{@"changes":inverse} mutableCopy];
+ if(inverseSources.count)entry[@"media"]=inverseSources;
+ if(current.arrangement)entry[@"header"]=current.arrangement;
+ if(regionSelection)entry[@"selection"]=regionSelection;
+ if(previous)selectRegion(previous[@"selection"]);
  if(regionSelection){
   NSUInteger i=[[next.tracks valueForKey:@"id"] indexOfObject:regionSelection[@"track"]];
   if(i==NSNotFound||![[next.tracks[i][@"regions"] valueForKey:@"id"] containsObject:regionSelection[@"region"]])regionSelection=nil;
@@ -167,12 +158,12 @@ static void editRegions(NSDictionary *q,RegionSources *staged=nil){
    [scroll.rows[i] wave].needsDisplay=YES;
   }
  }
- changed(undo?@"Undid region edit":@"Updated audio regions");
+ history.commit(context,@"regions",entry,@"Updated audio regions");
 }
 
 // A placement is an ordinary add with a prepared asset. Decoding never
 // touches the live graph. Intervening desktop edits invalidate the request.
-static void placeRegion(NSDictionary *q,MediaCompletion done){
+static void placeRegion(NSDictionary *q,MediaCompletion done,NSString *client=nil){
  unsigned i=trackIndex(q);
  require(engine.voices[i]->sampler!=nullptr,@"Regions require a sampler track");
  NSString *path=textField(q,@"path");
@@ -212,6 +203,6 @@ static void placeRegion(NSDictionary *q,MediaCompletion done){
   if(job.asset)edit[@"source"]=path;
   NSMutableDictionary *batch=[@{@"op":@"regions-edit",@"edits":@[edit]} mutableCopy];
   if(!header)batch[@"loopFrames"]=@(start+length.unsignedIntValue);
-  editRegions(batch,job.asset?@{path:job.asset}:nil);
+  editRegions(batch,{client},job.asset?@{path:job.asset}:nil);
  },done);
 }

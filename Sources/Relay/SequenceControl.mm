@@ -7,7 +7,7 @@ static NSDictionary *clipState(unsigned i){
           @"ppq":@(BeatClock::ppq),@"root":@(v.slices.root),@"slices":@(v.sampler?v.slices.count:0),
           @"audioLoop":@(v.playing.load())};
 }
-static NSDictionary *clipCommand(NSDictionary *q){
+static NSDictionary *clipCommand(NSDictionary *q,NSString *client){
  NSString *op=q[@"op"];
  NSInteger i=[[engine.project.tracks valueForKey:@"id"] indexOfObject:q[@"track"]];
  require(i!=NSNotFound,@"Unknown clip track");
@@ -30,6 +30,6 @@ static NSDictionary *clipCommand(NSDictionary *q){
   NSMutableDictionary *d=[old mutableCopy];d[@"bars"]=@(bars*2);d[@"notes"]=[all copy];value=[d copy];
  }
  require([value isKindOfClass:NSDictionary.class],@"Provide a MIDI clip");
- commitMidi(unsigned(i),value,engine.voices[i]->editingClip);[roll bind];
+ commitMidi(unsigned(i),value,engine.voices[i]->editingClip,{client});[roll bind];
  return clipState(unsigned(i));
 }

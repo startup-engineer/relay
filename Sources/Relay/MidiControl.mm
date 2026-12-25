@@ -1,22 +1,18 @@
 // The UI, clip-set and project-revision edits all publish one validated lane.
 // A history entry owns the previous immutable document, never a render pointer.
-static void commitMidi(unsigned i,NSDictionary *lane,NSString *focus,bool undo){
+static void commitMidi(unsigned i,NSDictionary *lane,NSString *focus,HistoryEdit edit){
  auto row=engine.project.tracks[i];
  auto &track=*engine.voices[i];
  auto previous=@{@"track":row[@"id"],@"midi":row[@"clip"]?:NSNull.null,
-                 @"focus":track.editingClip?:@""};
+                 @"focus":track.editingClip?:NSNull.null};
  engine.setClip(i,lane);
- if(undo)[regionHistory removeLastObject];else rememberEdit(previous);
  track.editingClip=focus;
  [scroll.rows[i] wave].needsDisplay=YES;
- changed(undo?@"Undid MIDI edit":@"Updated MIDI clips");
+ history.commit(edit,@"midi",previous,@"Updated MIDI clips");
 }
-static void editMidi(NSDictionary *q){
- if([q[@"op"] isEqual:@"midi-undo"]){
-  checkFields(q,@[]);
-  NSDictionary *last=regionHistory.lastObject;
-  expect(last[@"midi"]!=nil,@"empty_history",@"The latest edit is not a MIDI edit");
-  commitMidi(trackIndex(last),last[@"midi"]==NSNull.null?nil:last[@"midi"],last[@"focus"],true);
+static void editMidi(NSDictionary *q,HistoryEdit edit={}){
+ if(NSDictionary *last=edit.entry){
+  commitMidi(trackIndex(last),last[@"midi"]==NSNull.null?nil:last[@"midi"],last[@"focus"]==NSNull.null?nil:last[@"focus"],edit);
   [roll bind];return;
  }
  unsigned i=trackIndex(q);
@@ -76,5 +72,5 @@ static void editMidi(NSDictionary *q){
   }
  }
  NSDictionary *lane=parts.count?@{@"bars":bars,@"loop":loop,@"enabled":enabled,@"placements":parts}:nil;
- commitMidi(i,lane,focus,false);[roll bind];
+ commitMidi(i,lane,focus,edit);[roll bind];
 }

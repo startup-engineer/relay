@@ -1,7 +1,9 @@
 // Desktop actions and agent edits share the same loop and transport behavior.
-static void setSampleLoop(unsigned i,bool enabled){
- engine.setMix(i,@{@"loopEnabled":@(enabled)});
- if(enabled)requestTransport(RelayKey::Play);
+static void applyMix(unsigned i,NSDictionary *values){
+ bool loopChanged=values[@"loopEnabled"]&&[values[@"loopEnabled"] boolValue]!=engine.voices[i]->playing;
+ engine.setMix(i,values);
+ if(loopChanged)history.loopChanged(engine.project.tracks[i][@"id"]);
+ if([values[@"loopEnabled"] boolValue])requestTransport(RelayKey::Play);
 }
 
 static bool trackNumberIn(id value,double low,double high){
@@ -37,8 +39,7 @@ static void editMix(NSDictionary *q,unsigned i){
  NSMutableDictionary *values=[NSMutableDictionary dictionary];
  for(NSString *key in @[@"gain",@"pan",@"mute",@"solo"])if(q[key])values[key]=q[key];
  if(q[@"loop"])values[@"loopEnabled"]=q[@"loop"];
- engine.setMix(i,values);
- if([q[@"loop"] boolValue])requestTransport(RelayKey::Play);
+ applyMix(i,values);
 }
 
 static void editSampler(NSDictionary *q,unsigned i){
@@ -107,7 +108,7 @@ static void editTrack(NSDictionary *q,unsigned i){
  }else{
   if([op isEqual:@"track-remove"]){
    checkFields(q,@[]);
-   engine.removeTrack(i);regionHistory=nil;regionSelection=nil;
+   engine.removeTrack(i);history.reset();regionSelection=nil;
   }else if([op isEqual:@"track-move"]){
    checkFields(q,@[@"index"]);
    require(integerIn(q[@"index"],0,engine.voices.size()-1),@"Invalid track position");

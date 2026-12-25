@@ -35,6 +35,7 @@ static unsigned trackIndex(NSDictionary *q){
 #include "ColorControl.mm"
 #include "MidiControl.mm"
 #include "RegionControl.mm"
+
 static NSDictionary *readTrack(unsigned i,bool includeParameters){
  auto &v=*engine.voices[i];
  NSDictionary *row=engine.project.tracks[i];
@@ -99,11 +100,27 @@ static NSDictionary *readProject(){
           @"tracks":rows,@"dirty":@(dirty),@"needsSave":@(needsSavePrompt()),@"bpm":@(engine.project.bpm),
           @"ppq":@(BeatClock::ppq),@"rate":@(rate),@"version":engine.project.formatVersion,
           @"arrangement":engine.project.arrangement?:NSNull.null,@"regionSelection":regionSelection?:NSNull.null,
-          @"regionUndoDepth":@(regionHistory.count),@"undoKind":regionHistory.count?(regionHistory.lastObject[@"colors"]?@"colors":regionHistory.lastObject[@"midi"]?@"midi":@"regions"):NSNull.null};
+          @"regionUndoDepth":@(history.undo.count),@"undoDepth":@(history.undo.count),@"redoDepth":@(history.redo.count),
+          @"undoKind":history.undo.lastObject[@"kind"]?:NSNull.null,@"redoKind":history.redo.lastObject[@"kind"]?:NSNull.null,
+          @"undoClient":history.undo.lastObject[@"client"]?:NSNull.null,@"redoClient":history.redo.lastObject[@"client"]?:NSNull.null};
 }
 
 // Keep compact receipts, never snapshots of samples, projects or plug-in state.
 static NSMutableArray<NSDictionary*> *operations;
+
+static bool fileOperationPending(){
+ return [operations.lastObject[@"status"] isEqual:@"pending"];
+}
+
+static void replayEdit(bool redo,NSString *kind=nil){
+ expect(!fileOperationPending(),@"busy",@"Wait for the active file operation");
+ NSDictionary *entry=(redo?history.redo:history.undo).lastObject;
+ expect(entry&&(!kind||[entry[@"kind"] isEqual:kind]),@"empty_history",@"No matching arrangement edit at the history cursor");
+ HistoryEdit edit{entry[@"client"]==NSNull.null?nil:entry[@"client"],entry[@"patch"],redo};
+ if([entry[@"kind"] isEqual:@"midi"])editMidi(nil,edit);
+ else if([entry[@"kind"] isEqual:@"colors"])editColors(nil,edit);
+ else editRegions(nil,edit);
+}
 
 static NSDictionary *scheduleOperation(NSString *op,NSString *client,void (^start)(MediaCompletion)){
  if(!operations)operations=[NSMutableArray array];
@@ -173,7 +190,7 @@ static NSDictionary *fileCommand(NSDictionary *q,NSString *client){
  expect(canStartImport()&&!mainWindow.attachedSheet,@"busy",@"File selection or loading is in progress");
  if([op isEqual:@"regions-place"]){
   checkFields(q,@[@"path",@"startFrame",@"sourceOffsetFrames",@"lengthFrames",@"id",@"name"]);
-  return scheduleOperation(op,client,^(MediaCompletion done){placeRegion(q,done);});
+  return scheduleOperation(op,client,^(MediaCompletion done){placeRegion(q,done,client);});
  }
  if([op isEqual:@"track-add"]){
   checkFields(q,@[@"source",@"kind"]);
@@ -216,7 +233,7 @@ static NSDictionary *operationReceipt(NSString *token){
 static id dispatchDesktop(NSDictionary *q,NSString *client){
  NSString *op=textField(q,@"op");
  NSArray *files=@[@"regions-place",@"regions-import",@"project-new",@"project-open",@"project-save",@"project-save-as",@"track-add"];
- NSArray *edits=@[@"midi-edit",@"midi-undo",@"colors-set",@"colors-undo",@"regions-edit",@"regions-undo",@"track-rename",@"track-remove",@"track-move",@"track-mix",@"sampler-set",@"sampler-preview"];
+ NSArray *edits=@[@"project-undo",@"project-redo",@"midi-edit",@"midi-undo",@"colors-set",@"colors-undo",@"regions-edit",@"regions-undo",@"track-rename",@"track-remove",@"track-move",@"track-mix",@"sampler-set",@"sampler-preview"];
  NSArray *legacy=@[@"status",@"tracks",@"seek",@"play",@"pause",@"stop",@"tempo",@"panic",@"select",@"clip",@"clip-set",@"clip-double",
                    @"list",@"get",@"set",@"save",@"restore",@"capture",@"quit"];
  if([op isEqual:@"commands"]){
@@ -226,6 +243,7 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
            @"clipRevision":@[@"clip-set",@"clip-double"],@"version":@1,
            @"client":@{@"optional":@YES,@"pattern":clientPattern},
            @"uiActions":uiFields(),@"fields":@{@"control-state":@[],@"regions-place":@[@"track",@"path",@"startFrame",@"sourceOffsetFrames?",@"lengthFrames?",@"id?",@"name?"],
+             @"project-undo":@[],@"project-redo":@[],
              @"seek":@[@"tick"],@"regions-import":@[@"path",@"discard?"],@"regions-edit":@[@"edits?",@"loopFrames?",@"gridTicks?"],
              @"midi-edit":@[@"track",@"action",@"id?",@"newId?",@"name?",@"startTick?",@"bars?",@"notes?",@"enabled?",@"loop?"],@"midi-undo":@[],
              @"colors":@[],@"colors-set":@[@"edits"],@"colors-undo":@[],@"regions-undo":@[],@"ui":@[@"action",@"revision?"],@"project-open":@[@"path",@"discard?"],@"project-new":@[@"discard?"],@"project-save-as":@[@"path"],
@@ -257,15 +275,18 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
    require(integerIn(q[@"id"],0,UINT32_MAX),@"Invalid parameter ID");
   if(q[@"revision"]&&![op hasPrefix:@"clip"])
    expect([projectRevision() isEqual:q[@"revision"]],@"conflict",@"Read project again before editing");
-  return legacyCommand(q);
+  return legacyCommand(q,client);
  }
  expect([files containsObject:op]||[edits containsObject:op],@"unknown_command",@"Unknown command. Use commands for discovery.");
  expect([projectRevision() isEqual:q[@"revision"]],@"conflict",@"Missing or stale revision. Read project again before editing.");
- expect(![operations.lastObject[@"status"] isEqual:@"pending"],@"busy",@"Wait for the active file operation");
+ expect(!fileOperationPending(),@"busy",@"Wait for the active file operation");
  if([files containsObject:op])return fileCommand(q,client);
- if([op hasPrefix:@"midi-"])editMidi(q);
- else if([op hasPrefix:@"colors-"])editColors(q);
- else if([op hasPrefix:@"regions-"])editRegions(q);
+ if([op hasSuffix:@"-undo"]||[op isEqual:@"project-redo"]){
+  checkFields(q,@[]);
+  replayEdit([op isEqual:@"project-redo"],[op hasPrefix:@"project-"]?nil:[op componentsSeparatedByString:@"-"].firstObject);
+ }else if([op isEqual:@"midi-edit"])editMidi(q,{client});
+ else if([op isEqual:@"colors-set"])editColors(q,{client});
+ else if([op isEqual:@"regions-edit"])editRegions(q,{client});
  else editTrack(q,trackIndex(q));
  return readProject();
 }
