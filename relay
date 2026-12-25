@@ -17,7 +17,7 @@ root = Path(os.environ.get("RELAY_HOME", base / ".local" / "session")).absolute(
 arguments = {
     "commands": "", "project": "", "track": "track", "operation": "operation",
     "colors": "", "colors-set": "revision patch", "colors-undo": "revision",
-    "regions-import": "revision path", "regions-edit": "revision patch", "regions-undo": "revision",
+    "regions-place": "track revision path patch", "regions-import": "revision path", "regions-edit": "revision patch", "regions-undo": "revision",
     "project-new": "revision", "project-open": "revision path",
     "project-save": "revision", "project-save-as": "revision path",
     "track-add": "revision kind source", "track-remove": "track revision",

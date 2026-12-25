@@ -8,7 +8,7 @@ static unsigned snapFrame(unsigned f,unsigned grid,NSDictionary *header,unsigned
 }
 static void applyRegionEdit(NSMutableArray *rows,NSDictionary *edit,NSDictionary *header,unsigned bpm,unsigned grid){
  NSString *action=textField(edit,@"action");
- NSDictionary *fields=@{@"add":@[@"id",@"name",@"startFrame",@"sourceOffsetFrames",@"lengthFrames"],
+ NSDictionary *fields=@{@"add":@[@"source",@"id",@"name",@"startFrame",@"sourceOffsetFrames",@"lengthFrames"],
   @"move":@[@"startFrame"],@"duplicate":@[@"startFrame",@"id"],@"split":@[@"atFrame",@"id"],
   @"trim":@[@"startFrame",@"endFrame"],@"rename":@[@"name"],@"delete":@[]};
  require(fields[action],@"Unknown region action");
@@ -25,6 +25,7 @@ static void applyRegionEdit(NSMutableArray *rows,NSDictionary *edit,NSDictionary
   require(integerIn(edit[@"lengthFrames"],1,UINT32_MAX),@"Provide lengthFrames");
   r=[@{@"startFrame":@(frame(@"startFrame")),@"lengthFrames":edit[@"lengthFrames"],
        @"sourceOffsetFrames":edit[@"sourceOffsetFrames"]?:@0,@"id":edit[@"id"]?:NSUUID.UUID.UUIDString} mutableCopy];
+  if(edit[@"source"])r[@"source"]=textField(edit,@"source");
  }else{
   NSUInteger i=[[rows valueForKey:@"id"] indexOfObject:textField(edit,@"region")];
   expect(i!=NSNotFound,@"not_found",@"Unknown region");
@@ -62,7 +63,7 @@ static void selectRegion(NSDictionary *selection){
  }
  regionSelection=selection;
 }
-static void editRegions(NSDictionary *q){
+static void editRegions(NSDictionary *q,RegionSources *staged=nil){
  bool undo=[q[@"op"] isEqual:@"regions-undo"];
  checkFields(q,undo?@[]:@[@"loopFrames",@"gridTicks",@"edits"]);
  auto current=engine.project;
@@ -100,16 +101,30 @@ static void editRegions(NSDictionary *q){
  require(next!=nil,@"Cannot stage region edit");
  next.arrangement=header;
  NSMutableDictionary *inverse=[NSMutableDictionary dictionary];
+ NSMutableDictionary *inverseSources=[NSMutableDictionary dictionary];
+ bool recompile[32]={};
  std::vector<RegionSchedule> plans(engine.voices.size());
  for(unsigned i=0;i<engine.voices.size();++i){
   auto t=current.tracks[i];NSString *key=t[@"id"];
+  if(!changes[key]&&[header isEqual:current.arrangement])continue;
+  recompile[i]=true;
+  RegionSources *available=engine.voices[i]->regions.sources;
   if(NSDictionary *patch=changes[key]){
+   if(undo)available=previous[@"media"][key];
+   else{
+    if(available)inverseSources[key]=available;
+    if(staged){
+     NSMutableDictionary *merged=[available mutableCopy]?:[NSMutableDictionary dictionary];
+     [merged addEntriesFromDictionary:staged];
+     available=merged;
+    }
+   }
    inverse[key]=@{@"regions":t[@"regions"]?:NSNull.null,@"loopEnabled":t[@"loopEnabled"]?:NSNull.null};
    if(!undo&&patch[@"regions"]!=NSNull.null)
     [patch[@"regions"] sortUsingDescriptors:@[[NSSortDescriptor sortDescriptorWithKey:@"startFrame" ascending:YES]]];
    require([next update:i values:patch],@"Invalid region edit");
   }
-  plans[i]=compileRegions(next.tracks[i][@"regions"],header,rate,engine.voices[i]->length());
+  plans[i]=compileRegions(next.tracks[i][@"regions"],header,rate,engine.voices[i]->length(),available);
  }
  require(inverse.count==changes.count,@"Region track no longer exists");
  // Prepare every value before claiming a block boundary. Never stop/restart
@@ -121,6 +136,7 @@ static void editRegions(NSDictionary *q){
   RenderAccess::Claim claim(renderAccess);
   if(claim){
    for(unsigned i=0;i<plans.size();++i){
+    if(!recompile[i])continue;
     auto &v=*engine.voices[i];
     std::swap(v.regions,plans[i]);v.playing=playing[i];
    }
@@ -135,6 +151,7 @@ static void editRegions(NSDictionary *q){
   selectRegion(previous[@"selection"]);
  }else{
   NSMutableDictionary *entry=[@{@"changes":inverse} mutableCopy];
+  if(inverseSources.count)entry[@"media"]=inverseSources;
   if(current.arrangement)entry[@"header"]=current.arrangement;
   if(regionSelection)entry[@"selection"]=regionSelection;
   rememberEdit(entry);
@@ -144,11 +161,57 @@ static void editRegions(NSDictionary *q){
   if(i==NSNotFound||![[next.tracks[i][@"regions"] valueForKey:@"id"] containsObject:regionSelection[@"region"]])regionSelection=nil;
  }
  for(unsigned i=0;i<plans.size();++i){
-  if(changes[next.tracks[i][@"id"]]||![header isEqual:current.arrangement]){
+  if(recompile[i]){
    ++engine.voices[i]->laneRevision;
    [scroll.rows[i] syncMix];
    [scroll.rows[i] wave].needsDisplay=YES;
   }
  }
  changed(undo?@"Undid region edit":@"Updated audio regions");
+}
+
+// A placement is an ordinary add with a prepared asset. Decoding never
+// touches the live graph. Intervening desktop edits invalidate the request.
+static void placeRegion(NSDictionary *q,MediaCompletion done){
+ unsigned i=trackIndex(q);
+ require(engine.voices[i]->sampler!=nullptr,@"Regions require a sampler track");
+ NSString *path=textField(q,@"path");
+ require(path.isAbsolutePath,@"Provide an absolute audio file path");
+ NSDictionary *header=engine.project.arrangement;
+ double deviceRate=rate;
+ unsigned hz=header?[header[@"sampleRate"] unsignedIntValue]:lround(deviceRate);
+ unsigned loop=header?[header[@"loopFrames"] unsignedIntValue]:hz*3600;
+ require(integerIn(q[@"startFrame"],0,loop-1)&&integerIn(q[@"sourceOffsetFrames"]?:@0,0,hz*120)&&
+         integerIn(q[@"lengthFrames"]?:@1,1,loop),@"Invalid placement coordinates");
+ unsigned start=[q[@"startFrame"] unsignedIntValue],offset=[q[@"sourceOffsetFrames"] unsignedIntValue];
+ NSDictionary *track=engine.project.tracks[i];
+ unsigned end=loop;
+ for(NSDictionary *region in track[@"regions"]){
+  unsigned at=[region[@"startFrame"] unsignedIntValue];
+  if(at>=start){end=at;break;}
+  require(start>=at+[region[@"lengthFrames"] unsignedIntValue],@"Placement overlaps another region");
+ }
+ require(end>start&&[q[@"lengthFrames"] unsignedIntValue]<=end-start,@"Region does not fit in the gap");
+ uint64_t revision=documentRevision;
+ unsigned primary=[track[@"source"] isEqual:path]?engine.voices[i]->length():0;
+ RegionAsset *existing=nil;
+ if(!primary)for(unsigned j=0;j<engine.voices.size()&&!existing;++j)existing=engine.voices[j]->regions.sources[path];
+ struct Placement {RegionAsset *asset=nil;};
+ loadMedia<Placement>(@"Loading audio…",^(Placement &job){
+  if(primary)return;
+  job.asset=existing?:decodeRegionSource(path,deviceRate);
+ },^(Placement &job){
+  checkRevision(revision);
+  unsigned frames=regionFrame(primary?:job.asset->sample.pcm.size()/2,deviceRate,hz);
+  require(offset<frames,@"Offset exceeds source audio");
+  NSNumber *length=q[@"lengthFrames"]?:@(std::min(frames-offset,end-start));
+  NSMutableDictionary *edit=[@{@"action":@"add",@"track":q[@"track"],@"startFrame":@(start),
+    @"sourceOffsetFrames":@(offset),@"lengthFrames":length,
+    @"name":q[@"name"]?:path.lastPathComponent.stringByDeletingPathExtension} mutableCopy];
+  if(q[@"id"])edit[@"id"]=q[@"id"];
+  if(job.asset)edit[@"source"]=path;
+  NSMutableDictionary *batch=[@{@"op":@"regions-edit",@"edits":@[edit]} mutableCopy];
+  if(!header)batch[@"loopFrames"]=@(start+length.unsignedIntValue);
+  editRegions(batch,job.asset?@{path:job.asset}:nil);
+ },done);
 }

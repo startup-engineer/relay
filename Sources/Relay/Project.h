@@ -62,6 +62,7 @@ struct MixChannel {
 -(BOOL)update:(unsigned)i values:(NSDictionary*)values;
 -(void)move:(unsigned)from to:(unsigned)to;
 -(void)remove:(unsigned)i;
+-(NSNumber *)formatVersion;
 -(NSDictionary *)document;
 +(instancetype)read:(NSDictionary *)doc;
 @end
@@ -80,8 +81,12 @@ static bool validRow(NSDictionary *t,bool keepClip=false,bool keepRegions=false)
  }
  if(t[@"regions"]&&(!sample||![t[@"regions"] isKindOfClass:NSArray.class]||(t[@"loopEnabled"]&&![t[@"loopEnabled"] isEqual:@NO])))return false;
  if(!keepRegions&&t[@"regions"]){
+  if([t[@"regions"] count]>4096)return false;
   for(NSDictionary *region in t[@"regions"])
-   if(![region isKindOfClass:NSDictionary.class]||(region[@"color"]&&!TrackColors::valid(region[@"color"])))return false;
+   if(![region isKindOfClass:NSDictionary.class]||
+      (region[@"source"]&&(![region[@"source"] isKindOfClass:NSString.class]||![region[@"source"] isAbsolutePath]||
+                           [region[@"source"] rangeOfString:@"\0"].location!=NSNotFound))||
+      (region[@"color"]&&!TrackColors::valid(region[@"color"])))return false;
  }
  if(sample){
   for(NSString *k in @[@"choke",@"loopEnabled"])
@@ -220,16 +225,21 @@ static bool validRow(NSDictionary *t,bool keepClip=false,bool keepRegions=false)
 #endif
  _tracks=[next copy];
 }
+-(NSNumber *)formatVersion{
+ for(NSDictionary *track in _tracks)
+  for(NSDictionary *region in track[@"regions"])if(region[@"source"])return @4;
+ return self.arrangement?@3:@2;
+}
 -(NSDictionary *)document {
- NSMutableDictionary *doc=[@{@"version":self.arrangement?@3:@2,@"bpm":@(self.bpm),@"tracks":_tracks,@"selected":self.selected} mutableCopy];
+ NSMutableDictionary *doc=[@{@"version":self.formatVersion,@"bpm":@(self.bpm),@"tracks":_tracks,@"selected":self.selected} mutableCopy];
  if(self.arrangement)doc[@"arrangement"]=self.arrangement;
  return [doc copy];
 }
 +(instancetype)read:(NSDictionary *)doc {
- if(![doc isKindOfClass:NSDictionary.class]||!integerIn(doc[@"version"],1,3)||
+ if(![doc isKindOfClass:NSDictionary.class]||!integerIn(doc[@"version"],1,4)||
     ![doc[@"tracks"] isKindOfClass:NSArray.class]||[doc[@"tracks"] count]>32)return nil;
  RelayProject *p=[self new];
- if([doc[@"version"] intValue]==3){
+ if([doc[@"version"] intValue]==3||([doc[@"version"] intValue]==4&&doc[@"arrangement"])){
   if(![doc[@"arrangement"] isKindOfClass:NSDictionary.class])return nil;
   p.arrangement=doc[@"arrangement"];
  }else if(doc[@"arrangement"])return nil;
@@ -238,6 +248,7 @@ static bool validRow(NSDictionary *t,bool keepClip=false,bool keepRegions=false)
   p.bpm=[doc[@"bpm"] unsignedIntValue];
  }
  for(NSDictionary *t in doc[@"tracks"])if(![p append:t]||(t[@"regions"]&&!p.arrangement))return nil;
+ if([doc[@"version"] intValue]<4&&[p.formatVersion intValue]==4)return nil;
  if(p.tracks.count?![[p.tracks valueForKey:@"id"] containsObject:doc[@"selected"]]:![@"" isEqual:doc[@"selected"]])return nil;
  p.selected=doc[@"selected"];return p;
 }

@@ -297,6 +297,58 @@ static void checkProject(NSString *dir,NSString *sample){
 }
 
 // Use the exact mailbox handler in a private directory, without a host or timer.
+static void checkPlacement(NSString *dir){
+ NSString *path=[dir stringByAppendingPathComponent:@"extra.wav"];
+ writeSilence(path);
+ auto place=[&](NSString *file,unsigned at){return @{@"op":@"regions-place",@"revision":revision(),@"path":file,
+   @"track":@"t",@"startFrame":@(at),@"sourceOffsetFrames":@100,@"lengthFrames":@12000};};
+ auto original=engine.project.document;
+ auto before=revision();
+ rejected(place(path,12000));
+ rejected(place([dir stringByAppendingPathComponent:@"missing.wav"],24000),@"media_error");
+ assert([revision() isEqual:before]);
+ auto pending=beginOperation(place(path,24000));
+ dispatch_async(dispatch_get_main_queue(),^{
+  assert(loadingSamples);changed(@"Concurrent desktop edit");
+ });
+ assert([finishOperation(pending,false)[@"code"] isEqual:@"conflict"]);
+ assert([engine.project.document isEqual:original]);
+ finishOperation(beginOperation(place(path,24000)));
+ finishOperation(beginOperation(place(path,36000)));
+ assert([projectState()[@"version"] intValue]==4);
+ assert([trackState(@"t")[@"regionSourceFrames"][path] unsignedIntValue]==48000);
+ auto &lane=engine.voices[0]->regions;
+ assert(lane.sources.count==1&&lane.spans[1].asset==lane.spans[2].asset&&lane.spans[1].asset);
+ NSDictionary *row=trackState(@"t")[@"regions"][1];
+ assert([row[@"source"] isEqual:path]&&[row[@"sourceOffsetFrames"] intValue]==100);
+ auto edit=[&](NSDictionary *change){success(@{@"op":@"regions-edit",@"revision":revision(),@"edits":@[change]});};
+ edit(@{@"action":@"split",@"track":@"t",@"region":row[@"id"],@"atFrame":@30000,@"id":@"half"});
+ edit(@{@"action":@"trim",@"track":@"t",@"region":@"half",@"startFrame":@31000});
+ assert([trackState(@"t")[@"regions"][2][@"sourceOffsetFrames"] intValue]==7100);
+ NSString *project=[dir stringByAppendingPathComponent:@"mixed.relayproject"];
+ assert([engine.project.document writeToFile:project atomically:YES]);
+ PreparedProject reopened;
+ reopened.read(project,48000);
+ engine.stageProject(reopened.staged,reopened.project,&reopened.samples,48000);
+ auto &saved=reopened.staged[0]->regions;
+ assert(saved.spans.size()==4&&saved.sources.count==1&&saved.spans[2].source==7100);
+ assert(saved.spans[2].asset&&saved.spans[1].asset==saved.spans[2].asset&&saved.spans[2].asset==saved.spans[3].asset);
+ NSMutableDictionary *legacy=[engine.project.document mutableCopy];legacy[@"version"]=@3;
+ assert(![RelayProject read:legacy]);
+ edit(@{@"action":@"detach",@"track":@"t"});
+ assert(!lane.sources);
+ assert([NSFileManager.defaultManager removeItemAtPath:path error:nil]);
+ PreparedProject missing;missing.read(project,48000);
+ @try{engine.stageProject(missing.staged,missing.project,&missing.samples,48000);assert(false);}
+ @catch(NSException *e){assert([e.reason containsString:path]);}
+ for(int j=0;j<5;j++){
+  success(@{@"op":@"regions-undo",@"revision":revision()});
+  if(!j)assert(lane.sources.count==1&&lane.spans[2].source==7100);
+ }
+ assert(!lane.sources&&[engine.project.document isEqual:original]);
+ puts("PASS: multiple region sources, failed placement rollback, deduplication, trim, versioning, round trip and offline undo");
+}
+
 static void checkRegionControl(NSString *dir,NSString *sample){
  NSString *file=[dir stringByAppendingPathComponent:@"arrangement.json"];
  auto r=@{@"id":@"a",@"startFrame":@0,@"lengthFrames":@24000,@"sourceOffsetFrames":@0,
@@ -307,6 +359,7 @@ static void checkRegionControl(NSString *dir,NSString *sample){
  auto load=[&]{return @{@"op":@"regions-import",@"path":file,@"revision":revision(),@"discard":@YES};};
  finishOperation(beginOperation(load()));
  assert(!currentPath&&dirty&&[projectState()[@"version"] intValue]==3);
+ checkPlacement(dir);
  auto original=engine.project.document;
  assert([success(@{@"op":@"colors"})[@"colors"] count]==60);
  auto colors=[&](NSArray *edits){return @{@"op":@"colors-set",@"revision":revision(),@"edits":edits};};

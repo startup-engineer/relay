@@ -318,9 +318,10 @@ void stageProject(TrackGraph &staged,RelayProject *next,SampleBatch *samples,dou
  require(next&&next.tracks.count<=32&&Transport::validTempo(next.bpm),@"Invalid project");
  require(!samples||samples->size()==next.tracks.count,@"Incomplete sample batch");
  require(!next.arrangement||validArrangement(next.arrangement),@"Invalid arrangement loop");
+ RegionSources *media=loadRegionSources(next.tracks,sampleRate);
  for(unsigned i=0;i<next.tracks.count;i++){
   auto voice=prepareTrack(next.tracks[i],samples?&(*samples)[i]:nullptr,sampleRate);
-  voice->regions=compileRegions(next.tracks[i][@"regions"],next.arrangement,sampleRate,voice->length());
+  voice->regions=compileRegions(next.tracks[i][@"regions"],next.arrangement,sampleRate,voice->length(),media);
   staged.append(std::move(voice));
  }
 }

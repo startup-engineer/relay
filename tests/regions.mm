@@ -15,6 +15,25 @@ static void scheduleTests(){
   float l[37],r[37];plan.read(pcm,start,l,r,37);
   for(unsigned j=0;j<37;j++)assert(l[j]==want[(start+j)%11]&&r[j]==-l[j]);
  }
+ RegionSchedule mixed;
+ @autoreleasepool{
+  NSMutableDictionary *other=[rows[1] mutableCopy];other[@"source"]=@"/other";other[@"sourceOffsetFrames"]=@1;
+  RegionAsset *asset=[RegionAsset new];asset->sample.pcm={0,0,9,-9,8,-8,7,-7};
+  mixed=compileRegions(@[rows[0],other],h,44100,6,@{@"/other":asset});
+  @try{compileRegions(@[other],h,44100,6);assert(false);}@catch(NSException *e){}
+  other[@"lengthFrames"]=@4;
+  @try{compileRegions(@[other],h,44100,6,mixed.sources);assert(false);}@catch(NSException *e){}
+ }
+ float left[11],right[11];
+ mixed.read(pcm,3,left,right,11);
+ float expected[]={5,6,9,8,7,0,0,0,0,3,4};
+ for(int j=0;j<11;++j)assert(left[j]==expected[j]&&right[j]==-left[j]);
+ // A 44.1 kHz source can decode one device frame short at 48 kHz.
+ auto eof=compileRegions(@[rows[0]],h,48000,6);
+ assert(eof.spans[0].source==2&&eof.spans[0].count==4);
+ auto shortFile=compileRegions(@[@{@"id":@"x",@"startFrame":@0,@"lengthFrames":@6,@"sourceOffsetFrames":@0}],h,48000,6);
+ shortFile.read(pcm,4,left,right,3);
+ assert(left[0]==5&&left[1]==6&&left[2]==0);
  auto converted=compileRegions(rows,h,48000,7);
  assert(converted.spans[0].end==converted.spans[1].start);
  for(NSArray *bad in @[@[rows[0],rows[0]],@[rows[1],rows[0]],@[@{}]]){

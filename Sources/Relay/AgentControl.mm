@@ -51,6 +51,11 @@ static NSDictionary *readTrack(unsigned i,bool includeParameters){
    if(j<v.slices.count)[mapping addObject:@{@"slice":@(j),@"key":@(v.slices.root+j)}];
   }
   r[@"regions"]=row[@"regions"]?:NSNull.null;
+  if(v.regions.sources){
+   NSMutableDictionary *lengths=[NSMutableDictionary dictionary];
+   for(NSString *path in v.regions.sources)lengths[path]=@(v.regions.sources[path]->sample.pcm.size()/2);
+   r[@"regionSourceFrames"]=lengths;
+  }
   r[@"arrangement"]=engine.project.arrangement?:NSNull.null;
   auto &s=*v.sampler;
   [r addEntriesFromDictionary:@{@"loop":@(v.playing.load()),@"cuts":cuts,@"rootKey":@(v.slices.root),
@@ -91,7 +96,7 @@ static NSDictionary *readProject(){
           @"transport":[status dictionaryWithValuesForKeys:@[@"transportMode",@"transportFrame",@"bar",@"beat",@"tick",@"running"]],
           @"revision":projectRevision(),@"path":currentPath?:@"",@"selected":engine.project.selected,
           @"tracks":rows,@"dirty":@(dirty),@"needsSave":@(needsSavePrompt()),@"bpm":@(engine.project.bpm),
-          @"ppq":@(BeatClock::ppq),@"rate":@(rate),@"version":engine.project.arrangement?@3:@2,
+          @"ppq":@(BeatClock::ppq),@"rate":@(rate),@"version":engine.project.formatVersion,
           @"arrangement":engine.project.arrangement?:NSNull.null,@"regionSelection":regionSelection?:NSNull.null,
           @"regionUndoDepth":@(regionHistory.count),@"undoKind":regionHistory.count?(regionHistory.lastObject[@"colors"]?@"colors":@"regions"):NSNull.null};
 }
@@ -163,6 +168,10 @@ static void saveFromAgent(NSString *path,bool create,MediaCompletion finish){
 static NSDictionary *fileCommand(NSDictionary *q){
  NSString *op=q[@"op"];
  expect(canStartImport()&&!mainWindow.attachedSheet,@"busy",@"File selection or loading is in progress");
+ if([op isEqual:@"regions-place"]){
+  checkFields(q,@[@"path",@"startFrame",@"sourceOffsetFrames",@"lengthFrames",@"id",@"name"]);
+  return scheduleOperation(op,^(MediaCompletion done){placeRegion(q,done);});
+ }
  if([op isEqual:@"track-add"]){
   checkFields(q,@[@"source",@"kind"]);
   NSString *kind=textField(q,@"kind"),*source=textField(q,@"source");
@@ -195,7 +204,7 @@ static NSDictionary *fileCommand(NSDictionary *q){
 
 static id dispatchDesktop(NSDictionary *q){
  NSString *op=textField(q,@"op");
- NSArray *files=@[@"regions-import",@"project-new",@"project-open",@"project-save",@"project-save-as",@"track-add"];
+ NSArray *files=@[@"regions-place",@"regions-import",@"project-new",@"project-open",@"project-save",@"project-save-as",@"track-add"];
  NSArray *edits=@[@"colors-set",@"colors-undo",@"regions-edit",@"regions-undo",@"track-rename",@"track-remove",@"track-move",@"track-mix",@"sampler-set",@"sampler-preview"];
  NSArray *legacy=@[@"status",@"tracks",@"seek",@"play",@"pause",@"stop",@"tempo",@"panic",@"select",@"clip",@"clip-set",@"clip-double",
                    @"list",@"get",@"set",@"save",@"restore",@"capture",@"quit"];
@@ -204,7 +213,8 @@ static id dispatchDesktop(NSDictionary *q){
   [names addObjectsFromArray:files];[names addObjectsFromArray:edits];[names addObjectsFromArray:legacy];
   return @{@"commands":names,@"async":files,@"requiresRevision":[files arrayByAddingObjectsFromArray:edits],
            @"clipRevision":@[@"clip-set",@"clip-double"],@"version":@1,
-           @"uiActions":uiFields(),@"fields":@{@"seek":@[@"tick"],@"regions-import":@[@"path",@"discard?"],@"regions-edit":@[@"edits?",@"loopFrames?",@"gridTicks?"],
+           @"uiActions":uiFields(),@"fields":@{@"regions-place":@[@"track",@"path",@"startFrame",@"sourceOffsetFrames?",@"lengthFrames?",@"id?",@"name?"],
+             @"seek":@[@"tick"],@"regions-import":@[@"path",@"discard?"],@"regions-edit":@[@"edits?",@"loopFrames?",@"gridTicks?"],
              @"colors":@[],@"colors-set":@[@"edits"],@"colors-undo":@[],@"regions-undo":@[],@"ui":@[@"action",@"revision?"],@"project-open":@[@"path",@"discard?"],@"project-new":@[@"discard?"],@"project-save-as":@[@"path"],
              @"track-add":@[@"kind",@"source"],@"track-rename":@[@"track",@"name"],@"track-move":@[@"track",@"index"],
              @"track":@[@"track"],@"track-remove":@[@"track"],@"sampler-preview":@[@"track",@"slice"],
