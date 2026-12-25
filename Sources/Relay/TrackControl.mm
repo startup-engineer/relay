@@ -36,7 +36,7 @@ static void renameTrack(unsigned i,NSString *name,HistoryEdit edit){
   renameTrack(trackIndex(e.entry),e.entry[@"values"][@"name"],e);
  });
  [scroll.rows[i] showName:name];
- if(engine.selected()==i)[editorPanel bindSelection];
+ if(engine.selected()==i){[editorPanel bindSelection];refreshDevices();}
 }
 static void reorderTrack(unsigned i,unsigned to,HistoryEdit edit){
  NSDictionary *before=@{@"track":engine.project.tracks[i][@"id"],@"index":@(i)};
@@ -143,7 +143,7 @@ static void editTrack(NSDictionary *q,unsigned i,HistoryEdit edit={}){
   }
   if(selected==engine.voices[i]){
    [editorPanel bindSelection];
-   presentEditor(notes);
+   presentEditor(notes,false,showingDevices());
   }
  }else{
   if([op isEqual:@"track-remove"]){

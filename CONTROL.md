@@ -227,7 +227,7 @@ Use stable track IDs or exact, unique names. Reveal scrolls without routing MIDI
 | `pan --tick 3840` | Put the start of bar 2 at the left edge at the current scale |
 | `fit` | Fit one pass through the longest loop or populated clip |
 | `follow on` or `follow off` | Center the playhead when possible. Manual timeline navigation, zoom, pan and fit release follow |
-| `editor sampler`, `editor sequencer`, `editor closed` | Use the current selection. Closing expands the arrangement |
+| `editor sampler`, `editor sequencer`, `editor devices`, `editor closed` | Use the current selection. Closing expands the arrangement |
 | `waveform full`, `waveform slice`, `waveform attack` | Use the sampler’s existing zoom presets on the focused slice |
 | `waveform range --start 1200 --count 4800` | Show an explicit decoded frame range in the visible sampler |
 | `plugin open --track TRACK`, `plugin close --track TRACK` | Show or hide the instrument window without selecting its track. Third-party editor creation can block AppKit |

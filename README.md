@@ -27,7 +27,7 @@ The app and its chooser are signed together. macOS may ask for Documents access 
 Double-click Relay.app in the checkout. Keep the bundle here so the local control client and app share .local/session. Pin the app to the Dock for quick access. Developers can build it with `make app` after closing Relay. The app and CLI share one host lock.
 
 - Choose an installed AUv2 instrument and click **+ Instrument**. Open its editor from the track. Clicking a track name or number routes all connected MIDI sources to one instrument. Selecting a sample routes MIDI to its chops. Panic releases notes and resets sustain. The counters show received note-on and note-off totals, including velocity-zero releases. Panic does not reset totals.
-- **+ Sample** loads up to two minutes of WAV, AIFF or CAF audio per track into memory. Click **Loop off** to enable the full loop and start playback. Play, Pause and Stop share a sample clock for all enabled loops. Stop rewinds and silences sample voices. Keyboard triggering works independently of transport. Full sample loops keep their recorded speed when BPM changes. There is no warp or effects chain yet.
+- **+ Sample** loads up to two minutes of WAV, AIFF or CAF audio per track into memory. Click **Loop off** to enable the full loop and start playback. Play, Pause and Stop share a sample clock for all enabled loops. Stop rewinds and silences sample voices. Keyboard triggering works independently of transport. Full sample loops keep their recorded speed when BPM changes. Time warping is not yet available.
 - Up to 32 tracks share a stereo output. Each has level, pan, mute and solo. The stereo Master meter shows the loudest pre-clamp sample per channel between updates and turns red at full scale. Keep levels low. Desktop capture writes the mixed output.
 - Press **Space** in the main window to play or pause. Press **Shift+Space** to resume from pause without changing the selected clip start. Holding Space toggles once. Text editing keeps normal keyboard input.
 - The **File** menu contains New (⌘N), Open (⌘O), Save (⌘S) and Save As (⇧⌘S).
@@ -35,6 +35,10 @@ Double-click Relay.app in the checkout. Keep the bundle here so the local contro
 - Agent commands include `./relay tracks`, `./relay select TRACK_ID` and `./relay panic`. Parameter commands act on the selected instrument. Check selection before edits and save a named snapshot first. Desktop snapshot names are scoped to track IDs and accept up to 14 alphanumeric characters. Project open and save are in the UI.
 
 Desktop validation included launch at 44.1 kHz with three MIDI sources, saving and reopening a Serum2 and XO project, and reading Serum parameters. The test suite checks mixer arithmetic, synthetic MIDI event handling, decoding a silent test fixture and saving and reopening sample references. Audible output, sustain behavior across controllers, and full state restoration for other plug-ins require hardware testing. The legacy CLI notes below apply to single-instrument sessions.
+
+## Device inspector
+
+Select a track and click **FX**, or choose **View → Devices** (⇧⌘D). **+ Audio Effect** lists installed AUv2 effects. Relay tries the selected effect in stereo before adding it to the chain. **Bypass** preserves its position. The arrows move it earlier or later, and **Editor** opens the plug-in controls. Use **Remove** to delete an effect and **⌘Z** to restore it. The [control interface](CONTROL.md#stereo-insert-effects) uses the same edit path.
 
 ## Timeline and sequencer
 

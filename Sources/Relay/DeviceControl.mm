@@ -87,7 +87,7 @@ static NSDictionary *deviceCommand(NSDictionary *q,NSString *client){
  return readTrack(index,false);
 }
 
-[[maybe_unused]] static void deviceAction(NSString *action,NSString *track,NSString *device,NSDictionary *options){
+static void deviceAction(NSString *action,NSString *track,NSString *device,NSDictionary *options){
  NSMutableDictionary *q=[options mutableCopy]?:[NSMutableDictionary dictionary];
  q[@"op"]=@"device-edit";q[@"action"]=action;q[@"track"]=track;q[@"device"]=device;q[@"revision"]=projectRevision();
  dispatchDesktop(q,nil);

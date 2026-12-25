@@ -78,6 +78,10 @@ static Monitor *masterMeter;
 #include "Arrangement.mm"
 #include "SliceEditor.mm"
 static void commitMidi(unsigned i,NSDictionary *lane,NSString *focus,HistoryEdit edit={});
+static void refreshDevices();
+static RelayButton *devicesTab;
+static Canvas *devicePanel;
+static bool showingDevices(){return devicePanel&&!devicePanel.hidden;}
 #include "PianoRoll.mm"
 static NSDictionary *lastExternalAction();
 #include "Diagnostics.mm"
@@ -217,14 +221,13 @@ static void finishSave(NSString *path,NSData *data){
  titleLabel.stringValue=path.lastPathComponent.stringByDeletingPathExtension;
  activity.stringValue=@"Project saved";
 }
-static void refreshDevices();
 #include "AgentControl.mm"
 #include "ColorUI.mm"
 #include "SendUI.mm"
 #include "RegionUI.mm"
 #include "MidiUI.mm"
 #include "RangeUI.mm"
-static void refreshDevices(){}
+#include "DeviceUI.mm"
 static void redrawTheme(NSView *view){
  if([view isKindOfClass:RelayLabel.class]){
   RelayLabel *field=(RelayLabel*)view;
@@ -241,7 +244,8 @@ static void redrawTheme(NSView *view){
  [diagnostics refreshStats];
  [diagnostics showRelativeToRect:midiLight.bounds ofView:midiLight preferredEdge:NSRectEdgeMaxY];
 }
--(void)sequence:(id)sender{presentEditor(sender!=samplerTab);}
+-(void)sequence:(id)sender{presentEditor(sender==editorSwitch,false,sender==devicesTab);}
+-(void)showDevices:(id)sender{if(engine.current())presentEditor(false,false,true);}
 -(void)panic:(id)sender{stopNotes();}
 // Recreate views only when the track list changes.
 -(void)refresh{[self refreshWithPages:nil scale:1];}
@@ -252,7 +256,7 @@ static void redrawTheme(NSView *view){
  if(pages){ruler.following=NO;[ruler setViewport:Timeline{}];}
  [header syncMode];
  titleLabel.stringValue=currentPath?currentPath.lastPathComponent.stringByDeletingPathExtension:@"Untitled session";
- [editorPanel bindSelection];presentEditor(false);
+ [editorPanel bindSelection];presentEditor(false,false,showingDevices());
  using namespace Layout;
  CGFloat available=NSHeight(scroll.frame);
  Canvas *list=[[Canvas alloc]initWithFrame:NSMakeRect(0,0,width,std::max(available,engine.project.tracks.count*double(row)))];
@@ -290,7 +294,7 @@ static void redrawTheme(NSView *view){
  ++documentRevision;
  engine.project.selected=engine.project.tracks[index][@"id"];
  engine.focusTrack();
- [editorPanel bindSelection];presentEditor(false);
+ [editorPanel bindSelection];presentEditor(false,false,showingDevices());
 }
 -(void)play:(NSButton*)b{
  auto &v=*engine.voices[b.tag];
@@ -319,7 +323,7 @@ static void redrawTheme(NSView *view){
  [ruler showTick:displayedFrame()/BeatClock{rate,double(engine.transport.bpm())}.framesPerTick() force:YES];
 }
 -(void)closeEditorPanel:(id)sender{
- presentEditor(!roll.hidden,!roll.hidden||!editorPanel.hidden);
+ presentEditor(!roll.hidden,!roll.hidden||!editorPanel.hidden||showingDevices());
 }
 -(void)toggleTheme:(id)sender{
  bool dark=!RelayStyle::dark();
@@ -443,6 +447,7 @@ static void redrawTheme(NSView *view){
 }
 -(void)editRange:(NSMenuItem*)item{performRangeAction(item.representedObject);}
 -(BOOL)validateMenuItem:(NSMenuItem*)item{
+ if(item.action==@selector(showDevices:))return engine.current()!=nullptr;
  if(item.action==@selector(editRange:))return validateRangeItem(item);
  if(item.action==@selector(undoArrangement:)||item.action==@selector(redoArrangement:)){
   auto stack=item.action==@selector(undoArrangement:)?history.undo:history.redo;
@@ -577,10 +582,12 @@ static void discoverInstruments(NSPopUpButton *menu){
  cap(v,@"Remove",NSMakeRect(379,69,73,31),@selector(removeTrack:));
  samplerTab=keyFace(v,RelayKey::Mode,@"Sampler",NSMakeRect(462,72,74,25),@selector(sequence:));
  editorSwitch=keyFace(v,RelayKey::Mode,@"Sequencer",NSMakeRect(538,72,85,25),@selector(sequence:));
- cap(v,@"Panic",NSMakeRect(636,69,60,31),@selector(panic:)).keyEquivalent=@"\033";
- themeKey=cap(v,dark?@"☀":@"☾",NSMakeRect(699,69,38,31),@selector(toggleTheme:));
+ devicesTab=keyFace(v,RelayKey::Mode,@"FX",NSMakeRect(625,72,39,25),@selector(sequence:));
+ devicesTab.toolTip=@"Devices · ⌘⇧D";devicesTab.accessibilityLabel=@"Devices";
+ cap(v,@"Panic",NSMakeRect(670,69,59,31),@selector(panic:)).keyEquivalent=@"\033";
+ themeKey=cap(v,dark?@"☀":@"☾",NSMakeRect(730,69,36,31),@selector(toggleTheme:));
  themeKey.accessibilityLabel=@"Toggle light and dark appearance";
- closeEditor=cap(v,@"Hide editor",NSMakeRect(742,69,102,31),@selector(closeEditorPanel:));
+ closeEditor=cap(v,@"Hide editor",NSMakeRect(767,69,94,31),@selector(closeEditorPanel:));
  followKey=keyFace(v,RelayKey::Mode,@"Follow",NSMakeRect(868,72,72,25),@selector(followTimeline:));
  ruler=[[Ruler alloc]initWithFrame:NSMakeRect(0,top-25,width,24)];[v addSubview:ruler];
  ruler.toolTip=@"Click to seek · Option-click for free placement · Drag to pan or zoom";
@@ -599,6 +606,7 @@ static void discoverInstruments(NSPopUpButton *menu){
  editorPanel.wantsLayer=YES;editorPanel.layer.backgroundColor=ink(paper).CGColor;
  roll=[[PianoRoll alloc]initWithFrame:editorPanel.frame];
  [v addSubview:roll];
+ devicePanel=[[DeviceInspector alloc]initWithFrame:editorPanel.frame];[v addSubview:devicePanel];
  [editorPanel prepareControls];
  [v addSubview:editorPanel];
  diagnostics=[Diagnostics new];
@@ -734,6 +742,8 @@ static int desktopMain(){
  [edit.submenu addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
  NSMenu *view=[[NSMenu alloc]initWithTitle:@"View"];
  [menu addItemWithTitle:@"View" action:NULL keyEquivalent:@""].submenu=view;
+ auto devices=[view addItemWithTitle:@"Devices" action:@selector(showDevices:) keyEquivalent:@"d"];
+ devices.target=studio;devices.keyEquivalentModifierMask=NSEventModifierFlagCommand|NSEventModifierFlagShift;
  [view addItemWithTitle:@"Diagnostics" action:@selector(showDiagnostics:) keyEquivalent:@"i"].target=studio;
  NSApp.mainMenu=menu;
  startDevices();
