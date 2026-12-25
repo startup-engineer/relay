@@ -57,6 +57,8 @@ static void scrollPlayback(){
  CGContextScaleCTM(ctx,2,2);
  requestTransport(RelayKey::Stop);
  requestTransport(RelayKey::Play);
+ // Selection stays visible as cached tiles scroll under it during playback.
+ rangeGesture([engine.project.tracks valueForKey:@"id"],3840,15360,240);
  double height=NSHeight(rows.bounds)-NSHeight(scroll.documentVisibleRect);
  assert(height>0);
  double worst=0;
@@ -96,6 +98,8 @@ static void scrollPlayback(){
   for(RetinaTestLane *lane in lanes)[lane drawRect:lane.bounds];
  }
  for(RetinaTestLane *lane in lanes)assert(lane.paints==2);
+ assert(rangeSelection&&engine.transport.running());
+ clearRange();
  [ruler panPoints:-2000];
  assert(!ruler.first&&rev==documentRevision&&selected==engine.selected());
  puts("PASS: independent wheel axes, pinned strips, free pan, no playback paging or repeated rasterization");
@@ -329,9 +333,9 @@ static void checkMidiGestures(){
  unsigned i=unsigned(engine.selected());
  auto lane=scroll.rows[i].wave;
  [ruler setViewport:Timeline{}];
- auto event=[&](NSEventType type,double bar,int clicks=1){
+ auto event=[&](NSEventType type,double bar,int clicks=1,NSEventModifierFlags flags=0){
   auto p=[lane convertPoint:NSMakePoint(bar*Layout::lane/8.,42) toView:nil];
-  return [NSEvent mouseEventWithType:type location:p modifierFlags:0 timestamp:0
+  return [NSEvent mouseEventWithType:type location:p modifierFlags:flags timestamp:0
    windowNumber:mainWindow.windowNumber context:nil eventNumber:0 clickCount:clicks pressure:1];
  };
  auto parts=[&]()->NSArray*{return engine.project.tracks[i][@"clip"][@"placements"];};
@@ -344,8 +348,14 @@ static void checkMidiGestures(){
  assert(parts().count==1&&[parts()[0][@"startTick"] unsignedIntValue]==3840);
  choose(1.5,@"Duplicate MIDI Clip");
  assert(parts().count==2&&[parts()[1][@"startTick"] unsignedIntValue]==7680);
+ auto rev=documentRevision;
+ [lane mouseDown:event(NSEventTypeLeftMouseDown,1.25,1,NSEventModifierFlagShift)];
+ [lane mouseDragged:event(NSEventTypeLeftMouseDragged,2.25,1,NSEventModifierFlagShift)];
+ [lane mouseUp:event(NSEventTypeLeftMouseUp,2.25,1,NSEventModifierFlagShift)];
+ assert(rangeSelection&&documentRevision==rev);
  [lane mouseDown:event(NSEventTypeLeftMouseDown,1.7)];
  [lane mouseUp:event(NSEventTypeLeftMouseUp,1.7)];
+ assert(!rangeSelection);
  BeatClock clock{rate,double(engine.transport.bpm())};
  assert(!engine.transport.position());
  press(findKey(mainWindow.contentView,RelayKey::Play));
@@ -424,6 +434,84 @@ static void checkRegionRateCue(){
  assert(!clipCue.frame());
  puts("PASS: programmatic clip selection, independent keyboard route, exact device-frame restart");
 }
+static void checkRangeGestures(){
+ auto revision=documentRevision;
+ auto before=engine.project.document;
+ auto undo=history.undo.count,redo=history.redo.count;
+ NSMenu *menu=[NSMenu new];addRangeItems(menu);
+ NSMenuItem *duplicate=menu.itemArray[0],*loop=menu.itemArray[1],*clear=menu.itemArray[2];
+ assert([duplicate.keyEquivalent isEqual:@"d"]&&[loop.keyEquivalent isEqual:@"l"]);
+ assert([clear.keyEquivalent isEqual:@"\033"]&&!clear.keyEquivalentModifierMask);
+ assert(![studio validateMenuItem:duplicate]&&![studio validateMenuItem:loop]);
+ auto drag=[](unsigned from,int a,unsigned to,int b,NSEventModifierFlags flags,bool interrupt=false){
+  auto source=scroll.rows[from].wave;
+  auto event=[&](NSEventType type,unsigned i,int tick){
+   auto p=[scroll.rows[i].wave convertPoint:NSMakePoint(Layout::lane*tick/3840.,25) toView:nil];
+   return [NSEvent mouseEventWithType:type location:p modifierFlags:flags timestamp:0
+      windowNumber:mainWindow.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1];
+  };
+  auto old=rangeSelection;
+  [source mouseDown:event(NSEventTypeLeftMouseDown,from,a)];
+  [source mouseDragged:event(NSEventTypeLeftMouseDragged,to,b)];
+  assert(rangePreview&&old==rangeSelection);
+  if(interrupt)rangeGesture(@[engine.project.tracks[1][@"id"]],10,20,0);
+  [source mouseUp:event(NSEventTypeLeftMouseUp,to,b)];
+  assert(!rangePreview&&rangeSelection);
+ };
+ // Start inside the audio clip. The ordinary drag path would move it.
+ drag(0,710,2,1960,NSEventModifierFlagShift);
+ NSArray *ids=[[engine.project.tracks subarrayWithRange:NSMakeRange(0,3)] valueForKey:@"id"];
+ assert([rangeSelection[@"tracks"] isEqual:ids]);
+ assert([rangeSelection[@"startTick"] intValue]==720&&[rangeSelection[@"endTick"] intValue]==1920);
+ auto tint=scroll.rows[1].wave.subviews.lastObject;
+ assert([tint isKindOfClass:Playhead.class]&&!tint.hidden&&![tint hitTest:NSZeroPoint]);
+ assert([studio validateMenuItem:duplicate]&&[studio validateMenuItem:loop]);
+ [ruler setViewport:Timeline{2400,3840}];assert(tint.hidden);
+ [ruler setViewport:Timeline{0,3840}];assert(!tint.hidden);
+ drag(2,2101,0,731,NSEventModifierFlagShift|NSEventModifierFlagOption);
+ assert([rangeSelection[@"tracks"] isEqual:ids]);
+ assert([rangeSelection[@"startTick"] intValue]==731&&[rangeSelection[@"endTick"] intValue]==2101);
+ drag(0,2800,0,2160,0,true);
+ assert([rangeSelection[@"startTick"] intValue]==10&&[rangeSelection[@"endTick"] intValue]==20);
+ drag(0,2800,0,2160,0);
+ assert([rangeSelection[@"tracks"] count]==1&&[rangeSelection[@"startTick"] intValue]==2160&&tint.hidden);
+ auto text=[[NSTextView alloc]initWithFrame:NSMakeRect(0,0,30,20)];
+ [mainWindow.contentView addSubview:text];
+ assert([mainWindow makeFirstResponder:text]);
+ assert(![studio validateMenuItem:clear]&&![studio validateMenuItem:duplicate]&&![studio validateMenuItem:loop]);
+ [mainWindow makeFirstResponder:nil];[text removeFromSuperview];
+ assert([studio validateMenuItem:clear]);
+ auto pressItem=[&](NSMenuItem *item,unsigned key){
+  auto event=[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:item.keyEquivalentModifierMask
+    timestamp:0 windowNumber:mainWindow.windowNumber context:nil characters:item.keyEquivalent
+    charactersIgnoringModifiers:item.keyEquivalent isARepeat:NO keyCode:key];
+  if(item==clear&&auditionLoop)assert([mainWindow performKeyEquivalent:event]);
+  else assert([menu performKeyEquivalent:event]);
+ };
+ pressItem(clear,53);
+ assert(!rangeSelection&&!auditionLoop&&![studio validateMenuItem:clear]);
+ assert(documentRevision==revision&&[engine.project.document isEqual:before]);
+ assert(history.undo.count==undo&&history.redo.count==redo);
+ drag(0,480,0,1440,NSEventModifierFlagShift);
+ pressItem(loop,37);
+ assert(auditionLoop&&engine.transport.running()&&engine.transport.advance(128).start==12000);
+ assert([studio validateMenuItem:loop]&&loop.state==NSControlStateValueOn);
+ pressItem(loop,37);
+ assert(!auditionLoop&&rangeSelection);
+ pressItem(loop,37);pressItem(clear,53);
+ assert(!auditionLoop&&!rangeSelection&&documentRevision==revision);
+ requestTransport(RelayKey::Stop);engine.transport.advance(128);
+ drag(0,480,0,1440,NSEventModifierFlagShift);
+ pressItem(duplicate,2);
+ NSArray *regions=engine.project.tracks[0][@"regions"];
+ assert(regions.count==2&&[regions[1][@"startFrame"] intValue]==36000);
+ assert(documentRevision==revision+1&&history.undo.count==undo+1);
+ assert([rangeSelection[@"startTick"] intValue]==1440);
+ [studio undoArrangement:nil];assert([engine.project.document isEqual:before]);
+ clearRange();
+ puts("PASS: cross-track snap, reverse free timing, gap drag, zoom, stale selection, text focus, loop toggle, Escape and duplicate/undo");
+}
+
 static void checkRegionGestures(){
  NSString *route=engine.project.selected;
  NSString *track=engine.project.tracks[0][@"id"];
@@ -442,6 +530,7 @@ static void checkRegionGestures(){
  assert(arrangementLength()==3840);
  [ruler zoomControl:nil];
  assert(lane.duration==3840);
+ checkRangeGestures();
  auto mouse=[&](NSEventType type,double frame,int clicks=1){
   NSPoint pt=[lane convertPoint:NSMakePoint(frame*Layout::lane/96000.,35) toView:nil];
   return [NSEvent mouseEventWithType:type location:pt modifierFlags:0 timestamp:0 windowNumber:mainWindow.windowNumber
