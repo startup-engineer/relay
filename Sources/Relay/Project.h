@@ -82,8 +82,12 @@ static bool validRow(NSDictionary *t,Clip &schedule,bool keepClip=false,bool kee
  }
  if(t[@"regions"]&&(!sample||![t[@"regions"] isKindOfClass:NSArray.class]||(t[@"loopEnabled"]&&![t[@"loopEnabled"] isEqual:@NO])))return false;
  if(!keepRegions&&t[@"regions"]){
+  if([t[@"regions"] count]>4096)return false;
   for(NSDictionary *region in t[@"regions"])
-   if(![region isKindOfClass:NSDictionary.class]||(region[@"color"]&&!TrackColors::valid(region[@"color"])))return false;
+   if(![region isKindOfClass:NSDictionary.class]||
+      (region[@"source"]&&(![region[@"source"] isKindOfClass:NSString.class]||![region[@"source"] isAbsolutePath]||
+                           [region[@"source"] rangeOfString:@"\0"].location!=NSNotFound))||
+      (region[@"color"]&&!TrackColors::valid(region[@"color"])))return false;
  }
  if(sample){
   for(NSString *k in @[@"choke",@"loopEnabled"])
@@ -233,7 +237,10 @@ static bool validRow(NSDictionary *t,Clip &schedule,bool keepClip=false,bool kee
  _tracks=[next copy];
 }
 -(NSNumber *)formatVersion{
- for(NSDictionary *row in _tracks)if(row[@"clip"][@"placements"])return @4;
+ for(NSDictionary *track in _tracks){
+  if(track[@"clip"][@"placements"])return @4;
+  for(NSDictionary *region in track[@"regions"])if(region[@"source"])return @4;
+ }
  return self.arrangement?@3:@2;
 }
 -(NSDictionary *)document {

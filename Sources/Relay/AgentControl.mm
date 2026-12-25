@@ -52,6 +52,11 @@ static NSDictionary *readTrack(unsigned i,bool includeParameters){
    if(j<v.slices.count)[mapping addObject:@{@"slice":@(j),@"key":@(v.slices.root+j)}];
   }
   r[@"regions"]=row[@"regions"]?:NSNull.null;
+  if(v.regions.sources){
+   NSMutableDictionary *lengths=[NSMutableDictionary dictionary];
+   for(NSString *path in v.regions.sources)lengths[path]=@(v.regions.sources[path]->sample.pcm.size()/2);
+   r[@"regionSourceFrames"]=lengths;
+  }
   r[@"arrangement"]=engine.project.arrangement?:NSNull.null;
   auto &s=*v.sampler;
   [r addEntriesFromDictionary:@{@"loop":@(v.playing.load()),@"cuts":cuts,@"rootKey":@(v.slices.root),
@@ -166,6 +171,10 @@ static void saveFromAgent(NSString *path,bool create,MediaCompletion finish){
 static NSDictionary *fileCommand(NSDictionary *q,NSString *client){
  NSString *op=q[@"op"];
  expect(canStartImport()&&!mainWindow.attachedSheet,@"busy",@"File selection or loading is in progress");
+ if([op isEqual:@"regions-place"]){
+  checkFields(q,@[@"path",@"startFrame",@"sourceOffsetFrames",@"lengthFrames",@"id",@"name"]);
+  return scheduleOperation(op,client,^(MediaCompletion done){placeRegion(q,done);});
+ }
  if([op isEqual:@"track-add"]){
   checkFields(q,@[@"source",@"kind"]);
   NSString *kind=textField(q,@"kind"),*source=textField(q,@"source");
@@ -206,7 +215,7 @@ static NSDictionary *operationReceipt(NSString *token){
 
 static id dispatchDesktop(NSDictionary *q,NSString *client){
  NSString *op=textField(q,@"op");
- NSArray *files=@[@"regions-import",@"project-new",@"project-open",@"project-save",@"project-save-as",@"track-add"];
+ NSArray *files=@[@"regions-place",@"regions-import",@"project-new",@"project-open",@"project-save",@"project-save-as",@"track-add"];
  NSArray *edits=@[@"midi-edit",@"midi-undo",@"colors-set",@"colors-undo",@"regions-edit",@"regions-undo",@"track-rename",@"track-remove",@"track-move",@"track-mix",@"sampler-set",@"sampler-preview"];
  NSArray *legacy=@[@"status",@"tracks",@"seek",@"play",@"pause",@"stop",@"tempo",@"panic",@"select",@"clip",@"clip-set",@"clip-double",
                    @"list",@"get",@"set",@"save",@"restore",@"capture",@"quit"];
@@ -216,7 +225,8 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
   return @{@"commands":names,@"async":files,@"requiresRevision":[files arrayByAddingObjectsFromArray:edits],
            @"clipRevision":@[@"clip-set",@"clip-double"],@"version":@1,
            @"client":@{@"optional":@YES,@"pattern":clientPattern},
-           @"uiActions":uiFields(),@"fields":@{@"control-state":@[],@"seek":@[@"tick"],@"regions-import":@[@"path",@"discard?"],@"regions-edit":@[@"edits?",@"loopFrames?",@"gridTicks?"],
+           @"uiActions":uiFields(),@"fields":@{@"control-state":@[],@"regions-place":@[@"track",@"path",@"startFrame",@"sourceOffsetFrames?",@"lengthFrames?",@"id?",@"name?"],
+             @"seek":@[@"tick"],@"regions-import":@[@"path",@"discard?"],@"regions-edit":@[@"edits?",@"loopFrames?",@"gridTicks?"],
              @"midi-edit":@[@"track",@"action",@"id?",@"newId?",@"name?",@"startTick?",@"bars?",@"notes?",@"enabled?",@"loop?"],@"midi-undo":@[],
              @"colors":@[],@"colors-set":@[@"edits"],@"colors-undo":@[],@"regions-undo":@[],@"ui":@[@"action",@"revision?"],@"project-open":@[@"path",@"discard?"],@"project-new":@[@"discard?"],@"project-save-as":@[@"path"],
              @"track-add":@[@"kind",@"source"],@"track-rename":@[@"track",@"name"],@"track-move":@[@"track",@"index"],

@@ -43,9 +43,9 @@ Audio regions can be moved, trimmed and split on the timeline. Select a track to
 In the piano roll, each placement has its own notes. Click to add a note, drag to move, drag the right edge to resize, or right-click to delete. The slider sets selected or new note velocity. Use the arrows to page by bar and − / + to shift pitch range. Follow tracks the playhead. Sampler rows show the currently mapped cut. Unmapped keys make no sound. Turn the full sample loop off to hear just the sequenced slices.
 
 - Set 30–300 integer BPM in 4/4. A tempo change stops and rewinds the shared transport. The editor snaps to eighths, sixteenths or thirty-seconds. Clip storage uses 960 ticks per quarter. Bars and beats display from 1, ticks from 0.
-- A clip has 1–16 bars and up to 256 notes. Enabled controls clip playback separately from full audio loops. With Loop off the clip plays once from transport zero. Pause, replacement and stop release sequenced notes. Resume waits for the next onset. A sequenced sampler note ends at its gate or the slice end, whichever comes first. Choke still applies across the track. Live keyboard hits retain one-shot behavior.
+- A clip has 1–16 bars and up to 256 notes. Enabled controls clip playback separately from full audio loops. With Loop off, each clip plays once at its placement. A legacy clip starts at transport zero. Pause, replacement and stop release sequenced notes. Resume waits for the next onset. A sequenced sampler note ends at its gate or the slice end, whichever comes first. Choke still applies across the track. Live keyboard hits retain one-shot behavior.
 - Sequenced AU input uses MIDI channel 16. Use an omni or channel 16 patch and avoid live input on that channel. Plugin handling of channels, pedals and release tails varies. The host schedules sample offsets but does not provide plugin tempo sync.
-- Save As writes version 3 for arrangements with a shared audio loop and version 2 otherwise. Relay reads version 1 as 120 BPM with empty clips, since legacy projects have no stored tempo. Set the correct tempo before adding notes. Keep a version 1 copy for older builds.
+- Save As writes version 4 for MIDI placements or regions referencing additional files, version 3 for other arrangements with a shared audio loop and version 2 otherwise. Relay reads version 1 as 120 BPM with empty clips, since legacy projects have no stored tempo. Set the correct tempo before adding notes. Keep a version 1 copy for older builds.
 
 ### Audio regions
 
@@ -55,12 +55,19 @@ within that loop. Use **Fit** to fit the arrangement. Click a region to
 select it without changing MIDI focus. Drag its body to move it or an edge
 to trim. Double-click inside to split. Edits snap to sixteenths unless you
 hold Option. Right-click for duplicate into the next available gap, delete,
-place source in a gap, or return to sampler mode. Use **Edit → Undo Arrangement
-Edit** (⌘Z) to undo a batch. Dragging turns Follow off. Overlaps and trims
+place a source in a gap, or return to sampler mode. Use **Edit → Undo
+Arrangement Edit** (⌘Z) to undo a batch. Dragging turns Follow off. Overlaps and trims
 beyond the source are rejected.
 
-The version 3 document references one original sample per lane by absolute
-path. Keep those files available. The arrangement repeats in elapsed time,
+Right-click a gap and choose **Place Audio File Here…** to add another file
+to the same track. Relay uses as much of the file as fits before the next
+region or loop boundary. On a sampler lane, **Create Region from Audio File…**
+starts at frame zero. Keyboard chops and the note clip still play the original
+sample. The new audio uses the same track mix and can be split or trimmed
+independently. Projects reference files by absolute path. Keep every source
+available. Version 4 requires a build supporting MIDI placements and multiple sources.
+
+The arrangement repeats in elapsed time,
 independent of the 16-bar note limit. Tempo changes move the beat grid
 without stretching the audio. See [region control](CONTROL.md#audio-regions)
 for import, exact frame edits, loop length, selection and readback.

@@ -9,7 +9,7 @@ The [milestones](https://github.com/startup-engineer/relay/milestones) track del
 - The Rust desktop engine owns transport, sequencing and graph lifecycle. The Objective-C++ host connects AppKit, Core Audio, MIDI and AUv2 instruments. The native fallback remains a regression target.
 - Projects support multitrack mixing, sampler cuts and keyboard mapping, instrument state, a piano roll, nondestructive audio regions, continuous navigation and stereo capture.
 - The CLI and local JSON channel support revision checks, asynchronous work, snapshots, live edits, readback and interruptible view transitions.
-- The original demo plan delivered navigation and transitions. External control replaces the proposed embedded conversation panel. Rehearsal, synchronized presentation capture and attributed edits remain open.
+- The original demo plan delivered navigation and transitions. External control replaces the proposed embedded conversation panel. Rehearsal, synchronized presentation capture and grouped attribution in undo history remain open.
 
 ## 1. Arrangement editing
 
@@ -44,5 +44,12 @@ Make a whole song editable in one project. Start with independent MIDI placement
 ## Across milestones
 
 Keep file I/O, allocation and compilation off the render callback. Preserve existing sessions and project compatibility. Add regression tests, exercise both engines and document control changes and hardware limits. Track [project-open and uncached waveform performance](https://github.com/startup-engineer/relay/issues/7) alongside feature work.
+
+### Scaling checks for every milestone
+
+- Exercise sparse and dense projects. Report track, region, note and media counts with load latency, peak memory, UI frame gaps and audio overruns. Separate cold and warm runs. Compare the same fixture and device before and after changes.
+- Index by time and draw only visible material. Prepare playback outside the callback and measure handoff cost independently of song length. Keep the large-lane and publication tests in the regression suite.
+- Budget decoded media and retained undo data in bytes. Track streaming and eviction before raising the two-minute source or 4,096-region per lane limits. Current source sharing still keeps referenced audio in RAM.
+- Test conflicting edits from multiple clients, cancellation where supported and recovery after failures. Keep full readback available while adding incremental queries for large projects.
 
 Time stretching and warping remain candidates after media placement and source references stabilize. They have no scheduled milestone.
