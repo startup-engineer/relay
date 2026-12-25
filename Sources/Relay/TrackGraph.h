@@ -54,8 +54,12 @@ public:
     }
 };
 
+static RouteNode routeNode(const Track &track,unsigned inserts,unsigned source){
+ require(source<=UINT_MAX-inserts,@"Source and insert latency exceeds supported range");
+ return {track.port.id,source+inserts,track.isReturn};
+}
 static RouteNode routeNode(const Track &track){
- return {track.port.id,track.chain.latency(),track.isReturn};
+ return routeNode(track,track.chain.latency(),track.instrument.latency());
 }
 static std::vector<RouteNode> routeNodes(const TrackGraph &graph){
  std::vector<RouteNode> nodes;
@@ -67,7 +71,8 @@ static RoutePlan prepareRoutes(RelayProject *project,const TrackGraph &graph,uns
  auto nodes=routeNodes(graph);
  if(changedIndex!=UINT_MAX){
   require(changedIndex<nodes.size(),@"Unknown track for compensation");
-  nodes[changedIndex].latency=changedLatency;
+  auto &track=*graph[changedIndex];
+  nodes[changedIndex]=routeNode(track,changedLatency,track.instrument.latency());
  }
  return prepareRoutes(project,nodes);
 }

@@ -99,7 +99,7 @@ Project rows include ID, index, kind, name, source, gain, pan, mute, solo, clip 
 
 Create a stereo return with `./relay return-add REV NAME`. Read the new track ID from the returned project's `selected` field. Returns count toward the 32-track limit and have their own mixer, inserts and history. They have no sample, MIDI input or sequencer. The track's `sends` object maps return IDs to post-fader gains. Disconnect all incoming sends before deleting a return. Cyclic graphs are rejected.
 
-The project reports `latencyFrames` in output frames. Compensation aligns dry, bypassed and processed paths at mix points. The cumulative delay limit is 96,000 frames per path. When an effect changes latency it temporarily uses the aligned dry path while Relay prepares and publishes a new plan. The insert reports `latencyChanged` until publication succeeds. This does not change history or the project revision.
+The project reports `latencyFrames` in output frames. The path includes the source instrument and each insert in series. Tracks report `sourceLatencyFrames` and `sourceLatencyChanged`. While a source latency update awaits publication, the instrument continues processing MIDI but its output is silenced. Compensation aligns dry, bypassed and processed paths at mix points. The cumulative delay limit is 96,000 frames per path. When an effect changes latency it temporarily uses the aligned dry path while Relay prepares and publishes a new plan. The insert reports `latencyChanged` until publication succeeds. This does not change history or the project revision.
 
 ## Stereo insert effects
 

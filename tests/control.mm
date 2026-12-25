@@ -976,6 +976,52 @@ static void checkInstrumentLifecycle(NSString *source){
  puts("PASS: AU removal, asynchronous restoration, parameter replay across a new instance and redo");
 }
 
+// A deterministic AU property handler exercises compensation without a
+// plug-in registry. The device has no dry signal while a replan is pending.
+static void checkInstrumentLatency(){
+ finishOperation(beginOperation(@{@"op":@"project-new",@"discard":@YES,@"revision":revision()}));
+ struct Fixture:AudioComponentPlugInInterface {double frames=13;};
+ Fixture api{};
+ api.Lookup=[](SInt16 selector)->AudioComponentMethod{
+  if(selector!=kAudioUnitGetPropertySelect)return nullptr;
+  auto timing=+[](void *context,AudioUnitPropertyID property,AudioUnitScope,AudioUnitElement,void *out,UInt32*)->OSStatus{
+   assert(property==kAudioUnitProperty_Latency);
+   *static_cast<Float64*>(out)=static_cast<Fixture*>(context)->frames/48000.;
+   return noErr;
+  };
+  return reinterpret_cast<AudioComponentMethod>(timing);
+ };
+ auto track=std::make_unique<Track>(engine.nextID++);
+ auto &source=track->instrument;
+ source.direct=&api;
+ source.observeLatency(48000);
+ engine.appendTrack([RelayProject newTrack:@"Timing" kind:@"instrument"],std::move(track));
+ auto rev=revision();
+ assert(engine.routes.latency()==13&&routeNode(*engine.current()).latency==13);
+ assert(prepareRoutes(engine.project,engine.voices,0,19).latency()==32);
+ @try{(void)prepareRoutes(engine.project,engine.voices,0,UINT_MAX);assert(false);}
+ @catch(NSException *){}
+ source.invalidateLatency();
+ api.frames=17;
+ assert(source.refreshLatency()==17&&source.latency()==13);
+ api.frames=23;
+ source.invalidateLatency(); // arrives before the older preparation commits
+ source.acknowledgeLatency();
+ assert(source.latencyChanged());
+ refreshLatencyPlans();
+ assert(engine.routes.latency()==23&&!source.latencyChanged());
+ api.frames=96001;
+ source.invalidateLatency();
+ refreshLatencyPlans();
+ assert(engine.routes.latency()==23&&source.latency()==23&&source.latencyChanged());
+ api.frames=0;
+ refreshLatencyPlans();
+ assert(!source.latencyChanged()&&!engine.routes.get()&&[revision() isEqual:rev]);
+ assert([trackState(engine.project.selected)[@"sourceLatencyFrames"] isEqual:@0]);
+ engine.removeTrack(0);
+ puts("PASS: instrument and insert latency, overflow, notification race, failed replan and fast-path recovery");
+}
+
 int main(){@autoreleasepool{
  [NSApplication sharedApplication];
  engine.project=[RelayProject new];studio=[Studio new];NSApp.delegate=studio;
@@ -1006,6 +1052,7 @@ int main(){@autoreleasepool{
   checkMissingInstrument();
   checkMediaBudget();
   checkParameterHistory();
+  checkInstrumentLatency();
   checkReturnTrack();
   checkDeviceHistory(dir,sample);
   checkInstrumentLifecycle(NSProcessInfo.processInfo.environment[@"RELAY_TEST_AU"]);

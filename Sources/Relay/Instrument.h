@@ -14,17 +14,57 @@ struct Instrument {
  ~Instrument(){
   factory=nil;
   if(unit){
+   if(latencyRate)AudioUnitRemovePropertyListenerWithUserData(unit,kAudioUnitProperty_Latency,latencyNotice,this);
    auto timing=uiStats.measure(DesktopStats::Dispose);
    AudioUnitUninitialize(unit);AudioComponentInstanceDispose(unit);
   }
  }
 
 template <typename R,typename... T,typename... A>
-OSStatus invoke(int selector,R (*fn)(AudioUnit,T...),AudioUnit u,A... args){
+OSStatus invoke(int selector,R (*fn)(AudioUnit,T...),AudioUnit u,A... args) const{
  if(!direct)return fn(u,args...);
  auto method=reinterpret_cast<R(*)(void*,T...)>(direct->Lookup(selector));
  return method?method(direct,args...):kAudio_UnimplementedError;
 }
+private:
+ // Instrument sources and insert effects share the same AU timing protocol.
+ // The property listener may run on the render thread. Only signal there.
+ double latencyRate=0;
+ std::atomic<uint64_t> reported{0},applied{0};
+ uint64_t measured=0;
+ unsigned latencyFrames=0,measuredFrames=0;
+ static void latencyNotice(void *context,AudioUnit,AudioUnitPropertyID,AudioUnitScope,AudioUnitElement) noexcept {
+  static_cast<Instrument*>(context)->invalidateLatency();
+ }
+public:
+ double seconds(AudioUnitPropertyID key) const{
+  Float64 value=0;
+  UInt32 size=sizeof(value);
+  auto status=invoke(kAudioUnitGetPropertySelect,AudioUnitGetProperty,unit,key,kAudioUnitScope_Global,0,&value,&size);
+  if(status==kAudioUnitErr_InvalidProperty)return 0;
+  check(status,@"Read AU timing");
+  require(size==sizeof(value)&&std::isfinite(value)&&value>=0,@"Invalid AU timing");
+  return value;
+ }
+ void observeLatency(double sampleRate){
+  if(unit)check(AudioUnitAddPropertyListener(unit,kAudioUnitProperty_Latency,latencyNotice,this),@"Observe AU latency");
+  latencyRate=sampleRate;
+  refreshLatency();acknowledgeLatency();
+ }
+ unsigned latency() const noexcept{return latencyFrames;}
+ void invalidateLatency() noexcept {reported.fetch_add(1);}
+ bool latencyChanged() const noexcept{return reported.load()!=applied.load();}
+ // Measure on the control thread, acknowledge only during publication.
+ // Notifications arriving during preparation must survive that publication.
+ unsigned refreshLatency(){
+  auto revision=reported.load();
+  double frames=std::round(seconds(kAudioUnitProperty_Latency)*latencyRate);
+  require(frames<=UINT32_MAX,@"AU latency exceeds supported range");
+  measured=revision;
+  return measuredFrames=unsigned(frames);
+ }
+ void acknowledgeLatency() noexcept {latencyFrames=measuredFrames;applied.store(measured);}
+
 void load(NSString *name){
  require(name.length && [name isEqual:name.lastPathComponent],@"Use a component basename");
  plugin=name;

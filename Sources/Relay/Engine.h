@@ -109,7 +109,7 @@ struct RenderBlock {
   }else if(v.instrument.unit){
    const auto status=relay_au_render(v.instrument.unit,ts,n,a,b);
    v.error=status==1?noErr:status;
-   if(status){
+   if(status||v.instrument.latencyChanged()){
     if(v.chain.empty()){v.mix.peak=0;return signal(nullptr,nullptr);}
     std::fill_n(a,n,0);std::fill_n(b,n,0);
    }
@@ -287,6 +287,7 @@ std::unique_ptr<Track> prepareTrack(NSDictionary *t,SampleData *prepared=nullptr
    au.setParam(key.intValue,[t[@"overrides"][key] floatValue]);
    au.edits[key]=@YES;
   }
+  au.observeLatency(sampleRate);
  }
  return v;
 }
@@ -297,7 +298,7 @@ void addTrack(NSString *source,NSString *kind,SampleData *prepared=nullptr){
 }
 void appendTrack(NSDictionary *t,std::unique_ptr<Track> v){
  require(project.tracks.count<32,@"Maximum 32 tracks");
- if(!routes.get()&&!v->chain.latency()&&![t[@"sends"] count]){
+ if(!routes.get()&&!v->instrument.latency()&&!v->chain.latency()&&![t[@"sends"] count]){
   require([project append:t],@"Invalid track");
   voices.append(std::move(v));focusTrack();
   return;
