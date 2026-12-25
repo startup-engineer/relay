@@ -12,8 +12,7 @@ static void startRecording(NSString *client){
  auto next=std::make_unique<Recording>();
  next->destinations=[destinations copy];next->client=client;
  next->initialDrops=input.drops.load();
- next->bpm=engine.transport.bpm();next->sampleRate=rate;
- require(next->capture.tape.begin(rate,next->bpm,0),@"Unable to prepare MIDI take");
+ require(next->capture.tape.begin(rate,engine.transport.bpm(),0),@"Unable to prepare MIDI take");
  auto *capture=&next->capture;
  publishArrangement([&]() noexcept {
   engine.capture=capture;
@@ -48,7 +47,7 @@ static void commitRecording(NSDictionary *q,bool initial){
   if([q[@"atCursor"] boolValue])
    start=llround(BeatClock{rate,double(engine.transport.bpm())}.tick(engine.transport.position()));
  }
- auto parts=TakePlacement::segments(tape,start,take.length);
+ auto parts=TakePlacement::segments(tape,start,tape.lengthTicks());
  NSMutableDictionary *changes=[NSMutableDictionary dictionary];
  for(NSString *key in take.destinations){
   unsigned i=trackIndex(@{@"track":key});
@@ -64,14 +63,10 @@ static void finishRecording(RelayKey transport=RelayKey::Record){
  detachRecording(transport);
  auto &take=*recording;
  auto &capture=take.capture;
- if(!capture.started){recording.reset();return;}
+ if(!capture.started&&!capture.failed.load()){recording.reset();return;}
  take.ready=!capture.failed.load()&&take.initialDrops==input.drops.load()&&capture.tape.finish(capture.endFrame);
  if(!take.ready)capture.failed=true;
  if(take.ready&&!capture.tape.count()){recording.reset();return;}
- if(take.ready){
-  BeatClock clock{take.sampleRate,double(take.bpm)};
-  take.length=uint64_t(llround(clock.tick(capture.endFrame)))-capture.tape.startTick();
- }
  commitRecording(nil,true);
 }
 

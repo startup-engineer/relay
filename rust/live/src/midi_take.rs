@@ -1,6 +1,6 @@
 //! Exclusive ownership passes from control to render and back. Only begin_frame,
 //! push and disconnect mutate the recorder in the callback.
-use relay_engine::{clip::Note, midi_take::MidiTake};
+use relay_engine::{clip::Note, midi_take::MidiTake, Plan};
 
 #[no_mangle]
 pub extern "C" fn relay_take_create(rate: f64, bpm: u32, start: u64) -> *mut MidiTake {
@@ -15,6 +15,21 @@ pub extern "C" fn relay_take_create(rate: f64, bpm: u32, start: u64) -> *mut Mid
 #[no_mangle]
 pub unsafe extern "C" fn relay_take_destroy(take: *mut MidiTake) {
     drop(unsafe { Box::from_raw(take) });
+}
+
+#[no_mangle]
+pub extern "C" fn relay_take_set_loop(take: &mut MidiTake, start: u32, end: u32) -> bool {
+    take.set_loop(start, end)
+}
+
+#[no_mangle]
+pub extern "C" fn relay_take_block_pass(
+    take: &MidiTake,
+    plan: Plan,
+    frame: u64,
+    frames: u32,
+) -> u32 {
+    take.block_pass(plan, frame, frames).unwrap_or(0)
 }
 
 #[no_mangle]
@@ -44,6 +59,8 @@ pub struct TakeView {
     start: u32,
     merged: u32,
     trimmed: u32,
+    length: u32,
+    passes: u32,
     overflow: bool,
 }
 
@@ -59,6 +76,8 @@ pub extern "C" fn relay_take_view(take: &MidiTake) -> TakeView {
         start: take.start_tick(),
         merged: take.merged(),
         trimmed: take.trimmed(),
+        length: take.length_ticks(),
+        passes: take.passes(),
         overflow: take.overflow(),
     }
 }
