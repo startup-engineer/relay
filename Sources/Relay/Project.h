@@ -53,6 +53,7 @@ struct MixChannel {
 -(void)move:(unsigned)from to:(unsigned)to;
 -(void)remove:(unsigned)i;
 -(NSNumber *)formatVersion;
+-(RelayProject *)draft;
 -(NSDictionary *)document;
 +(instancetype)read:(NSDictionary *)doc;
 @end
@@ -100,12 +101,19 @@ static bool validRow(NSDictionary *t,Clip &schedule,bool keepClip=false,bool kee
 @implementation RelayProject {
  RustProject *_core;
 }
--(instancetype)init {
+-(instancetype)initWithCore:(RustProject *)core {
  if((self=[super init])){
   _tracks=@[];
-  _core=relay_project_create();
+  _core=core;
  }
  return self;
+}
+-(instancetype)init{return [self initWithCore:relay_project_create()];}
+-(RelayProject *)draft {
+ RelayProject *next=[[RelayProject alloc] initWithCore:relay_project_clone(_core)];
+ next->_tracks=_tracks;
+ next.arrangement=self.arrangement;
+ return next;
 }
 -(void)dealloc{relay_project_destroy(_core);}
 -(unsigned)bpm{return relay_project_tempo(_core);}
