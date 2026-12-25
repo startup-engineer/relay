@@ -21,7 +21,7 @@ static void applySends(unsigned index,NSDictionary *values,HistoryEdit edit,NSNu
  if(index<scroll.rows.count)[scroll.rows[index] syncSends];
  history.commit(edit,@"send",before,@"Updated send",[](HistoryEdit e){
   applySends(trackIndex(e.entry),e.entry[@"values"],e);
- });
+ },nil,laneBytes(before[@"values"][@"automation"]));
 }
 
 static void editSend(NSDictionary *q,HistoryEdit edit){
@@ -34,9 +34,11 @@ static void editSend(NSDictionary *q,HistoryEdit edit){
  NSNumber *gain=q[@"gain"];
  require(trackNumberIn(gain,0,1),@"Send gain must be a number from 0 to 1");
  NSDictionary *current=engine.project.tracks[index][@"sends"];
- if([current[target] doubleValue]==gain.doubleValue)return;
+
  NSMutableDictionary *sends=[current mutableCopy]?:[NSMutableDictionary dictionary];
  if(gain.doubleValue>0)sends[target]=gain;
  else [sends removeObjectForKey:target];
- applySends(index,@{@"sends":sends.count?(id)sends:NSNull.null},edit,current[target]?@(destination):nil,gain.floatValue);
+ auto values=overrideLanes(index,@{@"sends":sends.count?(id)sends:NSNull.null},target);
+ if(!values[@"automation"]&&[current[target] doubleValue]==gain.doubleValue)return;
+ applySends(index,values,edit,current[target]&&!values[@"automation"]?@(destination):nil,gain.floatValue);
 }

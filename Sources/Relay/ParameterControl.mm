@@ -4,6 +4,10 @@ static NSDictionary *commitParameter(unsigned i,UInt32 id,float value,HistoryEdi
  auto &voice=*engine.voices[i];
  auto &au=device?voice.rack.at(device).au:voice.instrument;
  require(au.unit,@"Select an instrument track first");
+ NSDictionary *target=device?@{@"kind":@"insert",@"device":device,@"parameter":@(id)}
+                            :@{@"kind":@"instrument",@"parameter":@(id)};
+ require(![Automation::laneFor(engine.project.tracks[i][@"automation"],target)[@"enabled"] boolValue],
+         @"Disable this parameter’s automation before setting it");
  auto param=au.writableParam(id);
  NSNumber *number=param[@"id"];
  NSString *key=number.stringValue;

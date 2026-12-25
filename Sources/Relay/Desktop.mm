@@ -167,6 +167,7 @@ static id legacyCommand(NSDictionary *q,NSString *client=nil){
  }
  require(au&&au->unit,@"Select an instrument track first");
  if([op isEqual:@"save"]||[op isEqual:@"restore"]){
+  require(!au->automation,@"Disable instrument automation before using snapshots");
   require([q[@"slot"] isKindOfClass:NSString.class]&&[q[@"slot"] length]&&[q[@"slot"] length]<=14,@"Use up to 14 characters for desktop snapshots");
   NSMutableDictionary *request=[q mutableCopy];
   request[@"slot"]=[NSString stringWithFormat:@"D%@X%@",[engine.project.selected stringByReplacingOccurrencesOfString:@"-" withString:@""],q[@"slot"]];
@@ -350,10 +351,12 @@ static void redrawTheme(NSView *view){
  bool pan=s.tag%2;
  double value=mixerValue(pan,s.doubleValue);
  s.readout=mixReadout(pan,value);
- applyMix(s.tag/2,@{(pan?@"pan":@"gain"):@(value)},{nil,nil,false,s.editGesture});
+ @try{applyMix(s.tag/2,@{(pan?@"pan":@"gain"):@(value)},{nil,nil,false,s.editGesture});}
+ @catch(NSException *e){[scroll.rows[s.tag/2] syncMix];showIssue(e.reason);}
 }
 -(void)toggle:(NSButton*)b{
- applyMix(b.tag/2,@{(b.tag%2?@"solo":@"mute"):@(b.state==NSControlStateValueOn)},{});
+ @try{applyMix(b.tag/2,@{(b.tag%2?@"solo":@"mute"):@(b.state==NSControlStateValueOn)},{});}
+ @catch(NSException *e){[scroll.rows[b.tag/2] syncMix];showIssue(e.reason);}
 }
 -(void)importSample:(NSString*)path client:(NSString*)client completion:(MediaCompletion)done{
  const double sampleRate=rate;

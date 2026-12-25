@@ -36,6 +36,19 @@ static void checkAutomation(NSString *dir,NSString *sample){
  undo();assert([engine.project.document isEqual:before]);
  success(@{@"op":@"project-redo",@"revision":revision()});
  assert([engine.project.document isEqual:after]);
+ assert([trackState(source)[@"automationStatus"] count]==4);
+ {
+  RenderAccess::Claim busy(renderAccess);
+  rejected(batch(@[replace(gain,@[point(0,.8)])]),@"busy");
+ }
+ assert([engine.project.document isEqual:after]);
+ success(@{@"op":@"track-mix",@"track":source,@"revision":revision(),@"gain":@0.4});
+ assert(![Automation::laneFor(trackState(source)[@"automation"],gain)[@"enabled"] boolValue]);
+ assert([Automation::laneFor(trackState(source)[@"automation"],pan)[@"enabled"] boolValue]);
+ undo();assert([engine.project.document isEqual:after]);
+ success(@{@"op":@"send-set",@"track":source,@"revision":revision(),@"target":bus,@"gain":@0.3});
+ assert(![Automation::laneFor(trackState(source)[@"automation"],send)[@"enabled"] boolValue]);
+ undo();assert([engine.project.document isEqual:after]);
  NSMutableDictionary *legacy=[after mutableCopy];legacy[@"version"]=@5;
  assert(![RelayProject read:legacy]);
  rejected(@{@"op":@"track-remove",@"track":bus,@"revision":revision()});

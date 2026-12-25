@@ -18,6 +18,17 @@ static void checkFields(NSDictionary *q,NSArray<NSString*> *extra){
   require([@[@"op",@"key",@"revision",@"track"] containsObject:field]||[extra containsObject:field],
           [@"Unexpected field: " stringByAppendingString:field]);
 }
+// Retry only on the control thread. The callback never waits. A successful
+// claim must publish the entire prepared batch without validation or cleanup.
+template<class Publish> static void publishArrangement(Publish publish){
+ double deadline=CACurrentMediaTime()+.01;
+ for(;;){
+  RenderAccess::Claim claim(renderAccess);
+  if(claim){publish();return;}
+  expect(CACurrentMediaTime()<deadline,@"busy",@"Audio busy. Retry the edit.");
+  usleep(50);
+ }
+}
 #include "TrackControl.mm"
 
 static NSString *textField(NSDictionary *q,NSString *field){
@@ -39,6 +50,22 @@ static unsigned trackIndex(NSDictionary *q){
 #include "RangeCommit.mm"
 #include "SendControl.mm"
 
+static NSArray *automationStatus(unsigned i,NSArray *lanes){
+ NSMutableArray *out=[NSMutableArray array];
+ for(NSDictionary *lane in lanes){
+  NSDictionary *target=lane[@"target"];
+  NSMutableDictionary *state=[@{@"target":target,@"mode":@"disabled"} mutableCopy];
+  if([lane[@"enabled"] boolValue]){
+   if(target[@"parameter"])[state addEntriesFromDictionary:engine.voices[i]->auAutomation.status(target)];
+   else{
+    state[@"mode"]=@"sample";
+    state[@"value"]=engine.routes.automationValue(i,target);
+   }
+  }
+  [out addObject:state];
+ }
+ return out;
+}
 static NSDictionary *readTrack(unsigned i,bool includeParameters){
  auto &v=*engine.voices[i];
  NSDictionary *row=engine.project.tracks[i];
@@ -48,6 +75,7 @@ static NSDictionary *readTrack(unsigned i,bool includeParameters){
    @"effectiveColor":TrackColors::hex(TrackColors::base(row)),
    @"clip":row[@"clip"]?:emptyClip(),@"clipRevision":v.revision,@"clipTriggers":@(v.player.triggers.load()),
    @"sourceLatencyFrames":@(v.instrument.latency()),@"sourceLatencyChanged":@(v.instrument.latencyChanged()),
+   @"automationStatus":automationStatus(i,row[@"automation"]),
    @"automation":row[@"automation"]?:@[],
    @"sends":row[@"sends"]?:@{},@"inserts":v.rack.describe(row[@"inserts"]),@"peak":@(v.mix.peak.load()),@"midiOn":@(v.port.on.load()),@"midiOff":@(v.port.off.load()),
    @"midiErrors":@(v.port.failures.load()),@"renderError":@(v.error.load())}];

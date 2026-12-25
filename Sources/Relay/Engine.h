@@ -291,6 +291,9 @@ std::unique_ptr<Track> prepareTrack(NSDictionary *t,SampleData *prepared=nullptr
   au.observeLatency(sampleRate);
  }
  Automation::validateBindings(t[@"automation"],*v);
+ AUAutomation plan;
+ plan.prepare(t[@"automation"],v->instrument,v->rack,v->auAutomation);
+ v->auAutomation.swap(plan);
  return v;
 }
 void addTrack(NSString *source,NSString *kind,SampleData *prepared=nullptr){

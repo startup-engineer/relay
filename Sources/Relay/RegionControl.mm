@@ -65,17 +65,6 @@ static void selectRegion(NSDictionary *selection,uint64_t repeat=0){
  }
  regionSelection=selection;
 }
-// Retry only on the control thread. The callback never waits. A successful
-// claim must publish the entire prepared batch without validation or cleanup.
-template<class Publish> static void publishArrangement(Publish publish){
- double deadline=CACurrentMediaTime()+.01;
- for(;;){
-  RenderAccess::Claim claim(renderAccess);
-  if(claim){publish();return;}
-  expect(CACurrentMediaTime()<deadline,@"busy",@"Audio busy. Retry the edit.");
-  usleep(50);
- }
-}
 static void editRegions(NSDictionary *q,HistoryEdit context={},RegionSources *staged=nil){
  if(!context.entry)checkFields(q,@[@"loopFrames",@"gridTicks",@"edits"]);
  auto current=engine.project;

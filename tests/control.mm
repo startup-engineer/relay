@@ -933,8 +933,26 @@ static void checkDelayReturn(NSString *dir,NSString *sample,NSDictionary *delay)
  };
  rejected(lane(101),@"invalid_request");
  success(lane(80));
+ rejected(@{@"op":@"device-edit",@"revision":revision(),@"track":bus,@"action":@"set",@"device":key,
+            @"id":@(kDelayParam_WetDryMix),@"value":@20},@"invalid_request");
+ auto checkLane=[&](){
+  RenderBlock context{engine.transport.plan(256,0),nullptr,256,engine.scratch};
+  engine.voices.render(context,engine.routes,256,l,r);
+  NSDictionary *status=trackState(bus)[@"automationStatus"][0];
+  assert([status[@"base"] intValue]==100&&[status[@"value"] intValue]==80&&![status[@"failures"] intValue]);
+ };
+ checkLane();
+ finishOperation(beginOperation(@{@"op":@"project-save",@"revision":revision()}));
+ finishOperation(beginOperation(@{@"op":@"project-open",@"revision":revision(),@"discard":@YES,@"path":path}));
+ checkLane();
+ success(@{@"op":@"automation-edit",@"track":bus,@"revision":revision(),@"action":@"enable",@"target":target,@"enabled":@NO});
+ assert(engine.voices[1]->rack.at(key).au.get(kDelayParam_WetDryMix)==100);
+ success(@{@"op":@"project-undo",@"revision":revision()});
+ success(lane(85));
  rejected(@{@"op":@"device-edit",@"track":bus,@"revision":revision(),@"device":key,@"action":@"remove"},@"invalid_request");
  success(@{@"op":@"project-undo",@"revision":revision()});
+ checkLane();
+ success(@{@"op":@"automation-edit",@"track":bus,@"revision":revision(),@"action":@"delete",@"target":target});
  assert(![trackState(bus)[@"automation"] count]);
  puts("PASS: AU target discovery, range validation and protection against detached lanes");
  puts("PASS: saved post-fader send through Apple Delay returns a channel-isolated tail across callbacks");
