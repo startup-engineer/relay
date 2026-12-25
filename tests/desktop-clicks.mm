@@ -225,6 +225,12 @@ static void presentationControls(){
  assert([desktopCommand(@{@"op":@"ui",@"action":@"fit",@"revision":@"old"})[@"code"] isEqual:@"conflict"]);
  assert(ruler.first==3840&&ruler.duration==5760);
  assert(NSMaxY(scroll.frame)==NSMinY(editorPanel.frame));
+ press(devicesTab);
+ assert(showingDevices()&&roll.hidden&&editorPanel.hidden&&devicesTab.state);
+ assert([desktopCommand(@{@"op":@"ui",@"action":@"state"})[@"editor"] isEqual:@"devices"]);
+ press(closeEditor);assert(!showingDevices()&&roll.hidden&&editorPanel.hidden);
+ assert([desktopCommand(@{@"op":@"ui",@"action":@"editor",@"mode":@"devices"})[@"editor"] isEqual:@"devices"]);
+ assert(NSMaxY(scroll.frame)==NSMinY(devicePanel.frame)&&!samplerTab.state&&!editorSwitch.state);
  NSDictionary *collapsed=desktopCommand(@{@"op":@"ui",@"action":@"editor",@"mode":@"closed"});
  assert(NSMaxY(scroll.frame)==NSHeight(mainWindow.contentView.bounds));
  assert(NSMaxY(editorPanel.frame)==NSHeight(mainWindow.contentView.bounds));
@@ -637,6 +643,56 @@ static void checkRegionGestures(){
  puts("PASS: region gaps, snapped drag, both trims, double-click split, menu duplicate/delete, undo and MIDI isolation");
 }
 
+// Use real menu items and AppKit target/action dispatch. No audio hardware.
+static void deviceControls(){
+ press(devicesTab);
+ assert(showingDevices()&&devicesTab.state);
+ DeviceInspector *panel=(DeviceInspector*)devicePanel;
+ auto wait=[](auto ready){
+  NSDate *deadline=[NSDate dateWithTimeIntervalSinceNow:10];
+  while(!ready()){
+   assert(deadline.timeIntervalSinceNow>0);
+   [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.005]];
+  }
+ };
+ wait([&]{return panel.catalogReady;});
+ auto delay=[&]()->NSMenuItem*{
+  for(NSMenuItem *item in panel.deviceMenu.itemArray){
+   NSDictionary *component=item.representedObject[@"component"];
+   if([component[@"manufacturer"] unsignedIntValue]==kAudioUnitManufacturer_Apple&&
+      [component[@"subtype"] unsignedIntValue]==kAudioUnitSubType_Delay)return item;
+  }
+  return nil;
+ };
+ auto stale=delay();
+ if(!stale){puts("SKIP: Apple delay unavailable for device inspector actions");return;}
+ [studio focusRow:0];
+ assert(showingDevices()&&engine.selected()==0);
+ auto rev=documentRevision;
+ assert([NSApp sendAction:stale.action to:stale.target from:stale]);
+ assert(documentRevision==rev&&!fileOperationPending());
+ auto order=[]()->NSArray*{return engine.project.tracks[0][@"inserts"];};
+ for(unsigned i=1;i<=2;i++){
+  NSMenuItem *item=delay();
+  assert(item&&[NSApp sendAction:item.action to:item.target from:item]);
+  wait([]{return !fileOperationPending();});
+  assert(order().count==i);
+ }
+ NSString *key=order()[0][@"id"];
+ auto first=findKey(panel,RelayKey::Toggle,2);
+ assert([first.identifier isEqual:key]&&!first.state);
+ press(first);assert([order()[0][@"bypass"] boolValue]);
+ press(findKey(panel,RelayKey::Action,1));
+ assert([order()[1][@"id"] isEqual:key]&&[order()[1][@"bypass"] boolValue]);
+ press(findKey(panel,RelayKey::Action,4));
+ assert(order().count==1&&[order()[0][@"id"] isEqual:key]);
+ [studio undoArrangement:nil];wait([]{return !fileOperationPending();});
+ assert(order().count==2&&[order()[1][@"id"] isEqual:key]);
+ [studio focusRow:1];assert(showingDevices()&&!findKey(panel,RelayKey::Toggle,2));
+ press(samplerTab);assert(!showingDevices()&&!editorPanel.hidden);
+ puts("PASS: FX menu guards stale selection, inserts duplicate effects, bypasses, reorders, removes and restores");
+}
+
 int main(){@autoreleasepool{
  [NSApplication sharedApplication];
  engine.project=[RelayProject new];studio=[Studio new];NSApp.delegate=studio;
@@ -851,5 +907,6 @@ int main(){@autoreleasepool{
  [studio presentFrame:0 atTime:5];
  puts("PASS: row controls follow removal and empty project replacement");
  projectRefresh(4);projectRefresh(32);
+ deviceControls();
  engine.shutdown();
 }}

@@ -41,7 +41,7 @@ static NSDictionary *uiState(){
    @"auditionLoop":auditionLoop?:NSNull.null,@"rangeSelection":rangeSelection?:NSNull.null,@"regionSelection":regionSelection?:NSNull.null,@"window":uiRect(mainWindow.frame),@"arrangement":uiRect(scroll.frame),
    @"scrollY":@(visible.origin.y),@"tracks":rows,
    @"tick":@(ruler.first),@"span":@(ruler.duration),@"follow":@(ruler.following),
-   @"editor":!roll.hidden?@"sequencer":!editorPanel.hidden?@"sampler":@"closed",
+   @"editor":showingDevices()?@"devices":!roll.hidden?@"sequencer":!editorPanel.hidden?@"sampler":@"closed",
    @"waveform":editorPanel.hidden?@{}:@{@"start":@(wave.start),@"count":@(wave.count)}};
 }
 static void scrollTracks(double y){
@@ -108,10 +108,10 @@ static NSDictionary *uiCommand(NSDictionary *q,NSString *client){
   cancelMotion();ruler.following=NO;
  }else if([action isEqual:@"editor"]){
   require(engine.current(),@"Select a track first");
-  require([@[@"sampler",@"sequencer",@"closed"] containsObject:mode],@"Use sampler, sequencer or closed");
+  require([@[@"sampler",@"sequencer",@"devices",@"closed"] containsObject:mode],@"Use sampler, sequencer, devices or closed");
   if([mode isEqual:@"sampler"])require(engine.current()->sampler!=nullptr,@"Selected track has no sampler");
   cancelMotion(ruler);cancelMotion(editorPanel);
-  presentEditor([mode isEqual:@"sequencer"],[mode isEqual:@"closed"]);
+  presentEditor([mode isEqual:@"sequencer"],[mode isEqual:@"closed"],[mode isEqual:@"devices"]);
  }else if([action isEqual:@"waveform"]){
   require(!editorPanel.hidden&&[editorPanel track],@"Open the selected sampler first");
   WaveView from=[editorPanel visibleFrames],to;

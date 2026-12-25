@@ -293,7 +293,7 @@ static void changeTempo(unsigned bpm,HistoryEdit edit={}){
 }
 @end
 // Keep the sequencer and waveform editor bound to the same selected track.
-static void presentEditor(bool notes,bool collapsed=false){
+static void presentEditor(bool notes,bool collapsed=false,bool devices=false){
  CGFloat height=NSHeight(mainWindow.contentView.bounds)-Layout::top-(collapsed?0:Layout::editorHeight);
  if(scroll&&height>0&&height!=NSHeight(scroll.frame)){
   [scroll setFrameSize:NSMakeSize(Layout::width,height)];
@@ -302,10 +302,14 @@ static void presentEditor(bool notes,bool collapsed=false){
  }
  auto v=engine.current();
  bool sampler=v&&v->sampler;
- roll.hidden=collapsed||!v||(sampler&&!notes);
- editorPanel.hidden=collapsed||!sampler||notes;
+ bool useDevices=v&&(devices||[engine.project.tracks[engine.selected()][@"kind"] isEqual:@"return"]);
+ devicePanel.hidden=collapsed||!useDevices;
+ devicesTab.enabled=v!=nullptr;devicesTab.state=showingDevices();
+ roll.hidden=collapsed||!v||useDevices||(sampler&&!notes);
+ editorPanel.hidden=collapsed||useDevices||!sampler||notes;
+ refreshDevices();
  closeEditor.title=collapsed?@"Show editor":@"Hide editor";
- samplerTab.enabled=sampler;editorSwitch.enabled=v!=nullptr;
+ samplerTab.enabled=sampler;editorSwitch.enabled=v&&(sampler||v->instrument.unit);
  samplerTab.state=!editorPanel.hidden;editorSwitch.state=!roll.hidden;
  [roll bind];
 }
