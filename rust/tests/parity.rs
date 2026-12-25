@@ -2,6 +2,21 @@ use relay_engine::{clip::*, transport, BeatClock, Block, BAR};
 mod common;
 
 #[test]
+fn selected_start_resets_even_if_pause_and_restart_arrive_in_one_block() {
+    let (mut control, mut cursor) = transport();
+    for target in [169412, 169412, 0] {
+        assert!(control.play_from(target));
+        assert_eq!(control.position(), target);
+        let block = cursor.advance(128, 0);
+        assert!(block.running && block.rewind && block.start == target);
+        control.pause();
+    }
+    assert!(!control.play_from(u64::MAX));
+    assert_eq!(control.position(), 128);
+    assert!(!cursor.advance(128, 0).running);
+}
+
+#[test]
 fn invalid_tempo_never_interrupts_playback() {
     let (mut control, mut cursor) = transport();
     control.play();

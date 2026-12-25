@@ -18,6 +18,7 @@ extern "C" {
  uint16_t relay_transport_bpm(const RustController *);
  bool relay_transport_set_tempo(RustController *,unsigned);
  void relay_transport_play(RustController *);
+ bool relay_transport_play_from(RustController *,uint64_t);
  void relay_transport_pause(RustController *);
  bool relay_transport_seek(RustController *,uint64_t);
  void relay_transport_stop(RustController *);
@@ -40,6 +41,7 @@ public:
     Mode mode() const {return relay_transport_mode(endpoints.control);}
     bool running() const {return mode()==Mode::Playing;}
     void play(){relay_transport_play(endpoints.control);}
+    bool playFrom(uint64_t frame){return relay_transport_play_from(endpoints.control,frame);}
     void pause(){relay_transport_pause(endpoints.control);}
     bool seek(uint64_t frame){return relay_transport_seek(endpoints.control,frame);}
     void stop(){relay_transport_stop(endpoints.control);}

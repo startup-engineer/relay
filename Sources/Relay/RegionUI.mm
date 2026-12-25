@@ -16,7 +16,7 @@ static double laneHeight(unsigned i){
 -(double)framesPerPoint{
  return BeatClock{rate,double(engine.transport.bpm())}.framesPerTick()*_duration/NSWidth(self.bounds);
 }
--(NSDictionary*)hitRegion:(NSPoint)p frame:(unsigned*)frame edge:(int*)edge start:(uint64_t*)start{
+-(NSDictionary*)hitRegion:(NSPoint)p frame:(unsigned*)frame edge:(int*)edge repeat:(uint64_t*)repeat{
  auto &plan=engine.voices[_index]->regions;
  if(!plan.loop||p.y>=laneHeight(_index))return nil;
  double scale=[self framesPerPoint];
@@ -25,7 +25,7 @@ static double laneHeight(unsigned i){
  *frame=regionFrame(lround(at),rate,[engine.project.arrangement[@"sampleRate"] doubleValue]);
  auto it=plan.firstAfter(at);
  if(it==plan.spans.end()||at<it->start)return nil;
- if(start)*start=uint64_t(absolute/plan.loop)*plan.loop+it->start;
+ *repeat=uint64_t(absolute/plan.loop);
  double handle=std::min(6*scale,(it->end-it->start)*.22);
  *edge=at-it->start<handle?-1:it->end-at<handle?1:0;
  return engine.project.tracks[_index][@"regions"][it-plan.spans.begin()];
@@ -35,11 +35,10 @@ static double laneHeight(unsigned i){
  NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
  if(!engine.voices[_index]->regions.loop||p.y>=laneHeight(_index)){selectRegion(nil);return NO;}
  unsigned frame=0;
- uint64_t start=0;
- NSDictionary *r=[self hitRegion:p frame:&frame edge:&dragEdge start:&start];
- if(r)clickFrame=@(start);
+ uint64_t repeat=0;
+ NSDictionary *r=[self hitRegion:p frame:&frame edge:&dragEdge repeat:&repeat];
  NSString *track=engine.project.tracks[_index][@"id"];
- selectRegion(r?@{@"track":track,@"region":r[@"id"]}:nil);
+ selectRegion(r?@{@"track":track,@"region":r[@"id"]}:nil,repeat);
  if(!r)return YES;
  if(event.clickCount==2){
   unsigned at=snapFrame(frame,event.modifierFlags&NSEventModifierFlagOption?0:240,engine.project.arrangement,engine.project.bpm);
@@ -113,10 +112,10 @@ static double laneHeight(unsigned i){
   NSMenu *menu=colorMenu(track,nil,true);
   [self addMidiActions:menu at:point];return menu;
  }
- unsigned at=0;int edge=0;
- auto r=[self hitRegion:point frame:&at edge:&edge start:nullptr];
+ unsigned at=0;int edge=0;uint64_t repeat=0;
+ auto r=[self hitRegion:point frame:&at edge:&edge repeat:&repeat];
  at=snapFrame(at,event.modifierFlags&NSEventModifierFlagOption?0:240,header,engine.project.bpm);
- selectRegion(r?@{@"track":track,@"region":r[@"id"]}:nil);
+ selectRegion(r?@{@"track":track,@"region":r[@"id"]}:nil,repeat);
  NSMenu *menu=colorMenu(track,r[@"id"],!r&&!t[@"regions"]);
  [menu addItem:NSMenuItem.separatorItem];
  auto item=[&](NSString *title,NSDictionary *edit){

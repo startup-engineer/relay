@@ -43,6 +43,10 @@ pub extern "C" fn relay_transport_play(c: &mut Controller) {
     c.play();
 }
 #[no_mangle]
+pub extern "C" fn relay_transport_play_from(c: &mut Controller, frame: u64) -> bool {
+    c.play_from(frame)
+}
+#[no_mangle]
 pub extern "C" fn relay_transport_pause(c: &mut Controller) {
     c.pause();
 }

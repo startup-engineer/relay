@@ -118,7 +118,7 @@ History is session-local. Shared decoded assets stay available for both directio
 | status, tracks | none | Transport, selected track, audio, MIDI, diagnostics and abbreviated rows |
 | select TRACK | track | Focus a track and route keyboard input to it |
 | seek TICK | tick | Jump to an absolute integer tick (960 PPQ, zero-based) without changing play/pause/stop mode. For example, `./relay seek 15360` cues bar 5. Returns status. Stop resets to zero. |
-| play, pause, stop, panic | none | Start, pause, rewind or release notes and sustain |
+| play, pause, stop, panic | none | Start from the selected clip or current cursor, pause, rewind or release notes and sustain |
 | tempo BPM | bpm | Integer 30–300, stops and rewinds |
 | clip TRACK | track | Clip object, separate revision, PPQ and trigger info |
 | clip-set TRACK CLIP_REV JSON | track, revision, clip | Replace the entire MIDI lane using the clip revision |
@@ -313,7 +313,10 @@ that collapse to zero frames are rejected. No warp, fade or crossfade is
 applied. The audio loop repeats independently of note clip length.
 
 Use `./relay ui region --track TRACK --region ID --revision REV` to select a
-region without changing MIDI focus or transport. Omit both target flags to
+region without changing MIDI focus or interrupting playback. Subsequent
+`play` commands start at the selected region in the first repeat, including
+after pause and stop. A successful `seek` takes precedence until the next
+selection. Omit both target flags to
 clear the selection. The JSON action is `{"op":"ui","action":"region","track":"TRACK","region":"ID","revision":"REV"}`.
 Selection is presentation state. It does not advance the project revision.
 Use `ui reveal` or `ui zoom` separately to move the viewport.
