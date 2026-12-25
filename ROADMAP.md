@@ -16,12 +16,12 @@ The [milestones](https://github.com/startup-engineer/relay/milestones) track del
 ### Shipped
 
 - [Multiple MIDI clips per track](https://github.com/startup-engineer/relay/issues/23) and [multiple audio sources per track](https://github.com/startup-engineer/relay/issues/24) use project format 4.
-- [Shared history](CONTROL.md#arrangement-history) covers regions, MIDI, colors, mixer and sampler edits, tempo, track creation and removal, renaming and track order. A fader drag is one action. Undo and redo share a 32-action limit and a 256 MiB budget for retained samples, region sources and AU track archives.
+- [Shared history](CONTROL.md#arrangement-history) covers regions, MIDI, colors, mixer and sampler edits, tempo, AU parameter writes, track creation and removal, renaming and track order. A fader drag is one action. Undo and redo share a 32-action limit and a 256 MiB budget for retained samples, region sources and AU track archives.
 - [Multitrack ranges](https://github.com/startup-engineer/relay/issues/25) support snapped or free selection, mixed audio and MIDI duplication in one undo step, and transient loop audition. Desktop and [agent actions](CONTROL.md#multitrack-time-ranges) share validation and playback publication.
 
 ### Next
 
-1. [Project-wide undo and redo](https://github.com/startup-engineer/relay/issues/26). Verify live plug-in recall across removal, undo and redo. Extend reversible editing to instrument changes within a track.
+1. [Project-wide undo and redo](https://github.com/startup-engineer/relay/issues/26). Native editor gestures and full preset replacement still need a safe replay policy. Verify that recall cannot overwrite intervening edits.
 
 The [arrangement edit contract](docs/arrangement-edits.md) describes how both efforts share validation and playback publication.
 

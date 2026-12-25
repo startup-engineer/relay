@@ -155,3 +155,14 @@ render overruns and timeline gaps. Try a combined reveal and zoom in both
 directions, interrupt one gesture, inspect the sampler and return to Fit.
 Check that playback continues, selection and revision stay fixed and the number
 of long frames does not increase. Measure live AU editor creation separately.
+
+## Instrument history across instance replacement
+
+Build with `make build/live-control`. To exercise a locally installed AUv2 instrument,
+run `RELAY_TEST_AU=Serum2 ./build/live-control` or substitute the component basename.
+Use a test instrument whose first writable parameter can change to the other end
+of its range. The test uses a fresh instance in a temporary session without opening
+an editor, starting a second host or connecting to audio hardware. It changes one
+parameter, removes the instrument, waits for asynchronous undo, and checks exact
+parameter replay on the replacement instance. It measures state, not audible output.
+The normal suite does not require third-party instruments.

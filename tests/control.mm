@@ -865,6 +865,45 @@ static void checkParameterHistory(){
  puts("PASS: Apple AU parameter history, override membership, focus, native edits and preset boundary");
 }
 
+// Opt-in third-party integration. Use the same worker and control boundary
+// as the app with a fresh instance. Never open an audio device or editor.
+static void checkInstrumentLifecycle(NSString *source){
+ if(!source.length)return;
+ finishOperation(beginOperation(@{@"op":@"project-new",@"discard":@YES,@"revision":revision()}));
+ finishOperation(beginOperation(@{@"op":@"track-add",@"kind":@"instrument",@"source":source,@"revision":revision()}));
+ NSString *key=engine.project.selected;
+ auto endpoint=engine.current()->port.id;
+ auto &instrument=engine.current()->instrument;
+ NSDictionary *parameter=nil;
+ for(NSDictionary *p in instrument.params){
+  if([p[@"write"] boolValue]&&[p[@"min"] floatValue]<[p[@"max"] floatValue]){parameter=p;break;}
+ }
+ assert(parameter);
+ NSNumber *number=parameter[@"id"];
+ UInt32 identifier=number.unsignedIntValue;
+ float before=instrument.get(identifier);
+ float low=[parameter[@"min"] floatValue],high=[parameter[@"max"] floatValue];
+ float target=before==low?high:low;
+ auto response=success(@{@"op":@"set",@"track":key,@"id":number,@"value":@(target),@"revision":revision()});
+ float after=[response[@"value"] floatValue];
+ assert(after!=before);
+ success(@{@"op":@"track-remove",@"revision":revision(),@"track":key});
+ assert(!engine.current());
+ auto undo=[](){return @{@"op":@"project-undo",@"revision":revision()};};
+ auto redo=[](){return @{@"op":@"project-redo",@"revision":revision()};};
+ finishOperation(beginOperation(undo()));
+ assert([engine.project.selected isEqual:key]&&engine.current()->port.id!=endpoint);
+ auto &restored=engine.current()->instrument;
+ assert(restored.get(identifier)==after&&restored.edits[number.stringValue]);
+ success(undo());
+ assert(restored.get(identifier)==before&&!restored.edits[number.stringValue]);
+ success(redo());
+ assert(restored.get(identifier)==after);
+ success(redo());
+ assert(!engine.current());
+ puts("PASS: AU removal, asynchronous restoration, parameter replay across a new instance and redo");
+}
+
 int main(){@autoreleasepool{
  [NSApplication sharedApplication];
  engine.project=[RelayProject new];studio=[Studio new];NSApp.delegate=studio;
@@ -895,6 +934,7 @@ int main(){@autoreleasepool{
   checkMissingInstrument();
   checkMediaBudget();
   checkParameterHistory();
+  checkInstrumentLifecycle(NSProcessInfo.processInfo.environment[@"RELAY_TEST_AU"]);
  }@finally{
   engine.shutdown();
   assert([files removeItemAtPath:dir error:nil]);
