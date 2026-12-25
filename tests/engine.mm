@@ -279,8 +279,52 @@ static void testInsertOrder(){
  puts("PASS: ordered stereo inserts, bypass ramp, failed stage, silent tail, panic and empty fast path");
 }
 
+static void testReturnGraph(){
+ TrackGraph graph;
+ // A return before its source in visual order. Its one-frame, inverted
+ // output must cancel the aligned dry tap across callback boundaries.
+ auto bus=std::make_unique<Track>(11);
+ bus->isReturn=true;
+ bus->mix.gain=1;
+ float memory=0;
+ auto invert=[](void *context,const AudioTimeStamp*,unsigned n,const float *l,const float *r,float *a,float *b,bool panic){
+  auto &last=*static_cast<float*>(context);
+  if(panic)last=0;
+  for(unsigned i=0;i<n;++i){a[i]=-last;last=l[i];b[i]=0;assert(r[i]==0);}
+  return true;
+ };
+ assert(bus->chain.prepare({{&memory,invert,false,1}}));
+ assert(bus->chain.latency()==1);
+ graph.append(std::move(bus));
+ auto send=std::make_unique<Track>(12);
+ send->sampler=std::make_unique<Sampler>();
+ send->sample.pcm={.5f,.125f};
+ send->playing=true;
+ send->mix.gain=.5f;send->mix.pan=-1;
+ graph.append(std::move(send));
+ RoutePlan plan;
+ assert(plan.prepare(routeNodes(graph),{{1,0,1}})&&plan.latency()==1);
+ RenderBlock block{{{0,true,false,120}},nullptr,1,engine.scratch};
+ auto frame=[&]{
+  float l,r;
+  graph.render(block,plan,1,&l,&r);
+  assert(r==0);
+  return l;
+ };
+ assert(frame()==0&&frame()==0);
+ graph[1]->mix.solo=true;
+ assert(frame()==0);
+ graph[1]->mix.solo=false;graph[0]->mix.solo=true;
+ assert(frame()==-.25f);
+ graph[0]->mix.solo=false;
+ graph[1]->playing=false;
+ assert(frame()==0&&frame()==0);
+ puts("PASS: delayed return cancellation, topological render, post-pan and solo feeder paths");
+}
+
 int main(int argc,char **argv){@autoreleasepool{
  testInsertOrder();
+ testReturnGraph();
  testMeterBars();
  for(double gain:{0.,.01,.355,.71,1.})
   assert(fabs(mixerValue(false,faderPosition(false,gain))-gain)<1e-9);

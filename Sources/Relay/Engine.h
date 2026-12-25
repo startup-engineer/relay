@@ -18,6 +18,7 @@ struct Track {
  NSString *revision=NSUUID.UUID.UUIDString; // Control thread only.
  Instrument instrument;
  EffectChain chain;
+ bool isReturn=false;
  NSWindow *window=nil;
  MidiEndpoint port;
  // The graph and a staged history restore can share immutable decoded buffers.
@@ -95,14 +96,19 @@ struct RenderBlock {
   for(unsigned i=0;i<count;++i)if(voices[i]->mix.solo.load())solos|=1u<<i;
   return solos;
  }
- TrackSignal source(Track &v){
+ TrackSignal source(Track &v,const float *inL=nullptr,const float *inR=nullptr){
   v.player.until(n,sender(v));
   float *a=scratch[0],*b=scratch[1];
-  if(v.instrument.unit){
+  // Delayed direct and send paths must drain even after the source goes idle.
+  auto signal=[&](const float *l,const float *r){return TrackSignal{l,r,v.mix.mute.load()?0.f:v.mix.gain.load(),v.mix.pan.load()};};
+  if(v.isReturn){
+   if(inL&&inR){std::copy_n(inL,n,a);std::copy_n(inR,n,b);}
+   else{std::fill_n(a,n,0);std::fill_n(b,n,0);}
+  }else if(v.instrument.unit){
    const auto status=relay_au_render(v.instrument.unit,ts,n,a,b);
    v.error=status==1?noErr:status;
    if(status){
-    if(v.chain.empty()){v.mix.peak=0;return {};}
+    if(v.chain.empty()){v.mix.peak=0;return signal(nullptr,nullptr);}
     std::fill_n(a,n,0);std::fill_n(b,n,0);
    }
   }else{
@@ -122,14 +128,14 @@ struct RenderBlock {
     v.position=2*cursor;
    }else if(idle&&v.chain.empty()){
     v.mix.peak.store(0,std::memory_order_relaxed);
-    return {};
+    return signal(nullptr,nullptr);
    }else{
     std::fill_n(a,n,0);std::fill_n(b,n,0);
    }
    if(!idle)v.sampler->render(v.sample.pcm.data(),v.length(),a,b,n,unsigned(rate*.001));
   }
   if(!v.chain.empty())v.chain.render(ts,n,a,b,scratch[2],scratch[3],panic);
-  return {a,b,v.mix.mute.load()?0.f:v.mix.gain.load(),v.mix.pan.load()};
+  return signal(a,b);
  }
 };
 
@@ -139,6 +145,7 @@ struct Engine {
  RelayProject *project=nil;
  std::atomic<uint64_t> nextID{1};
  TrackGraph voices;
+ RoutePlan routes;
  GraphOutput audio;
 
  // Prepare first, publish while exclusive, then retire old tracks off render.
@@ -166,7 +173,7 @@ OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n
  if(!left||!right||io->mBuffers[0].mDataByteSize<n*sizeof(float)||
     io->mBuffers[1].mDataByteSize<n*sizeof(float))return kAudio_ParamError;
  RenderBlock block{transport.plan(n,ts&&(ts->mFlags&kAudioTimeStampHostTimeValid)?ts->mHostTime:0),ts,n,scratch};
- const auto [highL,highR]=voices.render(block,n,left,right);
+ const auto [highL,highR]=voices.render(block,routes,n,left,right);
  masterPeak=std::max(highL,highR);
  masterMeters[0].publish(highL);masterMeters[1].publish(highR);
  return noErr;
@@ -178,7 +185,7 @@ Track *current(){
 }
 void focusTrack(){
  Track *v=current();
- input.selected=v?v->port.id:0;
+ input.selected=v&&!v->isReturn?v->port.id:0;
 }
 static void syncMix(Track &v,NSDictionary *t){
  v.mix.gain=[t[@"gain"] floatValue];v.mix.pan=[t[@"pan"] floatValue];
@@ -246,7 +253,9 @@ std::unique_ptr<Track> prepareTrack(NSDictionary *t,SampleData *prepared=nullptr
   Clip clip;require(decodeClip(t[@"clip"],clip),@"Invalid clip");
   v->player.publish(clip);
  }
- if([t[@"kind"] isEqual:@"sample"]){
+ if([t[@"kind"] isEqual:@"return"]){
+  v->isReturn=true;
+ }else if([t[@"kind"] isEqual:@"sample"]){
   if(!primary)v->sample=prepared?std::move(*prepared):decodeSample(t[@"source"],sampleRate);
   v->sampler=std::make_unique<Sampler>();
   SliceMap map;
@@ -286,14 +295,18 @@ void addTrack(NSString *source,NSString *kind,SampleData *prepared=nullptr){
 }
 void appendTrack(NSDictionary *t,std::unique_ptr<Track> v){
  require(project.tracks.count<32,@"Maximum 32 tracks");
- require([project append:t],@"Invalid track");
- voices.append(std::move(v));focusTrack();
+ if(!routes.get()&&!v->chain.latency()&&![t[@"sends"] count]){
+  require([project append:t],@"Invalid track");
+  voices.append(std::move(v));focusTrack();
+  return;
+ }
+ restoreTrack(t,voices.size(),t[@"id"],std::move(v));
 }
 // Project save and track removal both need current AU state, including edits
 // made directly in a plug-in editor since the last project read.
 NSDictionary *trackDocument(unsigned i){
  auto row=project.tracks[i];
- if(voices[i]->sampler)return row;
+ if(voices[i]->sampler||voices[i]->isReturn)return row;
  auto &au=voices[i]->instrument;
  NSMutableDictionary *t=[row mutableCopy];
  t[@"state"]=au.snapshot();
@@ -337,6 +350,7 @@ void replaceProject(RelayProject *next,SampleBatch *samples=nullptr){
 }
 void installGraph(RelayProject *next,TrackGraph &staged){
  require(next&&staged.size()==next.tracks.count,@"Incomplete project graph");
+ auto routing=prepareRoutes(next,staged);
  TrackGraph retired;
  // Retain the old document until its tracks have left the render graph.
  RelayProject *oldProject __attribute__((objc_precise_lifetime))=project;
@@ -345,6 +359,7 @@ void installGraph(RelayProject *next,TrackGraph &staged){
   input.clear();
   transport.clearLoop();
   transport.stop();
+  routes.swap(routing);
   voices.swap(staged);
   retired.swap(staged);
   project=next;
@@ -358,6 +373,7 @@ void installGraph(RelayProject *next,TrackGraph &staged){
 void shutdown(){
  input.selected=0;
  TrackGraph retired;
+ RoutePlan empty;routes.swap(empty);
  voices.swap(retired);
  project=[RelayProject new];
 }
@@ -366,9 +382,18 @@ void shutdown(){
 void moveTrack(unsigned from,unsigned to){
  require(from<voices.size()&&to<voices.size(),@"Unknown track position");
  if(from==to)return;
+ RelayProject *old __attribute__((objc_precise_lifetime))=project;
+ auto next=[old draft];
+ [next move:from to:to];
+ auto nodes=routeNodes(voices);
+ auto item=nodes[from];
+ nodes.erase(nodes.begin()+from);
+ nodes.insert(nodes.begin()+to,item);
+ auto routing=prepareRoutes(next,nodes);
  publishGraph([&]{
-  [project move:from to:to];
   voices.move(from,to);
+  routes.swap(routing);
+  project=next;
  });
 }
 // Prepare the document separately so a validation or output-stop failure
@@ -381,7 +406,11 @@ void restoreTrack(NSDictionary *row,unsigned index,NSString *selection,std::uniq
  unsigned last=voices.size();
  if(index!=last)[next move:last to:index];
  next.selected=selection;
+ auto nodes=routeNodes(voices);
+ nodes.insert(nodes.begin()+index,routeNode(*track));
+ auto routing=prepareRoutes(next,nodes);
  publishGraph([&]{
+  routes.swap(routing);
   voices.append(std::move(track));
   if(index!=last)voices.move(last,index);
   project=next;
@@ -394,8 +423,12 @@ void removeTrack(NSInteger i,NSString *selection=nil){
  auto next=[old draft];
  [next remove:unsigned(i)];
  if(selection)next.selected=selection;
+ auto nodes=routeNodes(voices);
+ nodes.erase(nodes.begin()+i);
+ auto routing=prepareRoutes(next,nodes);
  std::unique_ptr<Track> retired;
  publishGraph([&]{
+  routes.swap(routing);
   if(i==selected())input.selected=0;
   retired=voices.remove(unsigned(i));
   project=next;

@@ -1,4 +1,5 @@
 #pragma once
+#include "RoutePlan.h"
 #include <array>
 #include <atomic>
 #include <memory>
@@ -15,9 +16,9 @@ extern "C" {
  bool relay_graph_append(const RustGraph *,Track *,void (*)(Track *));
  bool relay_graph_move(RustGraph *,unsigned,unsigned);
  Track *relay_graph_remove(RustGraph *,unsigned);
- RelayPeaks relay_graph_render(const RustGraph *,void *,size_t,float *,float *,
+ RelayPeaks relay_graph_render(const RustGraph *,RustRoutes *,const bool *,void *,size_t,float *,float *,
                           unsigned (*)(void *,Track *const *,unsigned),
-                          TrackSignal (*)(void *,Track *),void (*)(Track *,RelayPeaks));
+                          TrackSignal (*)(void *,Track *,const float *,const float *),void (*)(Track *,RelayPeaks));
 }
 
 class TrackGraph {
@@ -41,14 +42,32 @@ public:
         return std::unique_ptr<Track>(relay_graph_remove(graph,i));
     }
     template<class Block>
-    RelayPeaks render(Block &block,unsigned frames,float *left,float *right) const {
-        return relay_graph_render(graph,&block,frames,left,right,
+    RelayPeaks render(Block &block,RoutePlan &routes,unsigned frames,float *left,float *right) const {
+        return relay_graph_render(graph,routes.get(),&block.panic,&block,frames,left,right,
             [](void *ctx,Track *const *nodes,unsigned count) noexcept {
                 return static_cast<Block *>(ctx)->prepare(nodes,count);
             },
-            [](void *ctx,Track *track) noexcept {
-                return static_cast<Block *>(ctx)->source(*track);
+            [](void *ctx,Track *track,const float *l,const float *r) noexcept {
+                return static_cast<Block *>(ctx)->source(*track,l,r);
             },
             [](Track *track,RelayPeaks p) noexcept {track->mix.publishPeaks(p.left,p.right);});
     }
 };
+
+static RouteNode routeNode(const Track &track){
+ return {track.port.id,track.chain.latency(),track.isReturn};
+}
+static std::vector<RouteNode> routeNodes(const TrackGraph &graph){
+ std::vector<RouteNode> nodes;
+ nodes.reserve(graph.size());
+ for(unsigned i=0;i<graph.size();++i)nodes.push_back(routeNode(*graph[i]));
+ return nodes;
+}
+static RoutePlan prepareRoutes(RelayProject *project,const TrackGraph &graph,unsigned changedIndex=UINT_MAX,unsigned changedLatency=0){
+ auto nodes=routeNodes(graph);
+ if(changedIndex!=UINT_MAX){
+  require(changedIndex<nodes.size(),@"Unknown track for compensation");
+  nodes[changedIndex].latency=changedLatency;
+ }
+ return prepareRoutes(project,nodes);
+}
