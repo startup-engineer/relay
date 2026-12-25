@@ -12,7 +12,8 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 const CAPACITY: u64 = 1 << 17;
-const MAX_FRAMES: u64 = (u32::MAX as u64 - 50) / 8;
+const MAX_FRAMES: u64 = u32::MAX as u64;
+const HEADER: usize = 94;
 struct Ring {
     samples: Box<[AtomicU64]>,
     produced: AtomicU64,
@@ -83,20 +84,34 @@ impl Ring {
 }
 
 // IEEE float, stereo, WAVEFORMATEX with an empty extension and a fact chunk.
-fn header(hz: u32, frames: u32) -> [u8; 58] {
-    let mut h = [0; 58];
-    h[..4].copy_from_slice(b"RIFF");
-    h[4..8].copy_from_slice(&(50 + frames * 8).to_le_bytes());
-    h[8..16].copy_from_slice(b"WAVEfmt ");
-    h[16..24].copy_from_slice(&[18, 0, 0, 0, 3, 0, 2, 0]);
-    h[24..28].copy_from_slice(&hz.to_le_bytes());
-    h[28..32].copy_from_slice(&(hz * 8).to_le_bytes());
-    h[32..36].copy_from_slice(&[8, 0, 32, 0]);
-    h[38..42].copy_from_slice(b"fact");
-    h[42..46].copy_from_slice(&4u32.to_le_bytes());
-    h[46..50].copy_from_slice(&frames.to_le_bytes());
-    h[50..54].copy_from_slice(b"data");
-    h[54..58].copy_from_slice(&(frames * 8).to_le_bytes());
+// Reserve the ds64 footprint before writing the first frame. Finalization
+// upgrades only oversized takes to RF64 without moving any sample data.
+fn header(hz: u32, frames: u32) -> [u8; HEADER] {
+    let mut h = [0; HEADER];
+    let data = u64::from(frames) * 8;
+    let riff = data + HEADER as u64 - 8;
+    let large = riff > u64::from(u32::MAX);
+    let size = |n: u64| if large { u32::MAX } else { n as u32 };
+    h[..4].copy_from_slice(if large { b"RF64" } else { b"RIFF" });
+    h[4..8].copy_from_slice(&size(riff).to_le_bytes());
+    h[8..12].copy_from_slice(b"WAVE");
+    h[12..16].copy_from_slice(if large { b"ds64" } else { b"JUNK" });
+    h[16..20].copy_from_slice(&28u32.to_le_bytes());
+    if large {
+        h[20..28].copy_from_slice(&riff.to_le_bytes());
+        h[28..36].copy_from_slice(&data.to_le_bytes());
+        h[36..44].copy_from_slice(&u64::from(frames).to_le_bytes());
+    }
+    h[48..52].copy_from_slice(b"fmt ");
+    h[52..60].copy_from_slice(&[18, 0, 0, 0, 3, 0, 2, 0]);
+    h[60..64].copy_from_slice(&hz.to_le_bytes());
+    h[64..68].copy_from_slice(&(hz * 8).to_le_bytes());
+    h[68..72].copy_from_slice(&[8, 0, 32, 0]);
+    h[74..78].copy_from_slice(b"fact");
+    h[78..82].copy_from_slice(&4u32.to_le_bytes());
+    h[82..86].copy_from_slice(&frames.to_le_bytes());
+    h[86..90].copy_from_slice(b"data");
+    h[90..94].copy_from_slice(&size(data).to_le_bytes());
     h
 }
 
@@ -158,7 +173,7 @@ impl Writer {
             return Ok(false);
         }
         // Keep the valid prefix on overflow or a late write failure.
-        file.set_len(58 + count * 8)?;
+        file.set_len(HEADER as u64 + count * 8)?;
         file.rewind()?;
         file.write_all(&header(self.hz, count as u32))?;
         file.sync_all()?;
@@ -242,6 +257,25 @@ mod tests {
     }
 
     #[test]
+    fn rf64_starts_when_riff_size_overflows() {
+        let limit = (u32::MAX - (HEADER as u32 - 8)) / 8;
+        let small = header(192000, limit);
+        assert_eq!(&small[..4], b"RIFF");
+        assert_eq!(&small[12..16], b"JUNK");
+        for frames in [limit + 1, 192000 * 3600] {
+            let big = header(192000, frames);
+            let data = u64::from(frames) * 8;
+            assert_eq!(&big[..4], b"RF64");
+            assert_eq!(&big[12..16], b"ds64");
+            assert_eq!(&big[4..8], &[255; 4]);
+            assert_eq!(&big[90..94], &[255; 4]);
+            assert_eq!(&big[20..28], &(data + 86).to_le_bytes());
+            assert_eq!(&big[28..36], &data.to_le_bytes());
+            assert_eq!(&big[36..44], &u64::from(frames).to_le_bytes());
+        }
+    }
+
+    #[test]
     fn stereo_impulse_keeps_position_across_ring_wraps() {
         let take = Take::new("wrap");
         let writer = Writer::start(&take.0, 48000).unwrap();
@@ -265,9 +299,9 @@ mod tests {
         assert!(!take.0.exists());
         assert!(writer.close(false).unwrap());
         let bytes = fs::read(&take.0).unwrap();
-        assert_eq!(bytes.len(), 58 + blocks as usize * 512 * 8);
-        assert_eq!(&bytes[..58], &header(48000, blocks as u32 * 512));
-        for chunk in bytes[58..].chunks_exact(512 * 8) {
+        assert_eq!(bytes.len(), HEADER + blocks as usize * 512 * 8);
+        assert_eq!(&bytes[..HEADER], &header(48000, blocks as u32 * 512));
+        for chunk in bytes[HEADER..].chunks_exact(512 * 8) {
             for (i, pair) in chunk.chunks_exact(8).enumerate() {
                 assert_eq!(&pair[..4], &left[i].to_le_bytes());
                 assert_eq!(&pair[4..], &right[i].to_le_bytes());
@@ -289,7 +323,7 @@ mod tests {
             fs::read(take.0.with_extension("wav.partial"))
                 .unwrap()
                 .len(),
-            66
+            HEADER + 8
         );
     }
 
@@ -322,7 +356,7 @@ mod tests {
             fs::read(take.0.with_extension("wav.partial"))
                 .unwrap()
                 .len(),
-            66
+            HEADER + 8
         );
     }
 
