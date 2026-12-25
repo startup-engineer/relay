@@ -109,6 +109,7 @@ static NSDictionary *uiCommand(NSDictionary *q,NSString *client){
  }else if([action isEqual:@"editor"]){
   require(engine.current(),@"Select a track first");
   require([@[@"sampler",@"sequencer",@"devices",@"closed"] containsObject:mode],@"Use sampler, sequencer, devices or closed");
+  if([mode isEqual:@"sequencer"])require(!engine.current()->isReturn,@"Returns have no MIDI input");
   if([mode isEqual:@"sampler"])require(engine.current()->sampler!=nullptr,@"Selected track has no sampler");
   cancelMotion(ruler);cancelMotion(editorPanel);
   presentEditor([mode isEqual:@"sequencer"],[mode isEqual:@"closed"],[mode isEqual:@"devices"]);

@@ -80,6 +80,7 @@ with tempfile.TemporaryDirectory() as tmp:
     send = {"target": "room", "gain": .375}
     check(["send-set", "abc", "0001", json.dumps(send)], [({"op": "send-set", **track, **send}, project)])
     selection = {"tracks": ["a", "b"], "startTick": 0, "endTick": 3840}
+    check(["return-add", "0001", "Echo"], [({"op": "return-add", **rev, "name": "Echo"}, rev)])
     check(["effects"], [({"op": "effects"}, rev)])
     check(["device", "t", "fx"], [({"op": "device", "track": "t", "device": "fx"}, rev)])
     check(["device-edit", "t", "0001", '{"action":"remove","device":"fx"}'],

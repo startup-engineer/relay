@@ -28,7 +28,7 @@ private:
  const double sampleRate;
  std::atomic<uint64_t> reported{0},applied{0};
  uint64_t measured=0;
- unsigned latencyFrames=0;
+ unsigned latencyFrames=0,measuredFrames=0;
  double nextSample=0;
  // An AU may request writable input by supplying null planes. Never hand
  // it the chain's dry data: failed renders need that exact signal intact.
@@ -55,7 +55,7 @@ private:
   }
  } input;
  static void changed(void *context,AudioUnit,AudioUnitPropertyID,AudioUnitScope,AudioUnitElement) noexcept {
-  static_cast<Effect*>(context)->reported.fetch_add(1);
+  static_cast<Effect*>(context)->invalidateLatency();
  }
  double seconds(AudioUnitPropertyID key) const {
   Float64 value=0;
@@ -135,8 +135,8 @@ public:
    au.setParam(UInt32(key.longLongValue),[row[@"overrides"][key] floatValue]);
    au.edits[key]=@YES;
   }
-  refreshLatency();
   check(AudioUnitAddPropertyListener(au.unit,kAudioUnitProperty_Latency,changed,this),@"Observe effect latency");
+  refreshLatency();acknowledgeLatency();
  }
  ~Effect(){
   AudioUnitRemovePropertyListenerWithUserData(au.unit,kAudioUnitProperty_Latency,changed,this);
@@ -147,6 +147,7 @@ public:
   return static_cast<Effect*>(context)->render(stamp,n,left,right,outL,outR,panic);
  }
  unsigned latency() const noexcept{return latencyFrames;}
+ void invalidateLatency() noexcept {reported.fetch_add(1);}
  bool latencyChanged() const noexcept{return reported.load()!=applied.load();}
  // Query on the control thread when preparing a plan, never in render().
  unsigned refreshLatency(){
@@ -154,11 +155,11 @@ public:
   double frames=std::round(seconds(kAudioUnitProperty_Latency)*sampleRate);
   require(frames<=UINT32_MAX,@"Effect latency exceeds supported range");
   measured=revision;
-  return latencyFrames=unsigned(frames);
+  return measuredFrames=unsigned(frames);
  }
  // Call only inside successful plan publication. A newer notification
  // arriving during preparation keeps the effect on the dry path.
- void acknowledgeLatency() noexcept {applied.store(measured);}
+ void acknowledgeLatency() noexcept {latencyFrames=measuredFrames;applied.store(measured);}
  double tailSeconds() const{return seconds(kAudioUnitProperty_TailTime);}
  NSDictionary *snapshot(){
   NSMutableDictionary *row=[descriptor mutableCopy];

@@ -96,6 +96,12 @@ A patch is flat on the wire. `{"op":"sampler-set","track":"…","revision":"…"
 
 Project rows include ID, index, kind, name, source, gain, pan, mute, solo, clip and clipRevision, peak and MIDI, render and trigger counters. Samplers add decoded frame count, loop, cuts, mapping, rootKey, choke, cursor, active voices and mask, triggers, lastKey and lastSlice (zero-based, −1 before a trigger). The legacy status sampler uses a one-based lastSlice. Instruments include override values, editor visibility and parameter count. The single-track response reads each exposed parameter with metadata, current value or read error. Opaque AU binary state is preserved in project files and snapshots. Project files reference sample paths and installed plug-ins. Keep those sources available. Limit 32 tracks.
 
+## Returns and compensation
+
+Create a stereo return with `./relay return-add REV NAME`. Read the new track ID from the returned project's `selected` field. Returns count toward the 32-track limit and have their own mixer, inserts and history. They have no sample, MIDI input or sequencer. The track's `sends` object maps return IDs to post-fader gains. Disconnect all incoming sends before deleting a return. Cyclic graphs are rejected.
+
+The project reports `latencyFrames` in output frames. Compensation aligns dry, bypassed and processed paths at mix points. The cumulative delay limit is 96,000 frames per path. When an effect changes latency it temporarily uses the aligned dry path while Relay prepares and publishes a new plan. The insert reports `latencyChanged` until publication succeeds. This does not change history or the project revision.
+
 ## Stereo insert effects
 
 Use `./relay effects` to list installed AUv2 effect candidates. Availability depends on the component accepting Relay's stereo format. Instrument and sample tracks share one ordered list of up to 32 inserts. The first insert receives the source signal. Track gain, pan, mute and solo apply after the last insert. A bypassed effect keeps processing to preserve timing, with a 64-frame transition to dry.

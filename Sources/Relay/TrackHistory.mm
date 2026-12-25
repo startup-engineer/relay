@@ -13,12 +13,12 @@ static void insertProjectTrack(NSDictionary *row,std::unique_ptr<Track> track,Hi
  [studio refresh];
 }
 
-static void restoreSample(HistoryEdit edit){
+static void restoreSource(HistoryEdit edit){
  NSDictionary *row=edit.entry[@"row"];
  RegionAsset *primary=edit.entry[@"primary"];
- require(primary!=nil,@"Missing track audio");
+ require(primary!=nil||[row[@"kind"] isEqual:@"return"],@"Missing track audio");
  auto track=engine.prepareTrack(row,nullptr,rate,primary);
- track->regions=compileRegions(row[@"regions"],engine.project.arrangement,rate,track->length(),edit.entry[@"sources"]);
+ if(primary)track->regions=compileRegions(row[@"regions"],engine.project.arrangement,rate,track->length(),edit.entry[@"sources"]);
  insertProjectTrack(row,std::move(track),edit);
 }
 
@@ -41,14 +41,21 @@ static void restoreInstrument(HistoryEdit edit,MediaCompletion done){
 
 static void removeProjectTrack(unsigned index,HistoryEdit edit){
  auto &voice=*engine.voices[index];
+ if(voice.isReturn){
+  NSString *target=engine.project.tracks[index][@"id"];
+  for(NSDictionary *source in engine.project.tracks)
+   require(!source[@"sends"][target],@"Disconnect sends to this return before removing it");
+ }
  NSDictionary *row=engine.trackDocument(index);
  NSMutableDictionary *inverse=[@{@"index":@(index),@"selected":engine.project.selected} mutableCopy];
  NSData *archive=nil;
  NSMutableArray *assets=[NSMutableArray array];
  HistoryReplay replay=restoreInstrument;
- if(voice.sampler){
-  replay=restoreSample;
+ if(voice.sampler||voice.isReturn){
+  replay=restoreSource;
   inverse[@"row"]=row;
+ }
+ if(voice.sampler){
   inverse[@"primary"]=voice.primary;
   [assets addObject:voice.primary];
   if(voice.regions.sources){
@@ -56,11 +63,11 @@ static void removeProjectTrack(unsigned index,HistoryEdit edit){
    [assets addObjectsFromArray:voice.regions.sources.allValues];
   }
  }
- if(!voice.sampler||row[@"inserts"]){
+ if(row[@"inserts"]||(!voice.sampler&&!voice.isReturn)){
   replay=restoreInstrument;[inverse removeObjectForKey:@"row"];
   // Serialize once before removal. A component may return mutable ClassInfo.
   // Charge the actual retained size and release all live plug-in objects.
-  require(voice.sampler||[row[@"state"] isKindOfClass:NSDictionary.class],@"Invalid instrument snapshot");
+  require(voice.sampler||voice.isReturn||[row[@"state"] isKindOfClass:NSDictionary.class],@"Invalid instrument snapshot");
   archive=[NSPropertyListSerialization dataWithPropertyList:row format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
   require(archive.length,@"Cannot retain instrument snapshot");
   inverse[@"archive"]=archive;
