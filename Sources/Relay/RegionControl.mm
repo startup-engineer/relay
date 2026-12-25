@@ -65,6 +65,7 @@ static void selectRegion(NSDictionary *selection,uint64_t repeat=0){
  }
  regionSelection=selection;
 }
+static void commitRegions(NSDictionary *header,NSDictionary *changes,HistoryEdit context,RegionSources *staged);
 static void editRegions(NSDictionary *q,HistoryEdit context={},RegionSources *staged=nil){
  if(!context.entry)checkFields(q,@[@"loopFrames",@"gridTicks",@"edits"]);
  auto current=engine.project;
@@ -97,6 +98,14 @@ static void editRegions(NSDictionary *q,HistoryEdit context={},RegionSources *st
    changes[key]=@{@"regions":rows,@"loopEnabled":@NO};
   }
  }
+ commitRegions(header,changes,context,staged);
+}
+
+// Interactive edits, recorded media and history share a single validation,
+// publication and inverse-capture boundary.
+static void commitRegions(NSDictionary *header,NSDictionary *changes,HistoryEdit context,RegionSources *staged){
+ auto current=engine.project;
+ NSDictionary *previous=context.entry;
  auto next=[RelayProject read:current.document];
  require(next!=nil,@"Cannot stage region edit");
  next.arrangement=header;

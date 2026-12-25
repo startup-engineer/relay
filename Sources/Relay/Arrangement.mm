@@ -621,9 +621,11 @@ static NSMenu *trackMenu(NSString *key);
 static double arrangementLength(){
  BeatClock clock{rate,double(engine.transport.bpm())};
  auto header=engine.project.arrangement;
- double end=header?clock.tick(regionFrame([header[@"loopFrames"] unsignedIntValue],[header[@"sampleRate"] unsignedIntValue],rate)):0;
+ bool fitContent=[header[@"fitContent"] isEqual:@YES];
+ double end=header&&!fitContent?clock.tick(regionFrame([header[@"loopFrames"] unsignedIntValue],[header[@"sampleRate"] unsignedIntValue],rate)):0;
  for(unsigned i=0;i<engine.voices.size();i++){
   auto &track=*engine.voices[i];
+  if(fitContent&&!track.regions.spans.empty())end=std::max(end,clock.tick(track.regions.spans.back().end));
   if(track.playing)end=std::max(end,clock.tick(track.length()));
   for(NSDictionary *lane in engine.project.tracks[i][@"automation"])
    end=std::max(end,[[lane[@"points"] lastObject][@"tick"] doubleValue]);

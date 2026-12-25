@@ -47,6 +47,7 @@ static unsigned trackIndex(NSDictionary *q){
 #include "ColorControl.mm"
 #include "MidiControl.mm"
 #include "RegionControl.mm"
+#include "AudioPlacement.mm"
 #include "RangeCommit.mm"
 #include "SendControl.mm"
 
