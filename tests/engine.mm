@@ -169,6 +169,55 @@ static void checkLoopScheduling(){
  puts("PASS: channel-16 schedule releases before retriggers at interior and exact callback wraps");
 }
 
+static void checkOverdubMonitor(){
+ Track a(97),b(98);
+ Track *voices[]={&a,&b};
+ for(auto *v:voices){
+  v->sampler=std::make_unique<Sampler>();
+  v->sample.pcm.resize(32768,1.f);
+ }
+ a.armed=true;
+ auto old=input.selected.exchange(a.port.id);
+ auto render=[&](unsigned start,TakeCapture *capture,unsigned end=0,unsigned frames=512){
+  RenderBlock block{{{start,true,false,120},0,end,false},nullptr,frames,engine.scratch};
+  block.capture=capture;
+  block.prepare(voices,2);
+  for(auto *v:voices)block.source(*v);
+ };
+ TakeCapture overdub;
+ const unsigned loop=BeatClock{rate,120}.frame(240);
+ assert(overdub.tape.begin(rate,120,0)&&overdub.tape.setLoop(0,240)&&overdub.prepareReplay(loop));
+ input.receive(0x20903070,0,input.sourceToken(0));
+ render(0,&overdub,loop);
+ input.receive(0x20803000,0,input.sourceToken(0));
+ for(unsigned start=512;start<loop;start+=512)render(start,&overdub,loop,std::min(512u,loop-start));
+ assert(a.sampler->triggerCount==1&&!b.sampler->triggerCount);
+ render(0,&overdub,loop);
+ assert(a.sampler->triggerCount==2&&!b.sampler->triggerCount&&a.sampler->activeVoices==2);
+ assert(overdub.pass==2&&overdub.strikes==1&&!overdub.replay.overloaded());
+ render(512,nullptr,loop);
+ assert(a.sampler->activeVoices==1&&!a.replay.owner);
+ // Replace must stop a sounding sequencer note, suppress new ones on
+ // armed tracks only, and resume normal scheduling on retirement.
+ Clip clip;
+ assert(clip.add(0,192,48,90)&&a.player.publish(clip)&&b.player.publish(clip));
+ render(0,nullptr);
+ assert(a.sampler->activeVoices==2&&b.sampler->activeVoices==1);
+ TakeCapture replace;
+ replace.replace=true;
+ assert(replace.tape.begin(rate,120,0));
+ render(512,&replace);
+ assert(a.sampler->activeVoices==1&&b.sampler->activeVoices==1);
+ TakeCapture another;
+ another.replace=true;
+ assert(another.tape.begin(rate,120,0));
+ render(0,&another);
+ assert(a.player.triggers==1&&b.player.triggers==2);
+ render(0,nullptr);
+ assert(a.player.triggers==2&&b.player.triggers==3);
+ input.selected=old;
+ puts("PASS: overdub replay on armed tracks, separate gates, retirement, replace and resume");
+}
 static void checkTakeClock(){
  TakeCapture capture;
  assert(capture.tape.begin(rate,120,0));
@@ -605,7 +654,7 @@ int main(int argc,char **argv){@autoreleasepool{
  auto partial=stereoPath(engine.current()->sample,{1,7},NSMakeRect(20,10,40,48),2);
  assert(partial->samples.front().x==20&&partial->samples.back().x==60);
  assert(partial->samples.front().y==22&&partial->samples.back().y==46);
- checkTakeClock();checkLoopScheduling();checkLoopAudio();
+ checkTakeClock();checkOverdubMonitor();checkLoopScheduling();checkLoopAudio();
  engine.transport.play();engine.setMix(0,@{@"loopEnabled":@YES});engine.setMix(1,@{@"loopEnabled":@YES});
  engine.voices[0]->sample.pcm[0]=.25;engine.voices[1]->sample.pcm[0]=.5;
  float left[256],right[256];

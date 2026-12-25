@@ -61,6 +61,14 @@ impl SliceMap {
     }
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Gate {
+    #[default]
+    Live,
+    Sequence,
+    Replay,
+}
+
 #[derive(Clone, Copy, Default)]
 struct Voice {
     begin: usize,
@@ -70,7 +78,7 @@ struct Voice {
     gain: f32,
     serial: u64,
     release: usize,
-    gated: bool,
+    gate: Gate,
 }
 
 impl Voice {
@@ -131,13 +139,14 @@ impl Voice {
 pub enum Hit {
     Live(Event),
     Sequence(Event),
+    Replay(Event),
     Stop(u32),
 }
 
 impl Hit {
     pub(crate) fn offset(&self) -> usize {
         (match self {
-            Self::Live(e) | Self::Sequence(e) => e.offset,
+            Self::Live(e) | Self::Sequence(e) | Self::Replay(e) => e.offset,
             Self::Stop(frame) => *frame,
         }) as usize
     }
@@ -217,9 +226,10 @@ impl<'a> Sampler<'a> {
     }
 
     fn hit(&mut self, hit: &Hit) {
-        let (event, gated) = match hit {
-            Hit::Live(e) => (e, false),
-            Hit::Sequence(e) => (e, true),
+        let (event, gate) = match hit {
+            Hit::Live(e) => (e, Gate::Live),
+            Hit::Sequence(e) => (e, Gate::Sequence),
+            Hit::Replay(e) => (e, Gate::Replay),
             Hit::Stop(_) => {
                 self.playback.voices.fill(Voice::default());
                 return;
@@ -233,9 +243,9 @@ impl<'a> Sampler<'a> {
             return;
         }
         if event.velocity == 0 {
-            if gated {
+            if gate != Gate::Live {
                 for v in &mut self.playback.voices {
-                    if v.active() && v.gated && v.slice == slice {
+                    if v.active() && v.gate == gate && v.slice == slice {
                         v.fade_out(self.fade);
                     }
                 }
@@ -266,7 +276,7 @@ impl<'a> Sampler<'a> {
             gain: f32::from(event.velocity) / 127.0,
             serial: self.playback.serial,
             release: 0,
-            gated,
+            gate,
         };
     }
 

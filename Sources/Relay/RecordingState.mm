@@ -31,7 +31,7 @@ static NSDictionary *takeState(const Recording &take,bool active,bool includeNot
  NSMutableDictionary *result=[@{@"mode":take.mode,
     @"loop":take.loopEnd?(id)@{@"startTick":@(take.loopStart),@"endTick":@(take.loopEnd)}:NSNull.null,
     @"tracks":take.destinations.allKeys,@"noteCount":@(active?capture.strikes.load():tape.count()),
-    @"failed":@(capture.failed.load()),@"client":take.client?:NSNull.null} mutableCopy];
+    @"monitorOverload":@(capture.replay.overloaded()),@"failed":@(capture.failed.load()),@"client":take.client?:NSNull.null} mutableCopy];
  if(active)result[@"pass"]=@(capture.pass.load());
  if(!active&&take.ready){
   result[@"startTick"]=@(tape.startTick());

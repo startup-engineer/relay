@@ -1,9 +1,13 @@
 #pragma once
 #include "MidiTake.h"
+#include "LoopReplay.h"
 
 // Only the callback touches the tape between publication and retirement.
 // Readers (including the UI) see just counters while recording.
 struct TakeCapture {
+ bool replace=false;
+ LoopReplay replay;
+ bool prepareReplay(uint64_t frames){return replay.prepare(frames);}
  MidiTake tape;
  bool started=false;
  uint64_t endFrame=0;
@@ -14,12 +18,22 @@ struct TakeCapture {
   TakeCapture *owner=nullptr;
   uint64_t frame=0;
   void event(unsigned slot,unsigned status,unsigned key,unsigned value,unsigned offset)const noexcept{
-   if(owner)owner->tape.push(frame+offset,slot,status<<16|key<<8|value);
+   if(!owner)return;
+   auto word=status<<16|key<<8|value;
+   owner->tape.push(frame+offset,slot,word);
+   owner->replay.input(frame+offset,slot,word);
   }
   void disconnect(unsigned slot)const noexcept{
-   if(owner)owner->tape.disconnect(frame,uint64_t(1)<<slot);
+   if(!owner)return;
+   auto mask=uint64_t(1)<<slot;
+   owner->tape.disconnect(frame,mask);
+   owner->replay.disconnect(frame,mask);
   }
-  void panic()const noexcept{if(owner)owner->tape.panic(frame);}
+  void panic()const noexcept{
+   if(!owner)return;
+   owner->tape.panic(frame);
+   owner->replay.disconnect(frame,UINT64_MAX);
+  }
  };
  Tap block(const Transport::Plan &plan,unsigned frames) noexcept {
   if(!plan.block.running||failed.load(std::memory_order_relaxed))return {};

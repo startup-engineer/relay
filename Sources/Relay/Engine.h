@@ -17,6 +17,7 @@ constexpr unsigned blockLimit=8192;
 #include "AUAutomation.h"
 struct Track {
  ClipPlayer player;
+ ReplayVoices replay;
  NSString *editingClip=nil; // UI selection by stable placement ID
  NSString *revision=NSUUID.UUID.UUIDString; // Control thread only.
  Instrument instrument;
@@ -72,13 +73,16 @@ struct RenderBlock {
  float (*scratch)[blockLimit];
  bool panic=false;
  TakeCapture *capture=nullptr;
- // Clip events use channel 16 on AUs and a separate gated voice owner on samplers.
+ // Existing clips and the overdub preview release only their own gates.
+ template<bool preview=false>
  static auto sender(Track &v){
   return [&v](unsigned key,unsigned velocity,unsigned offset){
-   if(v.sampler)v.sampler->sequence(key,velocity,offset);
+   if constexpr(preview)v.replay.mark(key,velocity);
+   if(v.sampler)v.sampler->sequence(key,velocity,offset,preview?Sampler::Gate::Replay:Sampler::Gate::Sequence);
    else if(v.instrument.unit){
-    v.port.channels|=1u<<15;
-    if(sendInstrumentMIDI(v.instrument.unit,velocity?0x9f:0x8f,key,velocity,offset)){
+    constexpr unsigned channel=preview?14:15;
+    v.port.channels|=1u<<channel;
+    if(sendInstrumentMIDI(v.instrument.unit,(velocity?0x90:0x80)|channel,key,velocity,offset)){
      ++v.port.failures;input.panic=true;
     }
    }
@@ -88,11 +92,34 @@ struct RenderBlock {
  unsigned prepare(const Tracks &voices,unsigned count){
   const auto block=liveBlock(ts,n);
   panic=input.panic.load();
-  for(unsigned i=0;i<count;++i)
-   voices[i]->player.beginPlan(plan,rate,panic,sender(*voices[i]));
   auto tap=capture?capture->block(plan,n):TakeCapture::Tap{};
+  auto *monitor=tap.owner&&tap.owner->replay.token()?&tap.owner->replay:nullptr;
+  if(monitor)monitor->begin();
+  auto token=monitor&&!panic?monitor->token():0;
+  for(unsigned i=0;i<count;++i){
+   auto &v=*voices[i];
+   v.replay.sync(token&&v.armed?token:0,sender<true>(v));
+   v.player.beginPlan(plan,rate,panic||(tap.owner&&tap.owner->replace&&v.armed),sender(v));
+  }
+  // Merge by device offset. The preview is scheduled once, then fanned
+  // out directly so neither recording nor live routing sees it as input.
+  unsigned drained=0;
+  auto replayUntil=[&](unsigned exclusive){
+   if(!monitor||drained>=exclusive)return;
+   drained=exclusive;
+   monitor->until(tap.frame,exclusive,[&](unsigned key,unsigned velocity,unsigned offset){
+    if(panic)return;
+    for(unsigned j=0;j<count;++j){
+     auto &v=*voices[j];
+     if(!v.armed)continue;
+     v.player.until(offset+1,sender(v));
+     sender<true>(v)(key,velocity,offset);
+    }
+   });
+  };
   input.render(block,count,[&](unsigned i)->MidiEndpoint&{return voices[i]->port;},
    [&](unsigned i,unsigned s,unsigned d,unsigned value,unsigned offset){
+    replayUntil(offset+1);
     voices[i]->player.until(offset+1,sender(*voices[i]));
     if(auto *sampler=voices[i]->sampler.get()){
      sampler->midi(s,d,value,offset);
@@ -101,6 +128,7 @@ struct RenderBlock {
     auto au=voices[i]->instrument.unit;
     return au?sendInstrumentMIDI(au,s,d,value,offset):kAudio_ParamError;
    },tap);
+  replayUntil(n);
   if(capture)capture->report();
   unsigned solos=0;
   for(unsigned i=0;i<count;++i)if(voices[i]->mix.solo.load())solos|=1u<<i;

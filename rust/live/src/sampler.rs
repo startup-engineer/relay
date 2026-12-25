@@ -162,7 +162,9 @@ pub unsafe extern "C" fn relay_sampler_render(
             key: h.key as u8,
             velocity: h.velocity as u8,
         };
-        live.events.push(if h.sequenced != 0 {
+        live.events.push(if h.sequenced == 2 {
+            Hit::Replay(event)
+        } else if h.sequenced != 0 {
             Hit::Sequence(event)
         } else if h.velocity == 0 {
             Hit::Stop(offset)

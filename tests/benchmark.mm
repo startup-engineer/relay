@@ -9,7 +9,7 @@ namespace {
 constexpr unsigned trials=3000;
 using Clock=std::chrono::steady_clock;
 
-void measure(const char *name,unsigned n,unsigned voices=0,bool midi=false){
+void measure(const char *name,unsigned n,unsigned voices=0,bool midi=false,bool overdub=false){
     float left[256],right[256];
     struct {UInt32 count; AudioBuffer channels[2];} buffer={
         2,{{1,n*4,left},{1,n*4,right}}
@@ -27,11 +27,11 @@ void measure(const char *name,unsigned n,unsigned voices=0,bool midi=false){
                 for(unsigned v=0;v<voices;++v)track->sampler->midi(144,48,1,0);
             }
         }
-        if(midi){
+        if(midi&&(!overdub||block%32==0)){
             auto token=input.sourceToken(0);
             // Outside the playable key range. Exercise live routing and tape
             // writes separately from the voice rendering in the full workload.
-            for(unsigned key=0;key<8;key++){
+            for(unsigned key=0;key<(overdub?1:8);key++){
                 input.receive(0x20900040|(key<<8),0,token);
                 input.receive(0x20800000|(key<<8),0,token);
             }
@@ -76,6 +76,17 @@ void samples(bool recording){
             assert(!capture.failed&&capture.strikes==8*(trials+100)&&!input.drops);
             assert(capture.tape.finish(capture.endFrame));
             assert(capture.tape.count()==8*(trials+100));
+            TakeCapture loop;
+            auto bpm=engine.transport.bpm();
+            auto period=BeatClock{rate,double(bpm)}.frame(3840);
+            assert(loop.tape.begin(rate,bpm,0)&&loop.tape.setLoop(0,3840));
+            assert(loop.prepareReplay(period)&&engine.transport.setLoop(0,period));
+            engine.capture=&loop;
+            measure("overdub32",n,0,true,true);
+            engine.capture=nullptr;
+            engine.transport.clearLoop();
+            assert(!loop.failed&&!loop.replay.overloaded()&&!input.drops);
+            assert(loop.pass>1&&loop.strikes==(trials+99)/32+1);
             continue;
         }
         measure("idle",n);

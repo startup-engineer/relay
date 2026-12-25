@@ -31,6 +31,9 @@ static void startRecording(NSDictionary *q,NSString *client){
   require(capture->tape.setLoop(next->loopStart,next->loopEnd),@"Invalid MIDI recording loop");
  }
  auto from=clock.frame(next->loopStart),to=clock.frame(next->loopEnd);
+ capture->replace=[mode isEqual:@"replace"];
+ if(to&&[mode isEqual:@"overdub"])
+  require(capture->prepareReplay(to-from),@"Unable to prepare overdub monitoring");
  publishArrangement([&]() noexcept {
   engine.capture=capture;
   auto cursor=engine.transport.position();
