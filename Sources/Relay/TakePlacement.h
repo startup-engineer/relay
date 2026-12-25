@@ -6,10 +6,9 @@
 // clip. Prefer the longest segment that fits, splitting sustained notes only
 // at a necessary clip boundary.
 namespace TakePlacement {
-static NSArray *segments(const MidiTake &take,uint64_t start,uint64_t length){
+static NSArray *segments(const ProjectNote *notes,unsigned count,uint64_t start,uint64_t length){
  constexpr uint64_t bar=BeatClock::bar;
- const auto *notes=take.notes();
- for(unsigned i=0;i<take.count();i++)
+ for(unsigned i=0;i<count;i++)
   length=std::max(length,uint64_t(notes[i].tick)+notes[i].duration);
  const auto bars=(length+bar-1)/bar;
  require(start+bars*bar<=uint64_t(maxLaneBars)*bar,@"Move this take earlier in the arrangement");
@@ -19,7 +18,7 @@ static NSArray *segments(const MidiTake &take,uint64_t start,uint64_t length){
  for(uint64_t offset=0;offset<bars*bar;){
   uint64_t end=std::min(offset+16*bar,bars*bar);
   unsigned next=cursor;
-  while(next<take.count()&&notes[next].tick<end){
+  while(next<count&&notes[next].tick<end){
    if(next-cursor+held.size()==Clip::limit){
     end=(notes[next].tick/bar)*bar;
     require(end>offset,@"This take exceeds 256 notes in a bar. Read the pending notes before discarding.");
@@ -43,6 +42,10 @@ static NSArray *segments(const MidiTake &take,uint64_t start,uint64_t length){
   offset=end;
  }
  return parts;
+}
+
+static NSArray *segments(const MidiTake &take,uint64_t start,uint64_t length){
+ return segments(take.notes(),take.count(),start,length);
 }
 
 static NSDictionary *lane(NSDictionary *row,NSArray *segments){
