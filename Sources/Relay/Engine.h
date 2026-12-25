@@ -2,6 +2,8 @@
 #include "SampleData.h"
 #include "Transport.h"
 #include "TakeCapture.h"
+#include "AudioPass.h"
+#include "AudioInput.h"
 #import "Project.h"
 #include "Regions.h"
 #include <memory>
@@ -25,6 +27,8 @@ struct Track {
  EffectChain chain;
  AUAutomation auAutomation;
  bool isReturn=false;
+ bool audioLane=false;
+ AudioRoute route;
  bool armed=false; // Session state. CoreMIDI sees stable port IDs only.
  NSWindow *window=nil;
  MidiEndpoint port;
@@ -72,6 +76,8 @@ struct RenderBlock {
  unsigned n;
  float (*scratch)[blockLimit];
  bool panic=false;
+ InputPair inputPair{};
+ bool recordingAudio=false;
  TakeCapture *capture=nullptr;
  // Existing clips and the overdub preview release only their own gates.
  template<bool preview=false>
@@ -140,7 +146,18 @@ struct RenderBlock {
   float *a=scratch[0],*b=scratch[1];
   // Delayed direct and send paths must drain even after the source goes idle.
   auto signal=[&](const float *l,const float *r){return TrackSignal{l,r,v.mix.gain.load(),v.mix.pan.load(),v.mix.mute.load()};};
-  if(v.isReturn){
+  if(v.route.listens(v.armed)||(recordingAudio&&v.armed&&v.route.feed!=AudioFeed::Midi)){
+   // Recorded media is always dry. Monitoring enters the ordinary insert,
+   // mixer, automation and send graph. Resampling never feeds itself.
+   auto pair=v.route.listens(v.armed)?inputPair.select(v.route.feed):InputPair{};
+   if(pair.left){
+    std::copy_n(pair.left,n,a);
+    std::copy_n(pair.right,n,b);
+   }else{
+    std::fill_n(a,n,0.f);
+    std::fill_n(b,n,0.f);
+   }
+  }else if(v.isReturn){
    if(inL&&inR){std::copy_n(inL,n,a);std::copy_n(inR,n,b);}
    else{std::fill_n(a,n,0);std::fill_n(b,n,0);}
   }else if(v.instrument.unit){
@@ -171,7 +188,7 @@ struct RenderBlock {
    }else{
     std::fill_n(a,n,0);std::fill_n(b,n,0);
    }
-   if(!idle)v.sampler->render(v.sample.pcm.data(),v.length(),a,b,n,unsigned(rate*.001));
+   if(!idle&&!v.audioLane)v.sampler->render(v.sample.pcm.data(),v.length(),a,b,n,unsigned(rate*.001));
   }
   if(!v.chain.empty())v.chain.render(ts,n,a,b,scratch[2],scratch[3],panic);
   return signal(a,b);
@@ -186,6 +203,9 @@ struct Engine {
  TrackGraph voices;
  RoutePlan routes;
  GraphOutput audio;
+ AudioInput deviceInput;
+ float external[2][blockLimit]{};
+ AudioPass *audioPass=nullptr;
  TakeCapture *capture=nullptr; // Borrowed only while holding render access.
 
  // Prepare first, publish while exclusive, then retire old tracks off render.
@@ -214,7 +234,11 @@ OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n
     io->mBuffers[1].mDataByteSize<n*sizeof(float))return kAudio_ParamError;
  RenderBlock block{transport.plan(n,ts&&(ts->mFlags&kAudioTimeStampHostTimeValid)?ts->mHostTime:0),ts,n,scratch};
  block.capture=capture;
+ if(deviceInput.available()&&deviceInput.read(external[0],external[1],n,ts))
+  block.inputPair={external[0],external[1]};
+ block.recordingAudio=audioPass&&!audioPass->stopping;
  const auto [highL,highR]=voices.render(block,routes,n,left,right);
+ if(audioPass)audioPass->render(block.plan,n,block.inputPair,deviceInput.lagFrames(),{left,right});
  masterPeak=std::max(highL,highR);
  masterMeters[0].publish(highL);masterMeters[1].publish(highR);
  return noErr;
@@ -229,13 +253,13 @@ void publishArms(){
  unsigned count=0;
  for(unsigned i=0;i<voices.size();i++){
   live[i]=voices[i]->port.id;
-  if(voices[i]->armed)ids[count++]=live[i];
+  if(voices[i]->armed&&voices[i]->route.feed==AudioFeed::Midi)ids[count++]=live[i];
  }
  input.setArmed(ids,count,live,unsigned(voices.size()));
 }
 void focusTrack(){
  Track *v=current();
- input.selected=v&&!v->isReturn?v->port.id:0;
+ input.selected=v&&!v->isReturn&&v->route.feed==AudioFeed::Midi?v->port.id:0;
  publishArms();
 }
 static void syncMix(Track &v,NSDictionary *t){
@@ -307,7 +331,9 @@ std::unique_ptr<Track> prepareTrack(NSDictionary *t,SampleData *prepared=nullptr
  if([t[@"kind"] isEqual:@"return"]){
   v->isReturn=true;
  }else if([t[@"kind"] isEqual:@"sample"]){
-  if(!primary)v->sample=prepared?std::move(*prepared):decodeSample(t[@"source"],sampleRate);
+  v->audioLane=[t[@"source"] isEqual:audioLaneSource];
+  if(v->audioLane)v->route.feed=AudioFeed::Stereo;
+  if(!v->audioLane&&!primary)v->sample=prepared?std::move(*prepared):decodeSample(t[@"source"],sampleRate);
   v->sampler=std::make_unique<Sampler>();
   SliceMap map;
   if(t[@"cuts"]){
@@ -322,7 +348,7 @@ std::unique_ptr<Track> prepareTrack(NSDictionary *t,SampleData *prepared=nullptr
     map.edge[j]=[cuts[j] doubleValue];
    }
   }
-  require(v->edit(map),@"Invalid slice boundaries or keyboard range");
+  if(!v->audioLane)require(v->edit(map),@"Invalid slice boundaries or keyboard range");
   v->playing=[t[@"loopEnabled"] boolValue];
   v->sampler->choke=[t[@"choke"] boolValue];
  }

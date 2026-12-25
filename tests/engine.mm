@@ -486,6 +486,30 @@ static void testReturnGraph(){
 }
 
 #include "../Sources/Relay/AudioPass.h"
+static void audioMonitorTest(){
+ auto row=[RelayProject newTrack:audioLaneSource kind:@"sample"];
+ auto lane=engine.prepareTrack(row);
+ assert(lane->audioLane&&!lane->length()&&lane->route.external());
+ static float scratch[4][blockLimit];
+ float l[]={.2f,.5f},r[]={.1f,.6f};
+ RenderBlock block{{},nullptr,2,scratch};
+ block.inputPair={l,r};
+ auto signal=block.source(*lane);
+ assert(!signal.left);
+ lane->armed=true;
+ signal=block.source(*lane);
+ assert(signal.left[1]==l[1]&&signal.right[0]==r[0]);
+ lane->route={AudioFeed::Right,Listen::In};
+ lane->armed=false;
+ signal=block.source(*lane);
+ assert(signal.left[1]==r[1]&&signal.right[0]==r[0]);
+ lane->route={AudioFeed::Master,Listen::Off};
+ lane->armed=true;
+ block.recordingAudio=true;
+ signal=block.source(*lane);
+ assert(signal.left[1]==0&&signal.right[0]==0);
+ puts("PASS: region-only audio track, Auto/In monitoring, mono routing and resampling isolation");
+}
 static void audioPassTest(){
  NSString *base=[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
  NSString *raw=[base stringByAppendingString:@".wav"],*mix=[base stringByAppendingString:@"-mix.wav"];
@@ -514,7 +538,7 @@ static void audioPassTest(){
  puts("PASS: audio capture, impulse latency alignment, master resample, input loss and cancellation");
 }
 int main(int argc,char **argv){@autoreleasepool{
- audioPassTest();
+ audioPassTest();audioMonitorTest();
  testInsertOrder();
  testMixAutomation();
  testReturnGraph();

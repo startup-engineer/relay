@@ -98,7 +98,7 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
  NSRect band=bounds;
  // An unsequenced sampler still has a source. Show it once, outside
  // transport time, so it cannot be mistaken for a repeating clip.
- if(sampler&&!audio&&!midi&&x(0)>-230){
+ if(sampler&&frames&&!audio&&!midi&&x(0)>-230){
   type(@"SOURCE   /   LOOP OFF",15+x(0),9,muted);
   auto preview=stereoPath(sample,{0,frames},NSMakeRect(15+x(0),26,204,h-36),scale,1);
   [preview drawWithColor:ink(muted)];

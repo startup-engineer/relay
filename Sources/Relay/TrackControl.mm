@@ -112,7 +112,7 @@ static void editMix(NSDictionary *q,unsigned i,HistoryEdit edit){
  for(NSString *key in @[@"mute",@"solo",@"loop"])
   if(q[key])require(clipFlag(q[key]),@"Mute, solo and loop require booleans");
  if([q[@"loop"] boolValue])require(!track.regions.loop,@"Remove region mode before enabling the source loop");
- if(q[@"loop"])require(track.sampler!=nullptr,@"Loop requires a sampler track");
+ if(q[@"loop"])require(track.sampler&&!track.audioLane,@"Loop requires a sampler track");
 
  NSMutableDictionary *values=[NSMutableDictionary dictionary];
  for(NSString *key in @[@"gain",@"pan",@"mute",@"solo"])if(q[key])values[key]=q[key];
@@ -122,7 +122,7 @@ static void editMix(NSDictionary *q,unsigned i,HistoryEdit edit){
 
 static void editSampler(NSDictionary *q,unsigned i,HistoryEdit edit){
  auto &track=*engine.voices[i];
- require(track.sampler!=nullptr,@"Select a sampler track");
+ require(track.sampler&&!track.audioLane,@"Select a sampler track");
  if(q[@"choke"])require(clipFlag(q[@"choke"]),@"Choke requires a boolean");
  require(q[@"cuts"]||q[@"rootKey"]||q[@"divisions"]||q[@"choke"],@"Provide a sampler change");
  require(!(q[@"cuts"]&&q[@"divisions"]),@"Use cuts or divisions separately");
@@ -158,7 +158,7 @@ static void editTrack(NSDictionary *q,unsigned i,HistoryEdit edit={}){
  if([op isEqual:@"sampler-preview"]){
   checkFields(q,@[@"slice"]);
   auto &track=*engine.voices[i];
-  require(track.sampler&&integerIn(q[@"slice"],0,track.slices.count-1),@"Invalid sampler slice");
+  require(track.sampler&&!track.audioLane&&integerIn(q[@"slice"],0,track.slices.count-1),@"Invalid sampler slice");
   track.sampler->preview([q[@"slice"] unsignedIntValue]);
   return;
  }
