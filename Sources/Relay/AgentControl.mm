@@ -101,7 +101,7 @@ static NSDictionary *readProject(){
           @"tracks":rows,@"dirty":@(dirty),@"needsSave":@(needsSavePrompt()),@"bpm":@(engine.project.bpm),
           @"ppq":@(BeatClock::ppq),@"rate":@(rate),@"version":engine.project.formatVersion,
           @"arrangement":engine.project.arrangement?:NSNull.null,@"regionSelection":regionSelection?:NSNull.null,
-          @"rangeSelection":rangeSelection?:NSNull.null,@"historyMediaBytes":@(history.mediaBytes),@"historyMediaLimit":@(history.mediaLimit),
+          @"auditionLoop":auditionLoop?:NSNull.null,@"rangeSelection":rangeSelection?:NSNull.null,@"historyMediaBytes":@(history.mediaBytes),@"historyMediaLimit":@(history.mediaLimit),
           @"regionUndoDepth":@(history.undo.count),@"undoDepth":@(history.undo.count),@"redoDepth":@(history.redo.count),
           @"undoKind":history.undo.lastObject.kind?:NSNull.null,@"redoKind":history.redo.lastObject.kind?:NSNull.null,
           @"undoClient":history.undo.lastObject.client?:NSNull.null,@"redoClient":history.redo.lastObject.client?:NSNull.null};
@@ -233,7 +233,7 @@ static NSDictionary *operationReceipt(NSString *token){
 static id dispatchDesktop(NSDictionary *q,NSString *client){
  NSString *op=textField(q,@"op");
  NSArray *files=@[@"regions-place",@"regions-import",@"project-new",@"project-open",@"project-save",@"project-save-as",@"track-add"];
- NSArray *edits=@[@"range-select",@"range-clear",@"range-preview",@"range-duplicate",@"project-undo",@"project-redo",@"midi-edit",@"midi-undo",@"colors-set",@"colors-undo",@"regions-edit",@"regions-undo",@"track-rename",@"track-remove",@"track-move",@"track-mix",@"sampler-set",@"sampler-preview"];
+ NSArray *edits=@[@"range-select",@"range-clear",@"range-preview",@"range-duplicate",@"range-loop",@"project-undo",@"project-redo",@"midi-edit",@"midi-undo",@"colors-set",@"colors-undo",@"regions-edit",@"regions-undo",@"track-rename",@"track-remove",@"track-move",@"track-mix",@"sampler-set",@"sampler-preview"];
  NSArray *legacy=@[@"status",@"tracks",@"seek",@"play",@"pause",@"stop",@"tempo",@"panic",@"select",@"clip",@"clip-set",@"clip-double",
                    @"list",@"get",@"set",@"save",@"restore",@"capture",@"quit"];
  if([op isEqual:@"commands"]){
@@ -244,7 +244,7 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
            @"client":@{@"optional":@YES,@"pattern":clientPattern},
            @"uiActions":uiFields(),@"fields":@{@"control-state":@[],@"regions-place":@[@"track",@"path",@"startFrame",@"sourceOffsetFrames?",@"lengthFrames?",@"id?",@"name?"],
              @"range-state":@[],@"range-select":@[@"tracks",@"startTick",@"endTick",@"gridTicks?"],
-             @"range-duplicate":@[@"selectionId",@"destinationTick?"],@"range-preview":@[@"selectionId",@"destinationTick?"],@"range-clear":@[@"selectionId"],
+             @"range-loop":@[@"selectionId",@"enabled"],@"range-duplicate":@[@"selectionId",@"destinationTick?"],@"range-preview":@[@"selectionId",@"destinationTick?"],@"range-clear":@[@"selectionId"],
              @"project-undo":@[],@"project-redo":@[],
              @"seek":@[@"tick"],@"regions-import":@[@"path",@"discard?"],@"regions-edit":@[@"edits?",@"loopFrames?",@"gridTicks?"],
              @"midi-edit":@[@"track",@"action",@"id?",@"newId?",@"name?",@"startTick?",@"bars?",@"notes?",@"enabled?",@"loop?"],@"midi-undo":@[],

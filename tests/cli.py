@@ -81,6 +81,7 @@ with tempfile.TemporaryDirectory() as tmp:
     check(["range-state"], [({"op": "range-state"}, rev)])
     check(["range-select", "0001", json.dumps(selection)], [({"op": "range-select", **rev, **selection}, rev)])
     token = {"selectionId": "S"}
+    check(["range-loop", "0001", json.dumps(dict(token, enabled=True))], [({"op": "range-loop", **rev, **token, "enabled": True}, rev)])
     check(["range-duplicate", "0001", json.dumps(token)], [({"op": "range-duplicate", **rev, **token}, rev)])
     check(["range-preview", "0001", json.dumps(token)], [({"op": "range-preview", **rev, **token}, rev)])
     check(["range-clear", "0001", "S"], [({"op": "range-clear", **rev, **token}, rev)])

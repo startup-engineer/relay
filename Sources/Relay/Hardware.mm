@@ -49,6 +49,7 @@ static void requestTransport(RelayKey key,PlayFrom from=PlayFrom::Selection){
  [header syncMode];
 }
 static void changeTempo(unsigned bpm){
+ if(bpm!=engine.transport.bpm())clearAudition();
  engine.setBpm(bpm);
  [header syncMode];
 }
