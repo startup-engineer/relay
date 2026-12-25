@@ -94,7 +94,12 @@ static NSDictionary *deviceCommand(NSDictionary *q,NSString *client){
                     @"manufacturer":q[@"manufacturer"],@"bypass":@NO};
   NSMutableDictionary *request=[q mutableCopy];
   request[@"device"]=key;request[@"descriptor"]=descriptor;
-  return scheduleOperation(@"device-edit",client,^(MediaCompletion done){loadInsert(request,{client},done);});
+  return scheduleOperation(@"device-edit",client,^(MediaCompletion done){
+   loadInsert(request,{client},^(NSException *error){
+    if(error)showIssue(error.reason);
+    done(error);
+   });
+  });
  }
  NSString *key=textField(q,@"device");
  auto &effect=voice.rack.at(key);
