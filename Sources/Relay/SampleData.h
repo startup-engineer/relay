@@ -1,5 +1,5 @@
 #pragma once
-#include "Waveform.h"
+#include "StreamWaveform.h"
 #include <atomic>
 #include <vector>
 
@@ -7,6 +7,8 @@
 struct SampleData {
  std::vector<float> pcm;
  Waveform waveform;
+ std::shared_ptr<StreamWaveform> streamWave;
+ unsigned frames()const{return streamWave?streamWave->frames():unsigned(pcm.size()/2);}
 
  // Return the next stereo frame. Decode guarantees at least one frame.
  size_t readLoop(uint64_t start,float *left,float *right,unsigned frames) const {

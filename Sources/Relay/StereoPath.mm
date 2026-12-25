@@ -1,3 +1,4 @@
+#include "StreamWaveform.h"
 // Immutable after construction. The editor reuses this geometry during gestures.
 @interface StereoTrace:NSObject {
  @public
@@ -37,28 +38,33 @@
 static StereoTrace *stereoPath(const SampleData &sample,WaveView view,NSRect box,
                                CGFloat scale,CGFloat gain=1){
  auto trace=[StereoTrace new];
- if(!view.count||size_t(view.start)+view.count>sample.pcm.size()/2||NSIsEmptyRect(box))return trace;
+ if(!view.count||size_t(view.start)+view.count>sample.frames()||NSIsEmptyRect(box))return trace;
  unsigned pixels=std::max(1u,unsigned(std::ceil(NSWidth(box)*scale)));
  trace->thickness=std::max(.8,1./scale);
  const double half=NSHeight(box)/4.;
  auto y=[&](unsigned channel,float value){
   return NSMinY(box)+half*(1+2*channel-.97*std::clamp(value*gain,-1.,1.));
  };
- if(view.count<=pixels){
+ auto stream=sample.streamWave.get();
+ auto detail=stream?stream->detail(view,pixels):nullptr;
+ if(view.count<=pixels&&(!stream||detail)){
   trace->samples.reserve(2*(view.count+1));
   for(unsigned c=0;c<2;c++){
    for(unsigned i=0;i<=view.count;i++){
     auto frame=view.start+std::min(i,view.count-1);
-    trace->samples.push_back({NSMinX(box)+NSWidth(box)*i/view.count,y(c,sample.pcm[2*frame+c])});
+    float value=detail?detail->peaks[frame-view.start][c].low:sample.pcm[2*frame+c];
+    trace->samples.push_back({NSMinX(box)+NSWidth(box)*i/view.count,y(c,value)});
    }
   }
   return trace;
  }
+ // While detail loads, spread one envelope column per frame at most.
+ pixels=std::min(pixels,view.count);
  trace->columns.reserve(2*pixels);
  auto boundary=[&](size_t j){return view.start+j*view.count/pixels;};
  for(unsigned i=0;i<pixels;i++){
   size_t a=boundary(i),b=boundary(i+1);
-  auto values=sample.waveform.query(sample.pcm,a,b);
+  auto values=detail?detail->peaks[i]:stream?stream->query(a,b):sample.waveform.query(sample.pcm,a,b);
   for(unsigned c=0;c<2;c++){
    double top=y(c,values[c].high),bottom=y(c,values[c].low);
    // Meet adjoining columns halfway across a steep transition. Never
@@ -67,8 +73,8 @@ static StereoTrace *stereoPath(const SampleData &sample,WaveView view,NSRect box
     double mid=(y(c,sample.pcm[2*(frame-1)+c])+y(c,sample.pcm[2*frame+c]))*.5;
     top=std::min(top,mid);bottom=std::max(bottom,mid);
    };
-   if(i)join(a);
-   if(i+1<pixels)join(b);
+   if(!stream&&i)join(a);
+   if(!stream&&i+1<pixels)join(b);
    double x=NSMinX(box)+NSWidth(box)*i/pixels;
    trace->columns.push_back(CGRectMake(x,top-trace->thickness*.5,NSWidth(box)/pixels,
                                        bottom-top+trace->thickness));
