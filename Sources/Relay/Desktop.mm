@@ -69,6 +69,7 @@ static void updateDeviceControls(){
 }
 #include "StereoPath.mm"
 #include "ClipCue.mm"
+#include "RangeState.mm"
 #include "Hardware.mm"
 #include "Monitor.mm"
 static Monitor *masterMeter;
@@ -114,7 +115,7 @@ static id legacyCommand(NSDictionary *q,NSString *client=nil){
   require(integerIn(q[@"tick"],0,UINT32_MAX),@"Provide a nonnegative timeline tick");
   BeatClock clock{rate,double(engine.transport.bpm())};
   require(engine.transport.seek(clock.frame([q[@"tick"] unsignedIntValue])),@"Position outside seek range");
-  clipCue={};
+  clipCue={};clearRange();
   return desktopCommand(@{@"op":@"status"});
  }
  if([op isEqual:@"tempo"]){
@@ -191,7 +192,7 @@ struct ProjectOpen {
 static void installProject(PreparedProject &media,uint64_t expectedRevision){
  require(expectedRevision==documentRevision,@"The session changed during loading. Open the project again to continue.");
  engine.installGraph(media.project,media.staged);
- history.reset();regionSelection=nil;clipCue={};
+ history.reset();regionSelection=nil;clipCue={};clearRange();
  ++documentRevision;
 }
 static void markSaved(NSString *path,NSData *bytes=nil){
@@ -212,6 +213,10 @@ static void finishSave(NSString *path,NSData *data){
 #include "ColorUI.mm"
 #include "RegionUI.mm"
 #include "MidiUI.mm"
+static void refreshRangeUI(){
+ ruler.needsDisplay=YES;
+ for(TrackStrip *strip in scroll.rows)strip.wave.needsDisplay=YES;
+}
 static void redrawTheme(NSView *view){
  if([view isKindOfClass:RelayLabel.class]){
   RelayLabel *field=(RelayLabel*)view;
@@ -298,7 +303,7 @@ static void redrawTheme(NSView *view){
  [a addButtonWithTitle:@"Cancel"];[a addButtonWithTitle:@"Remove"];
  if([a runModal]!=NSAlertSecondButtonReturn)return;
  @try{
-  engine.removeTrack(i);history.reset();regionSelection=nil;clipCue={};[self refresh];changed(@"Track removed");
+  engine.removeTrack(i);history.reset();regionSelection=nil;clipCue={};clearRange();[self refresh];changed(@"Track removed");
  }@catch(NSException *e){alert(e.reason);}
 }
 -(void)followTimeline:(id)sender{

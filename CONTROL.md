@@ -95,6 +95,19 @@ A patch is flat on the wire. `{"op":"sampler-set","track":"…","revision":"…"
 
 Project rows include ID, index, kind, name, source, gain, pan, mute, solo, clip and clipRevision, peak and MIDI, render and trigger counters. Samplers add decoded frame count, loop, cuts, mapping, rootKey, choke, cursor, active voices and mask, triggers, lastKey and lastSlice (zero-based, −1 before a trigger). The legacy status sampler uses a one-based lastSlice. Instruments include override values, editor visibility and parameter count. The single-track response reads each exposed parameter with metadata, current value or read error. Opaque AU binary state is preserved in project files and snapshots. Project files reference sample paths and installed plug-ins. Keep those sources available. Limit 32 tracks.
 
+## Multitrack time ranges
+
+Use stable track IDs from `project` and absolute integer ticks (960 per quarter note). A selection includes its start and excludes its end. Selecting a range cues Play without writing the project or undo history.
+
+| CLI | Behavior |
+| --- | --- |
+| `range-state` | Read revision and rangeSelection (null when absent). Also available from project and ui state. |
+| `range-select REV PATCH` | Supply `{"tracks":["track-id"],"startTick":0,"endTick":3840,"gridTicks":240}`. Both ends snap to the optional grid, default 0 for exact timing. |
+| `range-preview REV PATCH` | Supply `{"selectionId":"…","destinationTick":3840}`. Destination defaults to the selection end. Returns destination bounds and proposed copy IDs keyed by track. |
+| `range-clear REV SELECTION_ID` | Release the current time selection. |
+
+Read the returned `rangeSelection.selectionId` after selecting. Preview and clear compare both the document revision and this token because a gesture can replace the selection without editing the project. On conflict, read state again before deciding whether to retry.
+
 ## Arrangement history
 
 The Edit menu and control channel share up to 32 actions across both directions. Each committed region or color batch, file placement, MIDI lane or piano roll edit contributes one step. This includes `clip-set` and `clip-double`. Mixer edits (including source loop), sampler mappings and choke, track renaming and reordering also participate. A fader drag contributes one step while each update advances the revision. Replaying loop state leaves transport alone. The sampler Undo button only replays the latest step if it belongs to that sampler. Track creation and deletion, tempo and instrument changes still have no project undo.
