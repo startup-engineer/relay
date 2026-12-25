@@ -4,6 +4,96 @@
 #undef main
 #include <cassert>
 
+static void audioPlacementTests(){
+ auto source=[](unsigned count,float first){
+  auto asset=[RegionAsset new];
+  for(unsigned j=0;j<count;++j){
+   asset->sample.pcm.push_back(first+j);
+   asset->sample.pcm.push_back(-first-j);
+  }
+  return asset;
+ };
+ for(unsigned i=0;i<2;++i){
+  SampleData sample;
+  sample.pcm.resize(1024);
+  engine.addTrack(@"/tmp/source.wav",@"sample",&sample);
+ }
+ auto original=engine.project.document;
+ NSString *a=engine.project.tracks[0][@"id"],*b=engine.project.tracks[1][@"id"];
+ auto destinations=@[@{@"track":a,@"path":@"/first.wav"},@{@"track":b,@"path":@"/second.wav"}];
+ auto assets=@{@"/first.wav":source(32,1),@"/second.wav":source(32,101)};
+ auto reject=[&](NSArray *tracks,RegionSources *media,uint64_t start,uint64_t length,unsigned hz){
+  auto revision=documentRevision;
+  auto before=engine.project.document;
+  @try{placeAudioTake(tracks,media,start,length,hz,0,0,nil);assert(false);}
+  @catch(NSException *e){assert(documentRevision==revision&&[engine.project.document isEqual:before]);}
+ };
+ reject(destinations,@{@"/first.wav":assets[@"/first.wav"]},0,32,44100);
+ reject(@[destinations[0],destinations[0]],assets,0,32,44100);
+ reject(destinations,assets,0,31,44100);
+ reject(destinations,assets,0,32,48000);
+ reject(destinations,assets,UINT64_MAX,32,44100);
+ engine.setMix(1,@{@"loopEnabled":@YES});
+ reject(destinations,assets,4,32,44100);
+ engine.setMix(1,@{@"loopEnabled":NSNull.null});
+ assert([engine.project.document isEqual:original]);
+ placeAudioTake(destinations,assets,4,32,44100,0,0,@"test.capture");
+ auto first=engine.project.document;
+ assert([history.undo.lastObject.client isEqual:@"test.capture"]);
+ assert([engine.project.arrangement[@"loopFrames"] unsignedIntValue]==44100*3600);
+ assert(arrangementLength()==BeatClock::ppq);
+ assert([[RelayProject read:first].document isEqual:first]);
+ replayEdit(false);assert([engine.project.document isEqual:original]);
+ assert(!engine.voices[0]->regions.loop&&!engine.voices[1]->regions.loop);
+ replayEdit(true);assert([engine.project.document isEqual:first]);
+ auto loop=@[@{@"track":a,@"path":@"/loop.wav"}];
+ // Starts halfway into [10,20), completes two wraps and stops at 18.
+ // Check both visible spans against the complete chronological source.
+ auto recorded=source(23,300);
+ placeAudioTake(loop,@{@"/loop.wav":recorded},15,23,44100,10,20,nil);
+ auto layered=engine.project.document;
+ NSArray *parts=engine.project.tracks[0][@"regions"];
+ assert(parts.count==4&&[parts[0][@"id"] isEqual:first[@"tracks"][0][@"regions"][0][@"id"]]);
+ assert([parts[1][@"sourceOffsetFrames"] unsignedIntValue]==15);
+ assert([parts[2][@"sourceOffsetFrames"] unsignedIntValue]==13);
+ assert([parts[3][@"sourceOffsetFrames"] unsignedIntValue]==16);
+ assert(![parts[3][@"id"] isEqual:parts[0][@"id"]]);
+ auto verify=[&]{
+  for(unsigned i=0;i<2;++i){
+   float l[50],r[50];
+   engine.voices[i]->regions.read(nullptr,0,l,r,50);
+   for(int j=0;j<50;++j){
+    float expected=j>=4&&j<36?1+j-4+i*100:0;
+    if(!i&&j>=10&&j<20)expected=300+(j<18?15+j-10:13+j-18);
+    assert(l[j]==expected&&r[j]==-expected);
+   }
+  }
+ };
+ verify();
+ replayEdit(false);assert([engine.project.document isEqual:first]);
+ replayEdit(true);assert([engine.project.document isEqual:layered]);verify();
+ assert(engine.voices[0]->regions.sources[@"/loop.wav"]==recorded);
+ // Partial coverage on either side of the loop leaves the middle alone.
+ auto spans=AudioPlacement::spans(18,5,44100,44100,10,20);
+ assert(spans.size()==2&&spans[0].start==10&&spans[0].end==13&&spans[0].offset==2);
+ assert(spans[1].start==18&&spans[1].end==20&&spans[1].offset==0);
+ auto converted=AudioPlacement::spans(48000,12000,48000,44100,0,0);
+ assert(converted.size()==1&&converted[0].start==44100&&converted[0].end==55125);
+ // Explicit arrangement periods retain their length until exceeded.
+ editRegions(@{@"loopFrames":@64});
+ auto previous=engine.project.document;
+ placeAudioTake(loop,@{@"/loop.wav":recorded},40,23,44100,0,0,nil);
+ assert(engine.voices[0]->regions.loop==64);
+ replayEdit(false);
+ placeAudioTake(loop,@{@"/loop.wav":recorded},50,23,44100,0,0,nil);
+ assert(engine.voices[0]->regions.loop==73&&engine.voices[1]->regions.loop==73);
+ replayEdit(false);
+ assert([engine.project.document isEqual:previous]);
+ assert(engine.voices[0]->regions.loop==64&&engine.voices[1]->regions.loop==64);
+ history.reset();engine.shutdown();
+ puts("PASS: multitrack audio placement, silent gaps, loop passes, split offsets, atomic rejection, undo and redo");
+}
+
 static void scheduleTests(){
  auto h=@{@"sampleRate":@44100,@"loopFrames":@11};
  auto rows=@[@{@"id":@"a",@"startFrame":@1,@"lengthFrames":@4,@"sourceOffsetFrames":@2},
@@ -106,7 +196,7 @@ static void verify(NSDictionary *fixture,NSString *directory){
 }
 int main(){@autoreleasepool{
  @try{
-  rate=44100;engine.project=[RelayProject new];scheduleTests();
+  rate=44100;engine.project=[RelayProject new];scheduleTests();audioPlacementTests();
   NSDictionary *env=NSProcessInfo.processInfo.environment;
   NSString *path=env[@"RELAY_REGIONS_FIXTURE"];
   if(path.length){
