@@ -22,6 +22,7 @@ struct MeterPeak {
 // Only the main thread owns project documents. The renderer sees MixChannel instead.
 #include "LiveMix.h"
 #include "ProjectBridge.h"
+#include "AutomationDocument.h"
 struct MixChannel {
  std::atomic<float> gain{0.6f}, pan{0}, peak{0};
  MeterPeak meters[2];
@@ -154,7 +155,7 @@ static bool validRow(NSDictionary *t,Clip &schedule,bool keepClip=false,bool kee
 }
 -(BOOL)append:(NSDictionary*)row{
  Clip schedule;
- if(_tracks.count>=32||!validRow(row,schedule)||[[_tracks valueForKey:@"id"] containsObject:row[@"id"]])return NO;
+ if(_tracks.count>=32||!validRow(row,schedule)||!Automation::validLanes(row)||[[_tracks valueForKey:@"id"] containsObject:row[@"id"]])return NO;
  // Freeze nested containers as well as the row (including imported AU state).
  row=CFBridgingRelease(CFPropertyListCreateDeepCopy(nullptr,(__bridge CFPropertyListRef)row,kCFPropertyListImmutable));
  if(!row)return NO;
@@ -178,6 +179,7 @@ static bool validRow(NSDictionary *t,Clip &schedule,bool keepClip=false,bool kee
  bool keepClip=values[@"clip"]==nil;
  Clip schedule;
  if(!validRow(row,schedule,keepClip,!values[@"regions"]))return NO;
+ if((values[@"automation"]||values[@"inserts"])&&!Automation::validLanes(row))return NO;
  if(!commitRow(_core,i,row,schedule,keepClip))return NO;
  if(out)*out=std::move(schedule);
  NSDictionary *edited=[row copy];
@@ -197,6 +199,7 @@ static bool validRow(NSDictionary *t,Clip &schedule,bool keepClip=false,bool kee
  _tracks=[next copy];
 }
 -(NSNumber *)formatVersion{
+ for(NSDictionary *track in _tracks)if(track[@"automation"])return @6;
  for(NSDictionary *track in _tracks)if(track[@"inserts"]||track[@"sends"]||[track[@"kind"] isEqual:@"return"])return @5;
  for(NSDictionary *track in _tracks){
   if(track[@"clip"][@"placements"])return @4;
@@ -210,7 +213,7 @@ static bool validRow(NSDictionary *t,Clip &schedule,bool keepClip=false,bool kee
  return [doc copy];
 }
 +(instancetype)read:(NSDictionary *)doc {
- if(![doc isKindOfClass:NSDictionary.class]||!integerIn(doc[@"version"],1,5)||
+ if(![doc isKindOfClass:NSDictionary.class]||!integerIn(doc[@"version"],1,6)||
     ![doc[@"tracks"] isKindOfClass:NSArray.class]||[doc[@"tracks"] count]>32)return nil;
  RelayProject *p=[self new];
  if([doc[@"version"] intValue]==3||([doc[@"version"] intValue]>=4&&doc[@"arrangement"])){
@@ -222,6 +225,7 @@ static bool validRow(NSDictionary *t,Clip &schedule,bool keepClip=false,bool kee
   p.bpm=[doc[@"bpm"] unsignedIntValue];
  }
  for(NSDictionary *t in doc[@"tracks"])if(![p append:t]||(t[@"regions"]&&!p.arrangement))return nil;
+ if(!Automation::validRouting(p.tracks))return nil;
  if([p.formatVersion intValue]>=4&&[doc[@"version"] intValue]<[p.formatVersion intValue])return nil;
  if(p.tracks.count?![[p.tracks valueForKey:@"id"] containsObject:doc[@"selected"]]:![@"" isEqual:doc[@"selected"]])return nil;
  p.selected=doc[@"selected"];return p;

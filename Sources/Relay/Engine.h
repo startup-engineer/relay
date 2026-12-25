@@ -47,6 +47,7 @@ struct Track {
  }
 };
 #include "TrackGraph.h"
+#include "AutomationTargets.h"
 // Control thread only. A stopped output unit is retained for a Play retry.
 struct GraphOutput {
  decltype(&AudioOutputUnitStop) stop=AudioOutputUnitStop;
@@ -289,6 +290,7 @@ std::unique_ptr<Track> prepareTrack(NSDictionary *t,SampleData *prepared=nullptr
   }
   au.observeLatency(sampleRate);
  }
+ Automation::validateBindings(t[@"automation"],*v);
  return v;
 }
 void addTrack(NSString *source,NSString *kind,SampleData *prepared=nullptr){
@@ -298,7 +300,7 @@ void addTrack(NSString *source,NSString *kind,SampleData *prepared=nullptr){
 }
 void appendTrack(NSDictionary *t,std::unique_ptr<Track> v){
  require(project.tracks.count<32,@"Maximum 32 tracks");
- if(!routes.get()&&!v->instrument.latency()&&!v->chain.latency()&&![t[@"sends"] count]){
+ if(!routes.get()&&!v->instrument.latency()&&!v->chain.latency()&&![t[@"sends"] count]&&![t[@"automation"] count]){
   require([project append:t],@"Invalid track");
   voices.append(std::move(v));focusTrack();
   return;
@@ -428,6 +430,7 @@ void removeTrack(NSInteger i,NSString *selection=nil){
  RelayProject *old __attribute__((objc_precise_lifetime))=project;
  auto next=[old draft];
  [next remove:unsigned(i)];
+ require(Automation::validRouting(next.tracks),@"Remove sends and automation to this return first");
  if(selection)next.selected=selection;
  auto nodes=routeNodes(voices);
  nodes.erase(nodes.begin()+i);

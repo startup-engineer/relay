@@ -4,6 +4,7 @@ static void applySends(unsigned index,NSDictionary *values,HistoryEdit edit,NSNu
  auto before=inverseFields(index,values);
  auto draft=[engine.project draft];
  require([draft update:index values:values],@"Invalid send routing");
+ if(!destination)require(Automation::validRouting(draft.tracks),@"Check return targets and send automation for a cycle");
  if(destination&&gain>0){
   unsigned to=destination.unsignedIntValue;
   bool updated=false;
