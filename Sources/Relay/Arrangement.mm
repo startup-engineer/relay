@@ -432,7 +432,7 @@ static void drawRangeRuler(Timeline view);
 static NSRect trackNameFace(bool singleLine){
  return NSMakeRect(10,singleLine?0:5,134,singleLine?Layout::row:24);
 }
-static NSMenu *colorMenu(NSString *track,NSString *region,bool clip);
+static NSMenu *trackMenu(NSString *key);
 @implementation TrackStrip
 -(NSMenu*)menuForEvent:(NSEvent*)event{return _selectKey.contextMenu();}
 -(instancetype)initWithIndex:(unsigned)i{
@@ -443,7 +443,7 @@ static NSMenu *colorMenu(NSString *track,NSString *region,bool clip);
  _selectKey=keyFace(self,RelayKey::Track,t[@"name"],trackNameFace(false),@selector(selectRow:),i);
  _selectKey.trackNumber=[NSString stringWithFormat:@"%02u",i+1];
  NSString *key=t[@"id"];
- _selectKey.contextMenu=^{return colorMenu(key,nil,false);};
+ _selectKey.contextMenu=^{return trackMenu(key);};
  _selectKey.trackColor=TrackColors::base(t);
  [self showName:t[@"name"]];
  _meter=[[Monitor alloc]initWithFrame:NSMakeRect(sidebar+lane+10,25,68,8)];

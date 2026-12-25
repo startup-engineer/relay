@@ -219,6 +219,7 @@ static void finishSave(NSString *path,NSData *data){
 }
 #include "AgentControl.mm"
 #include "ColorUI.mm"
+#include "SendUI.mm"
 #include "RegionUI.mm"
 #include "MidiUI.mm"
 #include "RangeUI.mm"

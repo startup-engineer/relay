@@ -27,6 +27,7 @@ arguments = {
     "project-save": "revision", "project-save-as": "revision path",
     "track-add": "revision kind source", "track-remove": "track revision",
     "track-rename": "track revision name", "track-move": "track revision index",
+    "send-set": "track revision patch",
     "track-mix": "track revision patch", "sampler-set": "track revision patch",
     "sampler-preview": "track revision slice",
     "select": "track", "clip": "track", "clip-set": "track revision clip",

@@ -37,6 +37,7 @@ static unsigned trackIndex(NSDictionary *q){
 #include "MidiControl.mm"
 #include "RegionControl.mm"
 #include "RangeCommit.mm"
+#include "SendControl.mm"
 
 static NSDictionary *readTrack(unsigned i,bool includeParameters){
  auto &v=*engine.voices[i];
@@ -248,7 +249,7 @@ static NSDictionary *operationReceipt(NSString *token){
 static id dispatchDesktop(NSDictionary *q,NSString *client){
  NSString *op=textField(q,@"op");
  NSArray *files=@[@"regions-place",@"regions-import",@"project-new",@"project-open",@"project-save",@"project-save-as",@"track-add"];
- NSArray *edits=@[@"range-select",@"range-clear",@"range-preview",@"range-duplicate",@"range-loop",@"project-undo",@"project-redo",@"midi-edit",@"midi-undo",@"colors-set",@"colors-undo",@"regions-edit",@"regions-undo",@"track-rename",@"track-remove",@"track-move",@"track-mix",@"sampler-set",@"sampler-preview"];
+ NSArray *edits=@[@"range-select",@"range-clear",@"range-preview",@"range-duplicate",@"range-loop",@"project-undo",@"project-redo",@"midi-edit",@"midi-undo",@"colors-set",@"colors-undo",@"regions-edit",@"regions-undo",@"track-rename",@"track-remove",@"track-move",@"track-mix",@"send-set",@"sampler-set",@"sampler-preview"];
  NSArray *legacy=@[@"status",@"tracks",@"seek",@"play",@"pause",@"stop",@"tempo",@"panic",@"select",@"clip",@"clip-set",@"clip-double",
                    @"list",@"get",@"set",@"save",@"restore",@"capture",@"quit"];
  if([op isEqual:@"commands"]){
@@ -266,6 +267,7 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
              @"colors":@[],@"colors-set":@[@"edits"],@"colors-undo":@[],@"regions-undo":@[],@"ui":@[@"action",@"revision?"],@"project-open":@[@"path",@"discard?"],@"project-new":@[@"discard?"],@"project-save-as":@[@"path"],
              @"track-add":@[@"kind",@"source"],@"track-rename":@[@"track",@"name"],@"track-move":@[@"track",@"index"],
              @"track":@[@"track"],@"track-remove":@[@"track"],@"sampler-preview":@[@"track",@"slice"],
+             @"send-set":@[@"track",@"target",@"gain"],
              @"track-mix":@[@"track",@"gain?",@"pan?",@"mute?",@"solo?",@"loop?",@"duration?",@"beats?",@"ease?"],
              @"sampler-set":@[@"track",@"cuts?",@"divisions?",@"rootKey?",@"choke?"],@"operation":@[@"operation"]}};
  }
@@ -309,6 +311,7 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
   auto receipt=replayEdit([op isEqual:@"project-redo"],[op hasPrefix:@"project-"]?nil:[op componentsSeparatedByString:@"-"].firstObject,client);
   if(receipt)return receipt;
  }else if([op isEqual:@"midi-edit"])editMidi(q,{client});
+ else if([op isEqual:@"send-set"])editSend(q,{client});
  else if([op isEqual:@"colors-set"])editColors(q,{client});
  else if([op isEqual:@"regions-edit"])editRegions(q,{client});
  else editTrack(q,trackIndex(q),{client});

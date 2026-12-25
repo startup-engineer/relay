@@ -86,6 +86,7 @@ Prefix each entry with `./relay`. TRACK is an ID, REV a project revision, CLIP_R
 | track-remove TRACK REV | track, revision | Remove a track including its unsaved state |
 | track-rename TRACK REV NAME | track, revision, name | Nonblank display name |
 | track-move TRACK REV INDEX | track, revision, index | Move to zero-based final position, retaining object identity and selection |
+| send-set TRACK REV JSON | track, revision, target, gain | Set a post-fader send to a return. Zero removes this send. |
 | track-mix TRACK REV JSON | track, revision and patch fields | Set one or more of gain (linear 0–1), pan (−1–1), mute, solo and loop (booleans). Enabling a sampler loop starts transport |
 | sampler-set TRACK REV JSON | track, revision and patch fields | Set cuts or divisions, rootKey and/or choke |
 | sampler-preview TRACK REV SLICE | track, revision, slice | Queue a zero-based slice audition. Rapid pending requests coalesce |
@@ -94,6 +95,14 @@ Prefix each entry with `./relay`. TRACK is an ID, REV a project revision, CLIP_R
 A patch is flat on the wire. `{"op":"sampler-set","track":"…","revision":"…","cuts":[0,0.25,0.6,1],"rootKey":48,"choke":true}` sets three regions. Cuts increase strictly from 0 to 1 and each region needs a sample frame. Use divisions from 1 to 32 for equal regions. Mapping is contiguous by slice from rootKey, within MIDI keys 0–127. Choke applies to that sampler. Loop controls the full source independently of its clip. Muting does not stop transport.
 
 Project rows include ID, index, kind, name, source, gain, pan, mute, solo, clip and clipRevision, peak and MIDI, render and trigger counters. Samplers add decoded frame count, loop, cuts, mapping, rootKey, choke, cursor, active voices and mask, triggers, lastKey and lastSlice (zero-based, −1 before a trigger). The legacy status sampler uses a one-based lastSlice. Instruments include override values, editor visibility and parameter count. The single-track response reads each exposed parameter with metadata, current value or read error. Opaque AU binary state is preserved in project files and snapshots. Project files reference sample paths and installed plug-ins. Keep those sources available. Limit 32 tracks.
+
+## Post-fader sends
+
+Right-click a track name and choose **Sends → New Return Track…**. On the source track choose **Sends**, the return, then a percentage or **Custom…**. The Devices panel opens the same menu with **Sends…**. The menu shows the current send level for each return. **Off** disconnects the send.
+
+For agents, `./relay send-set "$source" "$revision" '{"target":"return-id","gain":0.25}'` sets a 25% send. Use stable track IDs from `project`. The linear gain must be between 0 and 1. The source still feeds the master. Its sends follow the track mix. Multiple sends can be active at once and a return may send to another return. Relay rejects feedback cycles before changing playback or history.
+
+Read the source track’s `sends` map by destination ID. Missing entries are off. Each changed level adds one `send` undo step. Repeating the current value leaves the revision unchanged.
 
 ## Multitrack time ranges
 

@@ -77,6 +77,8 @@ with tempfile.TemporaryDirectory() as tmp:
     rev = {"revision": "0001"}
     track = {"track": "abc", **rev}
     project = {**rev, "path": str(home / "One.relayproject")}
+    send = {"target": "room", "gain": .375}
+    check(["send-set", "abc", "0001", json.dumps(send)], [({"op": "send-set", **track, **send}, project)])
     selection = {"tracks": ["a", "b"], "startTick": 0, "endTick": 3840}
     check(["range-state"], [({"op": "range-state"}, rev)])
     check(["range-select", "0001", json.dumps(selection)], [({"op": "range-select", **rev, **selection}, rev)])
