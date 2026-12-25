@@ -871,6 +871,7 @@ static void recordingControls(){
  // Even if another clip is selected, F9 starts at the cursor. A collision
  // preserves the original take and offers a retry after moving the cursor.
  requestTransport(RelayKey::Stop);block();
+ desktopCommand(@{@"op":@"record-mode",@"mode":@"protect",@"revision":projectRevision()});
  NSDictionary *original=parts()[0];
  desktopCommand(@{@"op":@"seek",@"tick":@960});
  clipCue={ClipCue::Midi,engine.project.tracks[1][@"id"],original[@"id"],0};

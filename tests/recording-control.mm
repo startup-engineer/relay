@@ -49,6 +49,41 @@ static void checkRecording(NSString *dir,NSString *sample){
  auto selection=success(@{@"op":@"range-select",@"revision":revision(),@"tracks":@[a],@"startTick":@0,@"endTick":@3840});
  NSString *token=selection[@"rangeSelection"][@"selectionId"];
  success(@{@"op":@"range-loop",@"revision":revision(),@"selectionId":token,@"enabled":@YES});
+ // An interior start is a partial first pass. Both armed tracks receive
+ // one copy of each physical note, never the preview of a previous pass.
+ rejected(@{@"op":@"record-mode",@"mode":@"bogus",@"revision":revision()},@"invalid_request");
+ rejected(@{@"op":@"record-start",@"loopId":@"stale",@"revision":revision()},@"conflict");
+ success(@{@"op":@"record-mode",@"mode":@"overdub",@"revision":revision()});
+ success(@{@"op":@"seek",@"tick":@3600});
+ success(cmd(@"record-start"));
+ rejected(@{@"op":@"record-mode",@"mode":@"replace",@"revision":revision()},@"busy");
+ rejected(@{@"op":@"range-loop",@"revision":revision(),@"selectionId":token,@"enabled":@NO},@"busy");
+ block(0x20903452);block(0x20803400);
+ for(unsigned n=0;n<100&&engine.transport.position()>BeatClock{rate,double(engine.transport.bpm())}.frame(3000);++n)block();
+ block(0x20903c60);block(0x20803c00);
+ assert([success(@{@"op":@"record-state"})[@"recording"][@"pass"] intValue]==2);
+ success(cmd(@"record-stop"));
+ NSDictionary *last=success(@{@"op":@"record-take"})[@"take"];
+ assert([last[@"passes"] intValue]==2&&[last[@"startTick"] intValue]==3600&&[last[@"notes"] count]==2);
+ for(NSString *key in @[a,b]){
+  NSArray *notes=trackState(key)[@"clip"][@"placements"][0][@"notes"];
+  assert(notes.count==2&&[notes[0][@"key"] intValue]==60&&[notes[1][@"key"] intValue]==52);
+ }
+ auto layered=engine.project.document;
+ success(cmd(@"project-undo"));assert([engine.project.document isEqual:before]);
+ success(cmd(@"project-redo"));assert([engine.project.document isEqual:layered]);
+ success(@{@"op":@"record-mode",@"mode":@"replace",@"revision":revision()});
+ success(@{@"op":@"seek",@"tick":@3840});
+ success(cmd(@"record-start"));
+ block(0x20903655);block(0x20803600);block();block();
+ success(cmd(@"record-stop"));
+ for(NSString *key in @[a,b]){
+  NSArray *notes=trackState(key)[@"clip"][@"placements"][0][@"notes"];
+  assert(notes.count==2&&[notes[0][@"key"] intValue]==54&&[notes[1][@"key"] intValue]==52);
+ }
+ success(cmd(@"project-undo"));success(cmd(@"project-undo"));
+ assert([engine.project.document isEqual:before]);
+ success(@{@"op":@"record-mode",@"mode":@"protect",@"revision":revision()});
  rejected(cmd(@"record-start"),@"invalid_request");
  success(@{@"op":@"range-loop",@"revision":revision(),@"selectionId":token,@"enabled":@NO});
  success(@{@"op":@"seek",@"tick":@960});
@@ -98,6 +133,7 @@ static void checkRecording(NSString *dir,NSString *sample){
  assert(hasPendingTake()&&[engine.project.document isEqual:concurrent]);
  success(cmd(@"record-cancel"));success(cmd(@"project-undo"));
  assert([engine.project.document isEqual:placed]);
+ success(@{@"op":@"record-mode",@"mode":@"replace",@"revision":revision()});
  NSString *path=[dir stringByAppendingPathComponent:@"recorded.relayproject"];
  finishOperation(beginOperation(@{@"op":@"project-save-as",@"path":path,@"revision":revision()}));
  finishOperation(beginOperation(@{@"op":@"project-open",@"path":path,@"revision":revision(),@"discard":@YES}));
@@ -105,7 +141,100 @@ static void checkRecording(NSString *dir,NSString *sample){
  puts("PASS: armed multitrack capture, timing, sustain, atomic history, conflict recovery, cancellation and recall");
 }
 
+#include "../Sources/Relay/TakeMerge.h"
+static void checkTakeMerge(){
+ BeatClock clock{48000,120};
+ MidiTake tape;
+ auto begin=[&]{assert(tape.begin(48000,120,0));};
+ auto note=[&](unsigned on,unsigned length,unsigned key,unsigned velocity){
+  tape.push(clock.frame(on),0,0x900000|(key<<8)|velocity);
+  tape.push(clock.frame(on+length),0,0x800000|(key<<8));
+ };
+ auto event=[](int on,int length,int key,int velocity){
+  return @{@"tick":@(on),@"duration":@(length),@"key":@(key),@"velocity":@(velocity)};
+ };
+ auto check=[](NSDictionary *lane){Clip clip;assert(decodeClip(lane,clip));};
+ NSDictionary *old=@{@"enabled":@YES,@"loop":@YES,@"bars":@8,
+                      @"notes":@[event(100,200,50,94),event(1100,480,52,85),event(1800,300,55,65)]};
+ NSDictionary *row=@{@"name":@"Keys",@"clip":old};
+ // Begin inside a subrange. A partial second pass replaces the first-pass
+ // attack at 1300, retains the tail at 1700 and leaves 2000+ untouched.
+ begin();
+ note(100,40,52,85);note(500,50,54,77);
+ note(1150,40,52,72);
+ assert(tape.finish(clock.frame(1250)));
+ auto overdub=TakeMerge::lane(row,tape,1200,1250,1000,2000,true);
+ check(overdub);
+ NSArray *expected=@[event(100,200,50,94),event(1100,200,52,85),event(1300,40,52,85),
+                     event(1350,40,52,72),event(1700,50,54,77),event(1800,300,55,65)];
+ assert([overdub[@"notes"] isEqual:expected]&&[overdub[@"loop"] boolValue]);
+ auto replace=TakeMerge::lane(row,tape,1200,1250,1000,2000,false);
+ check(replace);
+ expected=@[event(100,200,50,94),event(1350,40,52,72),event(1700,50,54,77),event(2000,100,55,65)];
+ assert([replace[@"notes"] isEqual:expected]&&[old[@"notes"] count]==3);
+ // A silence in the middle of a punched note preserves both sides.
+ begin();note(10,20,68,72);assert(tape.finish(clock.frame(100)));
+ replace=TakeMerge::lane(row,tape,1200,100,0,0,false);
+ check(replace);
+ expected=@[event(100,200,50,94),event(1100,100,52,85),event(1210,20,68,72),
+            event(1300,280,52,85),event(1800,300,55,65)];
+ assert([replace[@"notes"] isEqual:expected]);
+ // Both later occurrences of the lane and exact same-pitch collisions
+ // target the same underlying pattern. Last pass velocity wins.
+ begin();note(0,30,50,44);note(3840,60,50,70);assert(tape.finish(clock.frame(3900)));
+ overdub=TakeMerge::lane(row,tape,30820,3900,30720,34560,true);
+ check(overdub);
+ assert([overdub[@"notes"] count]==3&&[overdub[@"notes"][0] isEqual:event(100,60,50,70)]);
+ // A held note crossing the wrap keeps its head and tail. Preserve
+ // identity, color and all untouched placements around the new clip.
+ NSDictionary *a=@{@"id":@"a",@"name":@"First",@"startTick":@0,@"bars":@1,@"notes":@[],@"enabled":@YES};
+ NSDictionary *b=@{@"id":@"b",@"name":@"Third",@"color":@"#337744",@"startTick":@7680,@"bars":@1,@"notes":@[],@"enabled":@YES};
+ NSDictionary *placed=@{@"name":@"Keys",@"clip":@{@"enabled":@YES,@"loop":@YES,@"bars":@3,@"placements":@[a,b]}};
+ begin();note(0,120,65,65);assert(tape.finish(clock.frame(120)));
+ overdub=TakeMerge::lane(placed,tape,11460,120,3840,11520,true);
+ check(overdub);
+ NSArray *parts=overdub[@"placements"];
+ assert(parts.count==3&&[parts[0] isEqual:a]&&[parts[1][@"startTick"] intValue]==3840);
+ assert([parts[1][@"notes"][0] isEqual:event(0,60,65,65)]);
+ assert([parts[2][@"id"] isEqual:@"b"]&&[parts[2][@"color"] isEqual:b[@"color"]]);
+ assert([parts[2][@"notes"][0] isEqual:event(3780,60,65,65)]);
+ // Loop on an empty destination produces one editable placement.
+ begin();note(10,40,55,114);note(4040,80,65,110);assert(tape.finish(clock.frame(4300)));
+ overdub=TakeMerge::lane(@{@"name":@"New"},tape,3840,4300,3840,7680,true);
+ check(overdub);
+ parts=overdub[@"placements"];
+ assert(parts.count==1&&[parts[0][@"startTick"] intValue]==3840&&[parts[0][@"notes"] count]==2);
+ // An unrepresentable write rejects the entire plan without touching a clip.
+ bool refused=false;
+ @try{TakeMerge::lane(row,tape,29600,4300,0,0,true);}
+ @catch(NSException *){refused=true;}
+ assert(refused&&[old[@"notes"] count]==3);
+ // A running eight-bar pattern can join capture at an arbitrary tick.
+ begin();note(0,96,60,91);note(30720,120,60,107);assert(tape.finish(clock.frame(30960)));
+ overdub=TakeMerge::lane(row,tape,656,30960,0,30720,true);
+ check(overdub);
+ assert([overdub[@"bars"] intValue]==8&&[overdub[@"loop"] boolValue]&&!overdub[@"placements"]);
+ assert([overdub[@"notes"][1] isEqual:event(656,120,60,107)]);
+ // Three complete turns including a silent tail. No orphan blank clip.
+ begin();note(0,60,60,80);assert(tape.finish(clock.frame(3000)));
+ assert(!TakeMerge::lane(@{@"name":@"New"},tape,4500,3000,4500,5500,false));
+ NSMutableDictionary *disabled=[old mutableCopy];disabled[@"enabled"]=@NO;
+ refused=false;
+ @try{TakeMerge::lane(@{@"clip":disabled},tape,0,3000,0,0,true);}
+ @catch(NSException *){refused=true;}
+ assert(refused);
+ NSMutableArray *dense=[NSMutableArray array];
+ for(int i=0;i<256;i++)[dense addObject:event(i*10,5,38,97)];
+ NSMutableDictionary *full=[old mutableCopy];full[@"notes"]=dense;
+ refused=false;
+ @try{TakeMerge::lane(@{@"clip":full},tape,0,3000,0,0,true);}
+ @catch(NSException *){refused=true;}
+ assert(refused&&dense.count==256);
+ puts("PASS: MIDI overdub, latest pass replacement, wrap, punch boundaries and stable placement identity");
+}
+
 static void checkTakeSegments(){
+ checkTakeMerge();
  MidiTake tape;
  assert(tape.begin(48000,120,0));
  BeatClock clock{48000,120};

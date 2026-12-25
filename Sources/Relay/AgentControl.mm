@@ -299,11 +299,11 @@ static void armTrack(NSDictionary *q){
 static id dispatchDesktop(NSDictionary *q,NSString *client){
  NSString *op=textField(q,@"op");
  NSArray *files=@[@"regions-place",@"regions-import",@"project-new",@"project-open",@"project-save",@"project-save-as",@"track-add"];
- NSArray *edits=@[@"record-start",@"record-stop",@"record-cancel",@"record-commit",@"track-arm",@"automation-edit",@"automation-reset",@"return-add",@"device-edit",@"range-select",@"range-clear",@"range-preview",@"range-duplicate",@"range-loop",@"project-undo",@"project-redo",@"midi-edit",@"midi-undo",@"colors-set",@"colors-undo",@"regions-edit",@"regions-undo",@"track-rename",@"track-remove",@"track-move",@"track-mix",@"send-set",@"sampler-set",@"sampler-preview"];
+ NSArray *edits=@[@"record-mode",@"record-start",@"record-stop",@"record-cancel",@"record-commit",@"track-arm",@"automation-edit",@"automation-reset",@"return-add",@"device-edit",@"range-select",@"range-clear",@"range-preview",@"range-duplicate",@"range-loop",@"project-undo",@"project-redo",@"midi-edit",@"midi-undo",@"colors-set",@"colors-undo",@"regions-edit",@"regions-undo",@"track-rename",@"track-remove",@"track-move",@"track-mix",@"send-set",@"sampler-set",@"sampler-preview"];
  NSArray *legacy=@[@"status",@"tracks",@"seek",@"play",@"pause",@"stop",@"tempo",@"panic",@"select",@"clip",@"clip-set",@"clip-double",
                    @"list",@"get",@"set",@"save",@"restore",@"capture",@"quit"];
  if([op isEqual:@"commands"]){
-  NSMutableArray *names=[@[@"commands",@"record-state",@"automation-targets",@"effects",@"device",@"range-state",@"control-state",@"colors",@"project",@"track",@"operation",@"ui"] mutableCopy];
+  NSMutableArray *names=[@[@"commands",@"record-take",@"record-state",@"automation-targets",@"effects",@"device",@"range-state",@"control-state",@"colors",@"project",@"track",@"operation",@"ui"] mutableCopy];
   [names addObjectsFromArray:files];[names addObjectsFromArray:edits];[names addObjectsFromArray:legacy];
   return @{@"commands":names,@"async":files,@"conditionalAsync":@[@"device-edit",@"project-undo",@"project-redo"],@"requiresRevision":[files arrayByAddingObjectsFromArray:edits],
            @"clipRevision":@[@"clip-set",@"clip-double"],@"version":@1,
@@ -322,7 +322,7 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
              @"track-add":@[@"kind",@"source"],@"track-rename":@[@"track",@"name"],@"track-move":@[@"track",@"index"],
              @"track":@[@"track"],@"track-remove":@[@"track"],@"sampler-preview":@[@"track",@"slice"],
              @"send-set":@[@"track",@"target",@"gain"],
-             @"record-start":@[],@"record-stop":@[],@"record-cancel":@[],@"record-commit":@[@"startTick?",@"atCursor?"],@"record-state":@[],
+             @"record-mode":@[@"mode"],@"record-take":@[],@"record-start":@[@"mode?",@"loopId?"],@"record-stop":@[],@"record-cancel":@[],@"record-commit":@[@"startTick?",@"atCursor?"],@"record-state":@[],
              @"track-arm":@[@"track",@"armed",@"additive?"],
              @"track-mix":@[@"track",@"gain?",@"pan?",@"mute?",@"solo?",@"loop?",@"duration?",@"beats?",@"ease?"],
              @"sampler-set":@[@"track",@"cuts?",@"divisions?",@"rootKey?",@"choke?"],@"operation":@[@"operation"]}};
@@ -356,6 +356,11 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
   expect(false,@"not_found",@"Unknown or expired operation");
  }
  if([op isEqual:@"colors"])return colorPalette();
+ if([op isEqual:@"record-take"]){
+  checkFields(q,@[]);
+  expect(bool(lastRecording),@"not_found",@"No completed MIDI performance in this session");
+  return @{@"revision":projectRevision(),@"take":takeState(*lastRecording,false,true)};
+ }
  if([op isEqual:@"record-state"]){
   checkFields(q,@[]);
   return @{@"revision":projectRevision(),@"recording":recordingState(true)};

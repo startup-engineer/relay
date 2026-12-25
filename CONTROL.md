@@ -443,14 +443,24 @@ All connected MIDI inputs feed the explicitly armed instruments and samplers. Ev
 | CLI | Behavior |
 | --- | --- |
 | `track-arm TRACK REV '{"armed":true}'` | Select and exclusively arm. Add `"additive":true` to preserve other arms. Set armed to false to release one destination. |
-| `record-start REV` | Start at the cursor or join running playback. Freeze the armed destinations and tempo. |
+| `record-mode REV replace\|overdub\|protect` | Set the session preference while idle. The JSON field is mode. |
+| `record-start REV [JSON]` | Freeze arms, tempo, mode and loop. Optional `{"mode":"overdub","loopId":"…"}` overrides mode for one take and checks the audition selection ID. |
+| `record-take` | Read the last committed performance in chronological order, before loop folding. Returns not_found until one exists. |
 | `record-state` | Read revision and recording state. A valid pending take includes notes with local ticks. |
 | `record-stop REV` | End the take and attempt one atomic commit. Playback continues. Pause or Stop also ends recording. |
 | `record-commit REV [JSON]` | Retry a pending take. Supply `{"startTick":7680}` or `{"atCursor":true}` to relocate. |
 | `record-cancel REV` | Discard the active or pending take and leave the existing arrangement intact. |
 
-Use the CLI verb as the JSON op, with `track`, `revision` and any JSON fields at the top level. Read the new revision after every command. Project and status include a recording summary. Inspect `recording.state` (idle, recording, pending), destination IDs in `tracks`, client attribution, noteCount and failed. A placement conflict returns an error with the new revision and pending state. Read record-state before retrying. An empty pass creates no history. A successful multitrack take is one project undo.
+Use the CLI verb as the JSON op, with `track`, `revision` and any JSON fields at the top level. Read the new revision after every command. Project and status include a recording summary. Inspect `recording.state` (idle, recording, pending), destination IDs in `tracks`, client attribution, noteCount and failed. A placement conflict returns an error with the new revision and pending state. Read record-state before retrying. A completely empty performance creates no history. A successful multitrack take is one project undo.
 
 Timing uses 960 ticks per beat without grid quantization. CC64 extends note lengths. Other controller gestures, channel information and pitch bends are not stored. Same-pitch retriggers shorten the preceding note and simultaneous strikes merge at the strongest velocity. Held notes end at stop. The take holds up to 65,536 attacks and 262,144 supported events. Overflow or input drops invalidate the take.
 
-This release supports linear recording. Turn off range audition before recording. Existing MIDI plays alongside monitored input. Choose an empty destination for each track. Looping or disabled MIDI lanes, placement collisions and concurrent MIDI edits keep the take pending. Resolve these before retrying. The editor requires whole-bar placements up to 16 bars and 256 notes each. A sustained note across a required split retriggers. A single bar exceeding 256 notes requires external recovery from record-state. Pending takes live in memory only. Commit or cancel before saving, replacing the project or quitting.
+Recording starts at the cursor or joins playback. Set range-loop before starting to enable loop recording. A cursor outside the loop starts at its left edge. All armed tracks use the same time range, regardless of the tracks used for range-select. While active, record-state includes a one-based pass counter. Changing the loop or mode requires finishing the take first.
+
+- **Replace** (initial mode) writes only the traversed interval, including rests. The last visit wins at each position. An entirely silent take is ignored.
+- **Overdub** layers all passes with existing MIDI. Coincident same-key attacks in the arrangement use the latest take velocity. Gates crossing the wrap split and retrigger.
+- **Protect** keeps the earlier linear, empty-space-only workflow. It rejects active loops.
+
+Record-take and valid pending takes include startTick, lengthTicks, passes and notes with tick relative to the start of the continuous performance. Add startTick before wrapping into the reported loop. Only the most recent committed performance is retained in memory until project replacement or quit. Save persists the resulting clips. Relocating a pending take places every pass sequentially into empty space.
+
+Editing a repeating pattern affects every repetition. Crossing separate pattern cycles, disabled clips, concurrent MIDI edits or capacity conflicts can leave a take pending. Resolve before retrying. The editor requires whole-bar placements up to 16 bars and 256 notes each. A sustained note across a required split retriggers. Recover oversized takes through record-state. Pending takes live in memory only. Commit or cancel before saving, replacing the project or quitting.
