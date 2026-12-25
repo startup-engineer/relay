@@ -16,6 +16,10 @@ public:
 private:
  static constexpr size_t block=64,fan=8;
  std::vector<std::vector<Pair>> levels;
+ static void scan(Pair &dst,const std::vector<float> &pcm,size_t begin,size_t end){
+  for(size_t i=begin;i<end;++i)
+   for(int c=0;c<2;++c)dst[c].add(pcm[2*i+c]);
+ }
  static void merge(Pair &dst,const Pair &src){
   for(int c=0;c<2;c++){
    dst[c].add(src[c].low);
@@ -28,8 +32,11 @@ public:
   size_t count=pcm.size()/2/block;
   if(!count)return;
   levels.emplace_back(count);
-  for(size_t i=0;i<count*block;i++)
-   for(int c=0;c<2;c++)levels[0][i/block][c].add(pcm[2*i+c]);
+  for(size_t i=0;i<count;i++){
+   Pair peaks;
+   scan(peaks,pcm,i*block,(i+1)*block);
+   levels[0][i]=peaks;
+  }
   while(count>=fan){
    count/=fan;
    levels.emplace_back(count);
@@ -40,12 +47,13 @@ public:
  Pair query(const std::vector<float> &pcm,size_t begin,size_t end)const{
   Pair result;
   end=std::min(end,pcm.size()/2);
-  while(begin<end){
-   if(begin%block||end-begin<block||levels.empty()){
-    for(int c=0;c<2;c++)result[c].add(pcm[2*begin+c]);
-    ++begin;
-    continue;
-   }
+  if(begin>=end)return result;
+  // Scan only the partial blocks at the edges. Keep alignment checks
+  // out of the per-frame loop, especially for narrow pixel columns.
+  size_t aligned=levels.empty()?end:std::min(end,((begin+block-1)/block)*block);
+  scan(result,pcm,begin,aligned);
+  begin=aligned;
+  while(end-begin>=block){
    size_t size=block,level=0;
    while(level+1<levels.size()&&begin%(size*fan)==0&&size*fan<=end-begin){
     size*=fan;
@@ -54,6 +62,7 @@ public:
    merge(result,levels[level][begin/size]);
    begin+=size;
   }
+  scan(result,pcm,begin,end);
   return result;
  }
 };

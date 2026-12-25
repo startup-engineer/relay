@@ -1,5 +1,6 @@
 #pragma once
 #include "Waveform.h"
+#include <atomic>
 #include <vector>
 
 // Owned by a loader until the main thread transfers the buffers to a track.
@@ -49,7 +50,7 @@ static SampleData decodeSample(NSString *path,double sampleRate){
  }@finally{ExtAudioFileDispose(file);}
 }
 
-static SampleBatch loadSamples(NSArray<NSDictionary *> *tracks,double sampleRate){
+inline SampleBatch loadSamples(NSArray<NSDictionary *> *tracks,double sampleRate){
  SampleBatch samples(tracks.count);
  // Limit simultaneous file opens and decoders. Each worker writes to
  // disjoint preallocated slots, preserving project order on success or error.
@@ -58,9 +59,14 @@ static SampleBatch loadSamples(NSArray<NSDictionary *> *tracks,double sampleRate
  std::vector<NSString *> errors(tracks.count);
  auto slots=samples.data();
  auto failures=errors.data();
- dispatch_apply(workers,dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^(size_t worker){
+ // Let idle workers claim the next slot even when long clips cluster.
+ std::atomic<size_t> next{0};
+ auto cursor=&next;
+ dispatch_apply(workers,dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^(size_t){
   @autoreleasepool{
-   for(size_t i=worker;i<tracks.count;i+=workers){
+   for(;;){
+    const size_t i=cursor->fetch_add(1,std::memory_order_relaxed);
+    if(i>=tracks.count)break;
     NSDictionary *track=tracks[i];
     if(![track[@"kind"] isEqual:@"sample"])continue;
     @try{slots[i]=decodeSample(track[@"source"],sampleRate);}
