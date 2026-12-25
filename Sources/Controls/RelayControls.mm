@@ -7,19 +7,31 @@ namespace RelayStyle {
 static std::atomic<bool> night{false};
 void setDark(bool dark){night.store(dark);}
 bool dark(){return night.load();}
-NSFont *plex(CGFloat size,bool bold){
- static dispatch_once_t once;
- dispatch_once(&once,^{
-  NSURL *folder=[NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"Fonts"];
-  if(![NSFileManager.defaultManager fileExistsAtPath:folder.path])
-   folder=[NSURL fileURLWithPath:@"Resources/Fonts" isDirectory:YES];
-  for(NSString *file in @[@"IBMPlexMono-Medium.ttf",@"IBMPlexMono-SemiBold.ttf"]){
-   NSURL *url=[folder URLByAppendingPathComponent:file];
-   CTFontManagerRegisterFontsForURL((__bridge CFURLRef)url,kCTFontManagerScopeProcess,nullptr);
+// Resolve only the bundled face. Process-wide font registration stalls the
+// first window and is unnecessary for fonts passed directly to AppKit.
+struct PlexFace {
+ NSFontDescriptor *descriptor;
+ // AppKit and background lane preparation share immutable sized fonts.
+ NSCache<NSNumber *,NSFont *> *sizes=[NSCache new];
+ explicit PlexFace(NSString *name){
+  NSURL *url=[NSBundle.mainBundle URLForResource:name withExtension:@"ttf" subdirectory:@"Fonts"];
+  if(!url)url=[NSURL fileURLWithPath:[NSString stringWithFormat:@"Resources/Fonts/%@.ttf",name]];
+  NSArray *faces=CFBridgingRelease(CTFontManagerCreateFontDescriptorsFromURL((__bridge CFURLRef)url));
+  descriptor=faces.firstObject;
+ }
+ NSFont *at(CGFloat size) const {
+  NSNumber *key=@(size);
+  NSFont *font=[sizes objectForKey:key];
+  if(!font&&descriptor){
+   font=CFBridgingRelease(CTFontCreateWithFontDescriptor((__bridge CTFontDescriptorRef)descriptor,size,nullptr));
+   if(font)[sizes setObject:font forKey:key];
   }
- });
- return [NSFont fontWithName:bold?@"IBMPlexMono-SemiBold":@"IBMPlexMono-Medium" size:size]
-        ?:[NSFont monospacedSystemFontOfSize:size weight:NSFontWeightMedium];
+  return font?:[NSFont monospacedSystemFontOfSize:size weight:NSFontWeightMedium];
+ }
+};
+NSFont *plex(CGFloat size,bool bold){
+ static const PlexFace medium(@"IBMPlexMono-Medium"),semibold(@"IBMPlexMono-SemiBold");
+ return (bold?semibold:medium).at(size);
 }
 NSColor *ink(unsigned rgb){
  static constexpr unsigned colors[][2]={

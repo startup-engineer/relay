@@ -646,9 +646,20 @@ int main(){@autoreleasepool{
   silence.waveform.build(silence.pcm);
   engine.addTrack(@"offline.wav",@"sample",&silence);
  }
+ double windowStart=CACurrentMediaTime();
  [studio buildWindow];
- assert([RelayStyle::plex(13).fontName isEqual:@"IBMPlexMono-Medium"]);
- assert([RelayStyle::plex(19,true).fontName isEqual:@"IBMPlexMono-SemiBold"]);
+ printf("Cold window %.3f ms\n",(CACurrentMediaTime()-windowStart)*1000);
+ // First-page preparation may resolve a different size on a worker while
+ // the window uses both faces. Alternate sizes to expose stale cache keys.
+ dispatch_apply(8,dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^(size_t i){
+  @autoreleasepool{
+   CGFloat size=i%2?10:19;
+   bool bold=i%4>=2;
+   auto font=RelayStyle::plex(size,bold);
+   assert(font.pointSize==size);
+   assert([font.fontName isEqual:bold?@"IBMPlexMono-SemiBold":@"IBMPlexMono-Medium"]);
+  }
+ });
  assert(faderPosition(true,-1)==-50&&mixerValue(true,50)==1);
  MidiIndicator *light=nil;
  for(NSView *child in header.subviews)if([child isKindOfClass:MidiIndicator.class])light=(MidiIndicator*)child;

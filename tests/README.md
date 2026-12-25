@@ -142,6 +142,15 @@ to alternate five pairs of trials. Omit the project for synthetic fixtures only.
 The summary reports medians of each trial's statistic, including its worst
 scroll step. Use the same machine and project for both builds.
 
+For startup comparisons, build both revisions with the same test harness.
+The cold-window timing measures construction of an offscreen eight-track
+window after AppKit setup. It excludes device discovery and time to display.
+Older harnesses omit this metric. Cold pages capture the first raster in a
+separate process **without** a window, including first-use text layout. Both
+timings include the first Plex font access, so do not add them together.
+Compare repeat pages, uncached raster and scroll steps separately to catch
+a startup improvement that makes subsequent drawing more expensive.
+
 Run `make test-coremidi` on a Mac with CoreMIDI access and fewer than 64 connected sources. Keep other devices connected during the test. It adds and removes a temporary silent MIDI source twice, without opening an audio host.
 
 ### Agent navigation
