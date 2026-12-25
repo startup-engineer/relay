@@ -167,12 +167,19 @@ static id legacyCommand(NSDictionary *q,NSString *client=nil){
   NSMutableDictionary *request=[q mutableCopy];
   request[@"slot"]=[NSString stringWithFormat:@"D%@X%@",[engine.project.selected stringByReplacingOccurrencesOfString:@"-" withString:@""],q[@"slot"]];
   id r=au->command(request);
-  if([op isEqual:@"restore"]){changed(@"Agent restored a track snapshot");}
+  if([op isEqual:@"restore"]){
+   // A preset replaces the device's parameter namespace, even if an old
+   // value happens to match. Other tracks and independent edits stay valid.
+   for(NSUInteger i=history.undo.count;i>0;--i){
+    auto step=history.undo[i-1];
+    if([step.kind isEqual:@"parameter"]&&[step.patch[@"track"] isEqual:engine.project.selected])
+     history.remove(history.undo,i-1);
+   }
+   changed(@"Agent restored a track snapshot");
+  }
   return r;
  }
- id r=au->command(q);
- if([op isEqual:@"set"])changed([NSString stringWithFormat:@"Agent   /   %@     Parameter %@ → %@",au->plugin,q[@"id"],r[@"value"]]);
- return r;
+ return au->command(q);
 }
 static bool needsSavePrompt(){
  if(dirty)return true;
