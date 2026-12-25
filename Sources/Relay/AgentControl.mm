@@ -115,13 +115,6 @@ static bool fileOperationPending(){
  return [operations.lastObject[@"status"] isEqual:@"pending"];
 }
 
-static void replayEdit(bool redo,NSString *kind=nil){
- expect(!fileOperationPending(),@"busy",@"Wait for the active file operation");
- HistoryAction *action=(redo?history.redo:history.undo).lastObject;
- expect(action&&(!kind||[action.kind isEqual:kind]),@"empty_history",@"No matching edit at the history cursor");
- action.replay({action.client,action.patch,redo});
-}
-
 static NSDictionary *scheduleOperation(NSString *op,NSString *client,void (^start)(MediaCompletion)){
  if(!operations)operations=[NSMutableArray array];
  if(operations.count>=64)[operations removeObjectAtIndex:0];
@@ -145,6 +138,27 @@ static NSDictionary *scheduleOperation(NSString *op,NSString *client,void (^star
   @catch(NSException *e){finish(e);}
  });
  return receipt;
+}
+
+// Restoring a plug-in uses the same worker and operation receipt as adding
+// one. Synchronous edits still return the complete project immediately.
+static NSDictionary *replayEdit(bool redo,NSString *kind,NSString *client){
+ expect(!fileOperationPending(),@"busy",@"Wait for the active file operation");
+ HistoryAction *action=(redo?history.redo:history.undo).lastObject;
+ expect(action&&(!kind||[action.kind isEqual:kind]),@"empty_history",@"No matching edit at the history cursor");
+ HistoryEdit edit{action.client,action.patch,redo};
+ if(auto apply=std::get_if<HistoryApply>(&action->replay)){
+  (*apply)(edit);
+  return nil;
+ }
+ expect(canStartImport(),@"busy",@"Wait for media loading");
+ auto load=std::get<HistoryLoad>(action->replay);
+ return scheduleOperation(redo?@"project-redo":@"project-undo",client,^(MediaCompletion done){
+  load(edit,^(NSException *error){
+   if(error)showIssue(error.reason);
+   done(error);
+  });
+ });
 }
 
 // Stage in the destination directory. Only publish a finished file after checking
@@ -199,8 +213,8 @@ static NSDictionary *fileCommand(NSDictionary *q,NSString *client){
   require(sample?source.isAbsolutePath:[kind isEqual:@"instrument"],@"Use sample with an absolute path or instrument with a component basename");
   require(engine.voices.size()<32,@"Maximum 32 tracks");
   return scheduleOperation(op,client,^(MediaCompletion done){
-   if(sample)[studio importSample:source completion:done];
-   else [studio importInstrument:source completion:done];
+   if(sample)[studio importSample:source client:client completion:done];
+   else [studio importInstrument:source client:client completion:done];
   });
  }
  bool importing=[op isEqual:@"regions-import"];
@@ -240,7 +254,7 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
  if([op isEqual:@"commands"]){
   NSMutableArray *names=[@[@"commands",@"range-state",@"control-state",@"colors",@"project",@"track",@"operation",@"ui"] mutableCopy];
   [names addObjectsFromArray:files];[names addObjectsFromArray:edits];[names addObjectsFromArray:legacy];
-  return @{@"commands":names,@"async":files,@"requiresRevision":[files arrayByAddingObjectsFromArray:edits],
+  return @{@"commands":names,@"async":files,@"conditionalAsync":@[@"project-undo",@"project-redo"],@"requiresRevision":[files arrayByAddingObjectsFromArray:edits],
            @"clipRevision":@[@"clip-set",@"clip-double"],@"version":@1,
            @"client":@{@"optional":@YES,@"pattern":clientPattern},
            @"uiActions":uiFields(),@"fields":@{@"control-state":@[],@"regions-place":@[@"track",@"path",@"startFrame",@"sourceOffsetFrames?",@"lengthFrames?",@"id?",@"name?"],
@@ -292,7 +306,8 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
  if([op hasPrefix:@"range-"])return rangeCommand(q,client);
  if([op hasSuffix:@"-undo"]||[op isEqual:@"project-redo"]){
   checkFields(q,@[]);
-  replayEdit([op isEqual:@"project-redo"],[op hasPrefix:@"project-"]?nil:[op componentsSeparatedByString:@"-"].firstObject);
+  auto receipt=replayEdit([op isEqual:@"project-redo"],[op hasPrefix:@"project-"]?nil:[op componentsSeparatedByString:@"-"].firstObject,client);
+  if(receipt)return receipt;
  }else if([op isEqual:@"midi-edit"])editMidi(q,{client});
  else if([op isEqual:@"colors-set"])editColors(q,{client});
  else if([op isEqual:@"regions-edit"])editRegions(q,{client});

@@ -18,7 +18,7 @@ Record one reversible action per committed gesture or agent batch. Store exact c
 
 Actions carry an immutable inverse patch and a domain replay function. The shared cursor never selects an implementation from a string tag. Add a new action by implementing its validated apply path, capturing the inverse before mutation and registering replay at the successful commit. Replay must produce the next inverse. A compound edit needs its own atomic apply path. Calling several independent actions and grouping the history afterwards cannot guarantee rollback.
 
-Keep the 32-entry bound and the 256 MiB shared region-media budget. Include explicit media handles with every inverse that retains them. A future large payload type (for example an AU state blob) needs its own measured storage cost before enabling it. Track savepoints separately from monotonic conflict revisions. Opening a different project resets history. Unsupported destructive edits must invalidate incompatible history. Preserve kind-specific undo commands and reject attempts to skip a newer action. Track lifecycle undo needs restorable device and instrument state before it can ship.
+Keep the 32-entry bound and the 256 MiB shared media and archive budget. Include explicit media handles with every inverse that retains them. Charge AU archives at the byte length of the retained binary property list. Measure any future large payload type before enabling it. Track savepoints separately from monotonic conflict revisions. Opening a different project resets history. Unsupported destructive edits must invalidate incompatible history. Preserve kind-specific undo commands and reject attempts to skip a newer action. Track removal captures AU state before retirement. Restore a fresh instance on a worker and verify the revision again before publishing it.
 
 ## Time and identity
 
@@ -27,6 +27,6 @@ Use half-open [startTick, endTick) ranges at 960 PPQ with explicit track IDs. Sn
 ## Parallel delivery gates
 
 - Range planning owns pure selection, mapping, collision detection and tests. A preview must have no side effects. Enable writes only after testing atomic publication and one-step undo for a mixed batch.
-- History owns the cursor, inverse capture, replay, menus and revision-checked commands. Regions, MIDI, colors, mixer, sampler, track names and ordering share the cursor. Track creation and removal still need resource-safe replay.
+- History owns the cursor, inverse capture, replay, menus and revision-checked commands. Regions, MIDI, colors, mixer, sampler, track names and ordering share the cursor. Track creation and removal share that cursor, with async replay for instrument loading.
 - Performance owns measurement and resource accounting. Separate worker time, main-thread install, first display and steady-state paint. Compare matched fixtures and report cold runs separately. Change ownership or cache eviction only with evidence and safe retention through undo.
 - Integration owns the shared commit boundary. Test the core and desktop bridge with late failure in a multi-track batch, stale client revisions, exact undo/redo, save/reopen, sparse and dense lanes, and callback timing. Keep the running production session out of agent tests.

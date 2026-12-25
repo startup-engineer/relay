@@ -9,13 +9,18 @@ struct HistoryEdit {
 
 // Each domain supplies a non-capturing replay function. Only immutable input
 // and explicit shared asset references survive a commit, never UI or DSP objects.
-using HistoryReplay=void(*)(HistoryEdit);
-@interface HistoryAction : NSObject
+#include <variant>
+using HistoryApply=void(*)(HistoryEdit);
+using HistoryLoad=void(*)(HistoryEdit,void (^)(NSException *));
+using HistoryReplay=std::variant<HistoryApply,HistoryLoad>;
+@interface HistoryAction : NSObject {
+ @public HistoryReplay replay;
+}
 @property(nonatomic,copy) NSString *kind,*client;
 @property(nonatomic,copy) NSDictionary *patch;
 @property(nonatomic,strong) NSObject *gesture;
-@property(nonatomic) HistoryReplay replay;
 @property(nonatomic,copy) NSArray<RegionAsset*> *assets;
+@property(nonatomic) size_t archiveBytes;
 @end
 @implementation HistoryAction
 @end
@@ -29,6 +34,7 @@ struct ArrangementHistory {
  NSCountedSet *retained=[NSCountedSet set];
 
  void remove(Stack *stack,NSUInteger i){
+  mediaBytes-=stack[i].archiveBytes;
   for(RegionAsset *asset in stack[i].assets){
    [retained removeObject:asset];
    if(![retained countForObject:asset])mediaBytes-=asset.storageBytes;
@@ -45,7 +51,7 @@ struct ArrangementHistory {
   clear(redo);saved=-1;
  }
  void commit(HistoryEdit edit,NSString *kind,NSDictionary *patch,NSString *message,
-             HistoryReplay replay,NSArray<RegionAsset*> *assets=nil){
+             HistoryReplay replay,NSArray<RegionAsset*> *assets=nil,size_t archiveBytes=0){
   // Each drag has a unique identity. An intervening edit, replay or save
   // ends the group. Every live update still advances the conflict revision.
   if(edit.gesture&&undo.lastObject.gesture==edit.gesture&&!redo.count&&saved!=NSInteger(undo.count)){
@@ -55,7 +61,7 @@ struct ArrangementHistory {
   HistoryAction *action=[HistoryAction new];
   action.gesture=edit.gesture;
   action.kind=kind;action.client=edit.client;action.patch=patch;
-  action.replay=replay;action.assets=assets;
+  action->replay=replay;action.assets=assets;
   Stack *destination=undo;
   if(edit.entry){
    Stack *source=edit.redo?redo:undo;
@@ -66,6 +72,7 @@ struct ArrangementHistory {
    if(saved>NSInteger(undo.count))saved=-1;
    clear(redo);
   }
+  action.archiveBytes=archiveBytes;mediaBytes+=archiveBytes;
   for(RegionAsset *asset in action.assets){
    if(![retained countForObject:asset])mediaBytes+=asset.storageBytes;
    [retained addObject:asset];

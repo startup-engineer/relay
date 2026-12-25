@@ -1,0 +1,67 @@
+// Keep a row and pinned media only on the side of the cursor where that
+// track is absent. A restored track gets a fresh MIDI endpoint and AU.
+static void removeProjectTrack(unsigned index,HistoryEdit edit);
+
+static void insertProjectTrack(NSDictionary *row,std::unique_ptr<Track> track,HistoryEdit edit){
+ auto inverse=@{@"track":row[@"id"],@"selected":engine.project.selected};
+ if(edit.entry)
+  engine.restoreTrack(row,[edit.entry[@"index"] unsignedIntValue],edit.entry[@"selected"],std::move(track));
+ else engine.appendTrack(row,std::move(track));
+ history.commit(edit,@"track",inverse,@"Added track",[](HistoryEdit e){
+  removeProjectTrack(trackIndex(e.entry),e);
+ });
+ [studio refresh];
+}
+
+static void restoreSample(HistoryEdit edit){
+ NSDictionary *row=edit.entry[@"row"];
+ RegionAsset *primary=edit.entry[@"primary"];
+ require(primary!=nil,@"Missing track audio");
+ auto track=engine.prepareTrack(row,nullptr,rate,primary);
+ track->regions=compileRegions(row[@"regions"],engine.project.arrangement,rate,track->length(),edit.entry[@"sources"]);
+ insertProjectTrack(row,std::move(track),edit);
+}
+
+static void restoreInstrument(HistoryEdit edit,MediaCompletion done){
+ const auto revision=documentRevision;
+ const double sampleRate=rate;
+ struct Pending { NSDictionary *row=nil; std::unique_ptr<Track> track; };
+ loadMedia<Pending>(@"Restoring instrument…",^(Pending &job){
+  job.row=[NSPropertyListSerialization propertyListWithData:edit.entry[@"archive"] options:0 format:nil error:nil];
+  require([job.row isKindOfClass:NSDictionary.class],@"Invalid archived instrument");
+  job.track=engine.prepareTrack(job.row,nullptr,sampleRate);
+ },^(Pending &job){
+  checkRevision(revision);
+  insertProjectTrack(job.row,std::move(job.track),edit);
+ },done);
+}
+
+static void removeProjectTrack(unsigned index,HistoryEdit edit){
+ auto &voice=*engine.voices[index];
+ NSDictionary *row=engine.trackDocument(index);
+ NSMutableDictionary *inverse=[@{@"index":@(index),@"selected":engine.project.selected} mutableCopy];
+ NSData *archive=nil;
+ NSMutableArray *assets=[NSMutableArray array];
+ HistoryReplay replay=restoreInstrument;
+ if(voice.sampler){
+  replay=restoreSample;
+  inverse[@"row"]=row;
+  inverse[@"primary"]=voice.primary;
+  [assets addObject:voice.primary];
+  if(voice.regions.sources){
+   inverse[@"sources"]=voice.regions.sources;
+   [assets addObjectsFromArray:voice.regions.sources.allValues];
+  }
+ }else{
+  // Serialize once before removal. A component may return mutable ClassInfo.
+  // Charge the actual retained size and release all live plug-in objects.
+  require([row[@"state"] isKindOfClass:NSDictionary.class],@"Invalid instrument snapshot");
+  archive=[NSPropertyListSerialization dataWithPropertyList:row format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
+  require(archive.length,@"Cannot retain instrument snapshot");
+  inverse[@"archive"]=archive;
+ }
+ engine.removeTrack(index,edit.entry[@"selected"]);
+ clearAudition();regionSelection=nil;clipCue={};clearRange();
+ history.commit(edit,@"track",inverse,@"Removed track",replay,assets,archive.length);
+ [studio refresh];
+}

@@ -6,7 +6,7 @@ Use the running desktop from the active checkout. Run `./relay status` and `./re
 
 1. Run `./relay project` and retain its opaque `revision` and stable track IDs. Read `./relay track TRACK` for the current AU parameter catalog and values.
 2. Send a change using that revision. For example, `./relay track-mix "$track" "$rev" '{"gain":0.35,"pan":-0.1}'`. Track edits return the current project. Use its new revision for the next change.
-3. File commands and track creation return a receipt. Pass its `operation` to `./relay wait ID` or poll `./relay operation ID`. Check completion before relying on the new state. Re-read the project after completion and verify the intended values.
+3. File commands and track creation return a receipt. Undo and redo also return one when restoring an AU track. Pass its `operation` to `./relay wait ID` or poll `./relay operation ID`. Check completion before relying on the new state. Re-read the project after completion and verify the intended values.
 4. A conflict requires another read and a decision about how to reconcile changes. Blind retries can erase someone else's work. A successful state read verifies controls only. Audition and check a capture separately.
 
 Here is a complete client example for adding an authorized local sample to a session you intend to edit. It saves a new file and leaves the previous project file intact. Run from the checkout with SAMPLE and NEW_PROJECT set in the environment. Use a fresh destination ending in .relayproject.
@@ -73,8 +73,8 @@ Prefix each entry with `./relay`. TRACK is an ID, REV a project revision, CLIP_R
 | commands | none | Supported operations, revision requirements, fields and async names |
 | project | none | Document version, revision, path, dirty, needsSave, selected, bpm, ppq, rate, transport and ordered tracks |
 | track TRACK | track | Single row with project revision and detailed AU parameters if present |
-| project-undo REV | revision | Undo the latest supported arrangement action and return the updated project |
-| project-redo REV | revision | Reapply the next undone arrangement action and return the updated project |
+| project-undo REV | revision | Undo one edit. Returns the project or an AU restore receipt |
+| project-redo REV | revision | Reapply one edit. Returns the project or an AU restore receipt |
 | project-new REV [--discard] | revision, optional discard | Create untitled session |
 | project-open REV PATH [--discard] | revision, path, optional discard | Stage a trusted project and samples, then replace the graph |
 | project-save REV | revision | Save to the current path if its previous contents still match |
@@ -116,19 +116,20 @@ Audition repeats the whole mix, preserving mute and solo. The minimum length is 
 
 ## Arrangement history
 
-The Edit menu and control channel share up to 32 actions across both directions. Each committed region or color batch, file placement, MIDI lane or piano roll edit contributes one step. This includes `clip-set` and `clip-double`. Mixer edits (including source loop), sampler mappings and choke, track renaming and reordering also participate. A fader drag contributes one step while each update advances the revision. Replaying loop state leaves transport alone. The sampler Undo button only replays the latest step if it belongs to that sampler. Changing tempo, including replay, stops and rewinds playback and releases audition. Repeating the current tempo is a no-op. Track creation and deletion and instrument changes still have no project undo.
+The Edit menu and control channel share up to 32 actions across both directions. Each committed region or color batch, file placement, MIDI lane or piano roll edit contributes one step. This includes `clip-set` and `clip-double`. Mixer edits (including source loop), sampler mappings and choke, track creation, removal, renaming and reordering also participate. A fader drag contributes one step while each update advances the revision. Replaying loop state leaves transport alone. The sampler Undo button only replays the latest step if it belongs to that sampler. Changing tempo, including replay, stops and rewinds playback and releases audition. Repeating the current tempo is a no-op.
 
-Read `historyMediaBytes` and `historyMediaLimit` for the shared decoded-media budget (256 MiB). It counts each referenced region asset’s PCM and waveform buffers once across both directions, including assets also used by live tracks. This excludes metadata, plug-in memory and the rest of the project. Crossing either limit evicts the farthest actions on the growing side. If one action alone exceeds the budget it still takes effect, but the path back through it is discarded.
+Read `historyMediaBytes` and `historyMediaLimit` for the shared retention budget (256 MiB). It counts each retained primary or region asset’s PCM and waveform buffers once across both directions, including assets shared with live tracks. It also counts serialized AU track archives. Other metadata, live plug-ins and the rest of the project are outside this budget. Crossing either limit evicts the farthest actions on the growing side. If one action alone exceeds the budget it still takes effect, but the path back through it is discarded.
 
-1. Read `./relay project`. Inspect `undoDepth`, `redoDepth`, `undoKind` and `redoKind`. Kinds are `regions`, `midi`, `colors`, `mix`, `sampler`, `rename`, `move`, `range`, `tempo` or null for an empty direction. `regionUndoDepth` remains an alias for the shared undo depth.
+1. Read `./relay project`. Inspect `undoDepth`, `redoDepth`, `undoKind` and `redoKind`. Kinds are `regions`, `midi`, `colors`, `mix`, `sampler`, `rename`, `move`, `range`, `tempo`, `track` or null for an empty direction. `regionUndoDepth` remains an alias for the shared undo depth.
 2. Run `./relay project-undo "$revision"` or send `{"op":"project-undo","revision":"…"}`. To redo, use `./relay project-redo "$new_revision"` with the revision returned by undo. Every successful replay advances the revision exactly once.
-3. Inspect the returned project. `undoClient` and `redoClient` are the original self-reported client labels for the next step in each direction, null when absent. `control-state` identifies the most recent external action, which can be a different client replaying that step.
+3. Check for an `operation` field. Restoring a removed AU or redoing an instrument addition prepares a new instance on a worker. Call `./relay wait ID` with the receipt’s operation ID. On success, read `./relay project` again. Discovery lists these two commands under `conditionalAsync`. An unavailable plug-in or failed state restore leaves the project and history cursor untouched.
+4. Inspect the returned project. `undoClient` and `redoClient` are the original self-reported client labels for the next step in each direction, null when absent. `control-state` identifies the most recent external action, which can be a different client replaying that step.
 
 `regions-undo`, `midi-undo` and `colors-undo` require the latest action to match. A mismatch or empty direction returns `empty_history`. Validation failures, stale revisions and busy gates leave the document and both stacks intact. Re-read before deciding whether to retry.
 
-A new document edit clears redo. Unrelated settings survive replay. Project replacement and track removal clear history. Selection, view navigation, playback and saving preserve redo. Returning to the saved history position clears the dirty flag when there have been no unrelated document edits. Selection and AU safeguards may still require a save prompt.
+A new document edit clears redo. Unrelated settings survive replay. Only project replacement resets history. Restoring a track recovers its stable ID, position, selection, sampler mapping or instrument state, mixer and clips. It gets a fresh MIDI endpoint. Editor windows and held notes are transient. Selection, view navigation, playback and saving preserve redo. Returning to the saved history position clears the dirty flag when there have been no unrelated document edits. Selection and AU safeguards may still require a save prompt.
 
-History is session-local. Shared decoded assets stay available for both directions without copying PCM or rereading files. Keep the original media available for reopening saved projects. The current limit counts actions, with no retained-byte limit yet.
+History is session-local. Shared decoded assets stay available for both directions without copying PCM or rereading files. Keep the original media available for reopening saved projects.
 
 ## Existing interface
 

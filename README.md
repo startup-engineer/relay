@@ -12,7 +12,7 @@ Rust is the only engine. The desktop bundle and CLI host commands use the same e
 
 Relay bundles IBM Plex Mono Medium and SemiBold under the [SIL Open Font License](Resources/Fonts/OFL.txt). The desktop starts with the Mac appearance. Use the sun or moon to switch and remember a preference. Select **Sampler** or **Sequencer** to open the detail view. Drag Pan horizontally from −50 to +50 or double-click to center it. The control API keeps its normalized −1 to +1 range.
 
-Right-click a track name, audio region or sequencer clip for the palette, a custom hex value or reset. Adjacent clips touch. Clip names truncate with an ellipsis as space narrows. A thin line marks edits, and empty space represents a real gap. Track and clip colors travel with the project. The sampler stays neutral. Choose **Edit → Undo Project Edit** (⌘Z) or **Redo Project Edit** (⇧⌘Z) for audio regions, MIDI clips, colors, mixing, sampler settings, renaming and reordering tracks. The desktop and control API share [32 steps of arrangement history](CONTROL.md#arrangement-history).
+Right-click a track name, audio region or sequencer clip for the palette, a custom hex value or reset. Adjacent clips touch. Clip names truncate with an ellipsis as space narrows. A thin line marks edits, and empty space represents a real gap. Track and clip colors travel with the project. The sampler stays neutral. Choose **Edit → Undo Project Edit** (⌘Z) or **Redo Project Edit** (⇧⌘Z) for audio regions, MIDI clips, colors, mixing, sampler settings, tempo and adding, removing, renaming or reordering tracks. The desktop and control API share [32 steps of arrangement history](CONTROL.md#arrangement-history).
 
 ## Local macOS signing
 

@@ -1,4 +1,5 @@
 static unsigned trackIndex(NSDictionary *q);
+#include "TrackHistory.mm"
 
 // Capture only fields this action owns. NSNull restores omitted legacy keys.
 static NSDictionary *inverseFields(unsigned i,NSDictionary *values){
@@ -147,13 +148,13 @@ static void editTrack(NSDictionary *q,unsigned i,HistoryEdit edit={}){
  }else{
   if([op isEqual:@"track-remove"]){
    checkFields(q,@[]);
-   engine.removeTrack(i);clearAudition();history.reset();regionSelection=nil;clipCue={};clearRange();changed(@"Track removed");
+   removeProjectTrack(i,edit);
   }else if([op isEqual:@"track-move"]){
    checkFields(q,@[@"index"]);
    require(integerIn(q[@"index"],0,engine.voices.size()-1),@"Invalid track position");
    reorderTrack(i,[q[@"index"] unsignedIntValue],edit);
+   [studio refresh];
   }else require(false,@"Unknown track operation");
-  [studio refresh];
   if(notes)presentEditor(true);
  }
 

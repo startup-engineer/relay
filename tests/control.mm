@@ -363,7 +363,7 @@ static void checkProject(NSString *dir,NSString *sample){
  assert(saved.length);
  success(@{@"op":@"track-remove",@"track":second,@"revision":revision()});
  assert([projectState()[@"dirty"] boolValue]&&[projectState()[@"tracks"] count]==1);
- assert(!history.undo.count&&!history.redo.count);
+ assert([history.undo.lastObject.kind isEqual:@"track"]&&!history.redo.count);
  rejected(@{@"op":@"project-new",@"revision":revision()},@"unsaved");
  rejected(@{@"op":@"project-open",@"revision":revision(),@"path":path},@"unsaved");
  rejected(@{@"op":@"project-save-as",@"revision":revision(),@"path":path},@"exists");
@@ -779,6 +779,8 @@ static void checkRangeCommit(NSString *dir,NSString *sample){
  puts("PASS: atomic mixed range, late failure, busy rollback, immutable history, superseded MIDI and shared audio");
 }
 
+#include "track-history.mm"
+
 static void checkMediaBudget(){
  ArrangementHistory ledger;
  RegionAsset *a=[RegionAsset new],*b=[RegionAsset new];
@@ -889,6 +891,8 @@ int main(){@autoreleasepool{
   checkRegionControl(dir,sample);
   checkHistory(dir);
   checkRangeCommit(dir,sample);
+  checkTrackHistory(dir);
+  checkMissingInstrument();
   checkMediaBudget();
   checkParameterHistory();
  }@finally{
