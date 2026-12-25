@@ -1,6 +1,7 @@
 #include "Sampler.h"
 #include "SampleData.h"
 #include "Transport.h"
+#include "TakeCapture.h"
 #import "Project.h"
 #include "Regions.h"
 #include <memory>
@@ -70,6 +71,7 @@ struct RenderBlock {
  unsigned n;
  float (*scratch)[blockLimit];
  bool panic=false;
+ TakeCapture *capture=nullptr;
  // Clip events use channel 16 on AUs and a separate gated voice owner on samplers.
  static auto sender(Track &v){
   return [&v](unsigned key,unsigned velocity,unsigned offset){
@@ -88,6 +90,7 @@ struct RenderBlock {
   panic=input.panic.load();
   for(unsigned i=0;i<count;++i)
    voices[i]->player.beginPlan(plan,rate,panic,sender(*voices[i]));
+  auto tap=capture?capture->block(plan,n):TakeCapture::Tap{};
   input.render(block,count,[&](unsigned i)->MidiEndpoint&{return voices[i]->port;},
    [&](unsigned i,unsigned s,unsigned d,unsigned value,unsigned offset){
     voices[i]->player.until(offset+1,sender(*voices[i]));
@@ -97,7 +100,8 @@ struct RenderBlock {
     }
     auto au=voices[i]->instrument.unit;
     return au?sendInstrumentMIDI(au,s,d,value,offset):kAudio_ParamError;
-   });
+   },tap);
+  if(capture)capture->report();
   unsigned solos=0;
   for(unsigned i=0;i<count;++i)if(voices[i]->mix.solo.load())solos|=1u<<i;
   return solos;
@@ -154,6 +158,7 @@ struct Engine {
  TrackGraph voices;
  RoutePlan routes;
  GraphOutput audio;
+ TakeCapture *capture=nullptr; // Borrowed only while holding render access.
 
  // Prepare first, publish while exclusive, then retire old tracks off render.
  // Stop failure precedes the commit. Restart failure cannot undo publication:
@@ -180,6 +185,7 @@ OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n
  if(!left||!right||io->mBuffers[0].mDataByteSize<n*sizeof(float)||
     io->mBuffers[1].mDataByteSize<n*sizeof(float))return kAudio_ParamError;
  RenderBlock block{transport.plan(n,ts&&(ts->mFlags&kAudioTimeStampHostTimeValid)?ts->mHostTime:0),ts,n,scratch};
+ block.capture=capture;
  const auto [highL,highR]=voices.render(block,routes,n,left,right);
  masterPeak=std::max(highL,highR);
  masterMeters[0].publish(highL);masterMeters[1].publish(highR);

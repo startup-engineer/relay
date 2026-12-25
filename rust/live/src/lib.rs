@@ -3,6 +3,7 @@
 mod automation;
 mod clip;
 mod graph;
+mod midi_take;
 mod project;
 mod sampler;
 mod transport;

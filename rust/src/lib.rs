@@ -3,6 +3,7 @@
 pub mod automation;
 pub mod clip;
 pub mod graph;
+pub mod midi_take;
 pub mod mixer;
 pub mod project;
 pub mod sampler;
