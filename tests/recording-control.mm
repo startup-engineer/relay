@@ -265,10 +265,14 @@ static void checkAudioRecording(NSString *dir,NSString *sample){
   float l[512],r[512];
   struct {UInt32 count;AudioBuffer ch[2];} out={2,{{1,sizeof(l),l},{1,sizeof(r),r}}};
   assert(!engine.mixTracks(nullptr,nullptr,512,(AudioBufferList*)&out));
+  return std::make_pair(l[12],r[12]);
  };
  finishOperation(beginOperation(@{@"op":@"project-new",@"revision":revision(),@"discard":@YES}));
  finishOperation(beginOperation(addSample(sample)));
  NSString *music=engine.project.selected;
+ // Inject a known stereo transient into the otherwise silent fixture.
+ engine.current()->sample.pcm[24]=.5f;
+ engine.current()->sample.pcm[25]=-.25f;
  success(@{@"op":@"track-mix",@"track":music,@"loop":@YES,@"revision":revision()});
  NSString *path=[dir stringByAppendingPathComponent:@"audio-test.relayproject"];
  finishOperation(beginOperation(@{@"op":@"project-save-as",@"path":path,@"revision":revision()}));
@@ -284,7 +288,8 @@ static void checkAudioRecording(NSString *dir,NSString *sample){
  NSString *a=add(),*b=add();
  success(@{@"op":@"seek",@"tick":@0});
  async(@"record-start");
- render();render();
+ auto transient=render();render();
+ assert(transient.first>0&&transient.second<0);
  rejected(cmd(@"project-save"),@"busy");
  assert([success(@{@"op":@"record-state"})[@"recording"][@"frames"] intValue]==1024);
  async(@"record-stop");
@@ -315,6 +320,11 @@ static void checkAudioRecording(NSString *dir,NSString *sample){
  async(@"project-save");
  finishOperation(beginOperation(@{@"op":@"project-open",@"path":path,@"revision":revision(),@"discard":@YES}));
  assert([trackState(a)[@"regions"][0][@"source"] isEqual:wav]);
+ success(@{@"op":@"track-mix",@"track":a,@"solo":@YES,@"gain":@1,@"revision":revision()});
+ success(@{@"op":@"seek",@"tick":@0});
+ success(@{@"op":@"play"});
+ assert(render()==transient);
+ success(@{@"op":@"stop"});
  arm(a);
  auto failure=finishOperation(beginOperation(cmd(@"record-start")),false);
  assert([failure[@"code"] isEqual:@"audio_unavailable"]&&!recording);

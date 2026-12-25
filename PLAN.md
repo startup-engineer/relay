@@ -2,7 +2,7 @@
 
 [Product roadmap](ROADMAP.md) · [Control API](CONTROL.md) · [Arrangement edit contract](docs/arrangement-edits.md)
 
-## Checkpoint after MIDI loop recording
+## Checkpoint after audio recording
 
 Relay includes the [device chain](docs/device-chains.md) and all four [automation phases](docs/automation.md). Rust is the sole engine. AppKit, Core Audio, Core MIDI and AUv2 integration remain in the macOS host. Keep producer and agent workflows on the same project, revision and undo path.
 
@@ -35,7 +35,11 @@ Follow-up work includes persistent take lanes and comping, source and channel fi
 
 ### 2. Record audio takes
 
-Reuse the take lifecycle for audio input. Define monitoring and latency compensation, then stream to a temporary file on a worker. Publish a new source and nondestructive region only after finalization. Verify input permission denial, device changes, buffer overflow, disk failure, recovery, cancellation and alignment against a known impulse. Preserve existing media throughout.
+[Recording](README.md#record-audio) uses an [off-thread WAV writer](https://github.com/startup-engineer/relay/pull/90), [atomic region placement](https://github.com/startup-engineer/relay/pull/91), [opt-in input and monitoring](https://github.com/startup-engineer/relay/pull/92) and the [shared recording controller](https://github.com/startup-engineer/relay/pull/93). Input tests cover denied permission, simulated loss, alignment, file collisions and writer failure. The device and routes reset on open.
+
+Live resampling captured 105,472 frames at 44.1 kHz. After undo, redo, save and reopen, the soloed 38,912-frame loop matched both recorded channels exactly at quarter gain with no reported overruns. Across 12 alternating offline runs, full sampler p99 at 128 frames was 24.00 µs before and 24.11 µs after. All tested buffer sizes met their deadlines. The physical microphone remained off.
+
+Remaining work includes physical input and loopback calibration, longer disk-streamed sources beyond the 120-second decoded-source cap, persistent take lanes, mixed audio and MIDI takes and device drift correction. Keep the same atomic placement boundary for future modes.
 
 ### 3. Render mixes and stems, then freeze
 

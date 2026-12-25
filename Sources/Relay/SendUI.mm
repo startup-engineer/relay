@@ -77,9 +77,73 @@ static NSMenu *sendMenu(NSString *key){
  action(sends,@"New Return Track…",@{@"op":@"return-add",@"revision":revision},@selector(promptSendItem:));
  return sends;
 }
+// Bind every menu item to the track and revision seen when the menu opened.
+// Route changes alone never request microphone permission.
+static NSMenu *audioInputMenu(NSString *key){
+ NSUInteger i=[[engine.project.tracks valueForKey:@"id"] indexOfObject:key];
+ if(i==NSNotFound)return nil;
+ auto &v=*engine.voices[i];
+ if(v.isReturn||v.instrument.unit)return nil;
+ auto revision=projectRevision();
+ NSMenu *menu=[NSMenu new];
+ menu.autoenablesItems=NO;
+ auto add=[&](NSString *name,NSDictionary *command,bool selected=false){
+  auto item=[menu addItemWithTitle:name action:@selector(applyAudioInput:) keyEquivalent:@""];
+  item.target=studio;item.representedObject=command;
+  item.state=selected;item.enabled=!recording;
+ };
+ bool available=engine.deviceInput.available();
+ add(available?@"Disable Audio Input":engine.deviceInput.failed()?@"Retry Audio Input…":@"Enable Audio Input…",
+     @{@"op":@"audio-input",@"revision":revision,@"enabled":@(!available)});
+ [menu addItem:NSMenuItem.separatorItem];
+ auto route=[&](AudioFeed feed,Listen monitor){
+  static NSString *const sources[]={@"midi",@"external",@"left",@"right",@"resample"};
+  return @{@"op":@"audio-route",@"track":key,@"revision":revision,@"source":sources[unsigned(feed)],
+           @"monitor":monitorNames[unsigned(monitor)].lowercaseString};
+ };
+ for(auto feed:{AudioFeed::Midi,AudioFeed::Stereo,AudioFeed::Left,AudioFeed::Right,AudioFeed::Master}){
+  if(feed==AudioFeed::Midi&&v.audioLane)continue;
+  Listen monitor=feed==AudioFeed::Master?Listen::Off:feed==AudioFeed::Midi?Listen::Auto:v.route.monitor;
+  add(inputNames[unsigned(feed)],route(feed,monitor),feed==v.route.feed);
+ }
+ if(v.route.external()){
+  [menu addItem:NSMenuItem.separatorItem];
+  for(auto mode:{Listen::Auto,Listen::In,Listen::Off}){
+   add([@"Monitor " stringByAppendingString:monitorNames[unsigned(mode)]],route(v.route.feed,mode),mode==v.route.monitor);
+  }
+ }
+ return menu;
+}
+
+@implementation Studio (AudioInput)
+-(void)showAudioInput:(RelayButton*)sender{
+ unsigned i=unsigned(sender.tag);
+ if(i>=scroll.rows.count||sender.superview!=scroll.rows[i])return;
+ NSMenu *menu=audioInputMenu(engine.project.tracks[i][@"id"]);
+ [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0,NSMaxY(sender.bounds)) inView:sender];
+}
+-(void)applyAudioInput:(NSMenuItem*)item{
+ NSDictionary *command=item.representedObject;
+ bool enable=[command[@"enabled"] boolValue];
+ bool monitor=command[@"monitor"]&&![command[@"monitor"] isEqual:@"off"]&&
+              ![command[@"source"] isEqual:@"midi"]&&engine.deviceInput.available();
+ if(!enable&&!monitor){submitRecord(command);return;}
+ NSAlert *warning=[NSAlert new];
+ warning.messageText=enable?@"Enable the Mac’s audio input?":@"Monitor live audio?";
+ warning.informativeText=@"Use headphones or turn down speakers to avoid feedback. In always plays the live signal. Auto plays it while armed. Choose Off for direct monitoring through your interface.";
+ [warning addButtonWithTitle:@"Cancel"];
+ [warning addButtonWithTitle:enable?@"Enable Input":@"Monitor"];
+ [warning beginSheetModalForWindow:mainWindow completionHandler:^(NSModalResponse response){
+  if(response==NSAlertSecondButtonReturn)submitRecord(command);
+ }];
+}
+@end
+
 static NSMenu *trackMenu(NSString *key){
  auto menu=colorMenu(key,nil,false);
  [menu addItem:NSMenuItem.separatorItem];
+ if(NSMenu *inputs=audioInputMenu(key))
+  [menu addItemWithTitle:@"Audio Input" action:NULL keyEquivalent:@""].submenu=inputs;
  [menu addItemWithTitle:@"Sends" action:NULL keyEquivalent:@""].submenu=sendMenu(key);
  return menu;
 }

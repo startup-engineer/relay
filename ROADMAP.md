@@ -48,9 +48,9 @@ Gesture recording, curved segments, clip envelopes and broader parameter coverag
 
 ## 4. Recording and export
 
-MIDI arming, monitoring, linear recording, loop recording and overdub have shipped. Next, record audio takes. Prototype offline rendering in parallel using the same timing and track IDs. Add reversible freeze after mix and stem export.
+MIDI arming, monitoring, linear recording, loop recording and overdub have shipped. Audio input, monitoring, loop recording and internal resampling now use the same arrangement. Next, verify interface latency on hardware and prototype offline rendering using the same timing and track IDs. Add reversible freeze after mix and stem export.
 
-- [Recording into the arrangement — audio input remaining](https://github.com/startup-engineer/relay/issues/30)
+- [Recording into the arrangement — hardware validation remaining](https://github.com/startup-engineer/relay/issues/30)
 - [Render mixes and stems, freeze and unfreeze tracks](https://github.com/startup-engineer/relay/issues/31)
 
 ## 5. External collaboration

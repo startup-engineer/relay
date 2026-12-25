@@ -473,6 +473,7 @@ static void redrawTheme(NSView *view){
   auto stack=item.action==@selector(undoArrangement:)?history.undo:history.redo;
   return stack.count&&!fileOperationPending()&&![mainWindow.firstResponder isKindOfClass:NSText.class];
  }
+ if(item.action==@selector(insertAudioTrack:))return !recording&&canStartImport();
  if(item.action==@selector(newProject:)||item.action==@selector(openProject:))return canStartImport();
  if(item.action==@selector(save:)||item.action==@selector(saveAs:))return !agentSaving;
  return YES;
@@ -748,6 +749,8 @@ static NSMenu *projectMenu(Studio *target){
  NSMenu *file=[[NSMenu alloc]initWithTitle:@"File"];
  [file addItemWithTitle:@"New" action:@selector(newProject:) keyEquivalent:@"n"];
  [file addItemWithTitle:@"Open…" action:@selector(openProject:) keyEquivalent:@"o"];
+ [file addItem:NSMenuItem.separatorItem];
+ [file addItemWithTitle:@"Insert Audio Track" action:@selector(insertAudioTrack:) keyEquivalent:@"t"];
  [file addItem:NSMenuItem.separatorItem];
  [file addItemWithTitle:@"Save" action:@selector(save:) keyEquivalent:@"s"];
  auto saveAs=[file addItemWithTitle:@"Save As…" action:@selector(saveAs:) keyEquivalent:@"s"];

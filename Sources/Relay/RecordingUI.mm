@@ -4,7 +4,7 @@ static RelayButton *recordKey,*overdubKey;
 
 @interface RecordingPanel:Canvas{
  NSTextField *count;
- RelayButton *retry,*relocate;
+ RelayButton *retry,*relocate,*discard;
  unsigned lastCount,lastPass;
  bool lastOverload;
 }
@@ -22,20 +22,32 @@ static RecordingPanel *recordPanel;
  retry.toolTip=@"Commit take at its original position";
  relocate=cap(self,@"At cursor",NSMakeRect(140,0,62,24),@selector(commitTake:),1);
  relocate.toolTip=@"Move take to the playhead and commit";
- cap(self,@"Discard…",NSMakeRect(203,0,62,24),@selector(discardTake:));
+ discard=cap(self,@"Discard…",NSMakeRect(203,0,62,24),@selector(discardTake:));
  return self;
 }
 -(void)sync{
  bool pending=hasPendingTake();
- self.hidden=!pending&&!isRecording();
+ self.hidden=!recording;
+ discard.enabled=recording&&!recording->working;
  retry.hidden=relocate.hidden=!pending;
  [count setFrameSize:NSMakeSize(pending?90:194,21)];
  lastCount=UINT_MAX;
  if(!self.hidden)[self updateCount];
 }
 -(void)updateCount{
- unsigned notes=recordedNotes();
  if(!recording)return;
+ if(auto *audio=recording->audio.get()){
+  unsigned tenths=unsigned(audio->length.load()*10/rate);
+  bool failed=audio->failed.load();
+  if(lastCount==tenths&&lastOverload==failed)return;
+  lastCount=tenths;lastOverload=failed;
+  NSString *state=failed?@"Failed":recording->working?(audio->length.load()?@"Saving":@"Preparing"):
+                  hasPendingTake()?@"Pending":@"Audio";
+  count.stringValue=[NSString stringWithFormat:@"%@ · %u.%u s",state,tenths/10,tenths%10];
+  count.accessibilityLabel=count.stringValue;
+  return;
+ }
+ unsigned notes=recordedNotes();
  unsigned pass=recording->loopEnd?std::max(1u,recording->capture.pass.load()):0;
  bool overload=recording->capture.replay.overloaded();
  if(lastCount==notes&&lastPass==pass&&lastOverload==overload)return;
@@ -49,12 +61,19 @@ static RecordingPanel *recordPanel;
 
 static void syncRecordingUI(){
  if(!recordKey)return;
- NSString *mode=recording?recording->mode:recordMode;
+ bool audio=recording&&recording->audio;
+ if(!recording)for(unsigned i=0;i<engine.voices.size();i++){
+  auto *v=engine.voices[i];
+  if(v->armed&&v->route.feed!=AudioFeed::Midi){audio=true;break;}
+ }
+ NSString *mode=recording&&!audio?recording->mode:recordMode;
  overdubKey.state=[mode isEqual:@"overdub"];
- overdubKey.enabled=!recording;
+ overdubKey.hidden=audio;
+ overdubKey.enabled=!recording&&!audio;
+ recordKey.enabled=!recording||!recording->working;
  overdubKey.toolTip=[NSString stringWithFormat:@"MIDI Arrangement Overdub · Current mode %@",mode.capitalizedString];
  recordKey.state=isRecording();
- recordKey.toolTip=hasPendingTake()?@"Retry pending MIDI take · F9":
+ recordKey.toolTip=hasPendingTake()?@"Retry pending take · F9":
                    isRecording()?@"Finish recording · F9":@"Arrangement Record · F9";
  recordKey.accessibilityLabel=recordKey.toolTip;
  [recordPanel sync];
@@ -85,12 +104,16 @@ static void armStrip(RelayButton *key,NSEventModifierFlags modifiers){
                 @"armed":@(!trackArmed(i)),@"additive":@((modifiers&NSEventModifierFlagCommand)!=0)});
 }
 @implementation Studio (Recording)
+-(void)insertAudioTrack:(id)sender{
+ submitRecord(@{@"op":@"audio-add",@"revision":projectRevision()});
+}
 -(void)armTrack:(RelayButton*)key{armStrip(key,NSApp.currentEvent.modifierFlags);}
 -(void)toggleOverdub:(id)sender{
  submitRecord(@{@"op":@"record-mode",@"revision":projectRevision(),
                 @"mode":[recordMode isEqual:@"overdub"]?@"replace":@"overdub"});
 }
 -(void)toggleRecord:(id)sender{
+ if(recording&&recording->working)return;
  NSString *op=hasPendingTake()?@"record-commit":isRecording()?@"record-stop":@"record-start";
  submitRecord(@{@"op":op,@"revision":projectRevision()});
 }
@@ -102,8 +125,8 @@ static void armStrip(RelayButton *key,NSEventModifierFlags modifiers){
  if(!isRecording()&&!hasPendingTake())return;
  NSString *revision=projectRevision();
  NSAlert *alert=[NSAlert new];
- alert.messageText=@"Discard this MIDI take?";
- alert.informativeText=@"Recorded notes will be lost. Existing clips will stay unchanged.";
+ alert.messageText=@"Discard this take?";
+ alert.informativeText=@"The recording will be lost. Existing clips will stay unchanged.";
  [alert addButtonWithTitle:@"Keep Take"];
  [alert addButtonWithTitle:@"Discard"];
  [alert beginSheetModalForWindow:mainWindow completionHandler:^(NSModalResponse response){

@@ -449,6 +449,7 @@ static bool automationMode=false;
 -(void)prepareControls;
 -(void)syncMix;
 -(void)syncArm;
+-(void)syncSource;
 -(void)syncSends;
 -(void)animateMix:(Timing)timing;
 -(void)showName:(NSString*)name;
@@ -464,6 +465,9 @@ static NSRect trackNameFace(bool arranged){
  return NSMakeRect(8,5,arranged?116:94,22);
 }
 static NSMenu *trackMenu(NSString *key);
+static NSString *const inputNames[]={@"MIDI",@"External Stereo",@"Input 1",@"Input 2",@"Resampling"};
+static NSString *const inputSymbols[]={@"",@"In",@"1",@"2",@"Σ"};
+static NSString *const monitorNames[]={@"Auto",@"In",@"Off"};
 @implementation TrackStrip
 -(NSMenu*)menuForEvent:(NSEvent*)event{return _selectKey.contextMenu();}
 -(instancetype)initWithIndex:(unsigned)i{
@@ -494,7 +498,6 @@ static NSMenu *trackMenu(NSString *key);
  _meter.toolTip=@"Stereo peak after level and pan, dBFS";
  _selectKey.toolTip=_selectKey.title;
  _source=cap(self,@"",NSMakeRect(102,3,24,26),@selector(play:),i);
- _source.toolTip=v.instrument.unit?@"Open instrument":@"Toggle full sample playback independently of the sequencer";
  _source.contextMenu=_selectKey.contextMenu;
  for(int j=0;j<2;j++){
   auto slider=[[AutomationFader alloc]initWithFrame:mixerFace(j) pan:j];
@@ -513,7 +516,6 @@ static NSMenu *trackMenu(NSString *key);
  }
  if(!v.isReturn){
   _arm=keyFace(self,RelayKey::Arm,@"Arm",NSMakeRect(170,6,20,20),@selector(armTrack:),i);
-  _arm.toolTip=@"Arm for MIDI recording · ⌘-click to arm multiple tracks";
   _arm.accessibilityLabel=[@"Arm " stringByAppendingString:_selectKey.title];
   [self syncArm];
  }
@@ -522,7 +524,8 @@ static NSMenu *trackMenu(NSString *key);
 }
 -(void)syncArm{
  if(!_arm)return;
- BOOL enabled=!isRecording()&&!hasPendingTake();
+ [self syncSource];
+ BOOL enabled=!recording;
  if(_arm.enabled!=enabled)_arm.enabled=enabled;
  BOOL armed=trackArmed(_wave.index);
  if(_arm.state!=armed)_arm.state=armed;
@@ -575,21 +578,38 @@ static NSMenu *trackMenu(NSString *key);
  display(0);
  transition(self,timing,display,^{display(1);});
 }
+-(void)syncSource{
+ auto &v=*engine.voices[_wave.index];
+ bool audio=v.route.feed!=AudioFeed::Midi;
+ bool hidden=v.isReturn||(!audio&&v.regions.loop!=0);
+ if(_source.hidden!=hidden){
+  _source.hidden=hidden;
+  _selectKey.frame=NSInsetRect(trackNameFace(hidden),-2,-4);
+ }
+ _arm.toolTip=audio?@"Arm for audio recording · ⌘-click to arm multiple tracks":@"Arm for MIDI recording · ⌘-click to arm multiple tracks";
+ _source.action=audio?@selector(showAudioInput:):@selector(play:);
+ if(audio){
+  _source.title=inputNames[unsigned(v.route.feed)];
+  _source.compactTitle=inputSymbols[unsigned(v.route.feed)];
+  NSString *status=v.route.external()&&!engine.deviceInput.available()?@" · Input disabled":@"";
+  NSString *monitor=monitorNames[unsigned(v.route.monitor)];
+  _source.toolTip=[NSString stringWithFormat:@"%@ · Monitor %@%@",_source.title,monitor,status];
+  _source.contentTintColor=v.route.listens(v.armed)&&engine.deviceInput.available()?ink(RelayStyle::Accent):nil;
+ }else{
+  _source.toolTip=v.instrument.unit?@"Open instrument":@"Toggle full sample playback independently of the sequencer";
+  _source.title=v.instrument.unit?@"Editor":v.playing?@"Loop on":@"Loop off";
+  _source.compactTitle=v.instrument.unit?@"AU":@"↻";
+  _source.contentTintColor=v.playing?ink(RelayStyle::Accent):nil;
+ }
+ _source.accessibilityLabel=_source.toolTip;
+}
 -(void)syncMix{
  if(!_source)return; // An unexposed strip reads current values on first display.
  auto &v=*engine.voices[_wave.index];
  auto t=engine.project.tracks[_wave.index];
  _selectKey.needsDisplay=YES;
  _wave.toolTip=v.regions.loop?@"Drag to move or trim · Shift-drag to select a range · Double-click to split · Option bypasses snap":@"Shift-drag to select across tracks · Add Option for free timing · Double-click to edit notes";
- bool arranged=v.isReturn||v.regions.loop!=0;
- if(_source.hidden!=arranged){
-  _source.hidden=arranged;
-  _selectKey.frame=NSInsetRect(trackNameFace(arranged),-2,-4);
- }
- _source.title=v.instrument.unit?@"Editor":v.playing?@"Loop on":@"Loop off";
- _source.compactTitle=v.instrument.unit?@"AU":@"↻";
- _source.contentTintColor=v.playing?ink(RelayStyle::Accent):nil;
- _source.accessibilityLabel=_source.title;
+ [self syncSource];
  [self syncSends];
  for(int j=0;j<2;j++){
   double value=[t[j?@"pan":@"gain"] doubleValue];
