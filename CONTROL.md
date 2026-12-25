@@ -35,6 +35,29 @@ assert relay("track", track)["name"] == "Chops"
 print(saved["path"])
 ```
 
+## External control attribution
+
+Desktop clients can label requests with a short, public identifier. Check for `client` in `./relay commands` before opting in. Unlabelled commands work as before.
+
+```sh
+./relay --client arranger-1 ui fit
+RELAY_CLIENT=mixer.2 ./relay ui pan --tick 960 --duration 400
+./relay control-state
+```
+
+The JSON equivalent is an optional top-level field, for example `{"op":"ui","action":"fit","client":"arranger-1"}`. Use 1–48 ASCII letters, digits, underscores, dots or hyphens, starting with a letter or digit. Discovery publishes the pattern in `commands.client.pattern`. The command-line option overrides `RELAY_CLIENT`. A raw `request` containing a different ID is rejected. Patches cannot override the ID. Labels are self-reported and confer no permissions or edit locks. Never include secrets.
+
+`control-state` returns `{"last":null}` until the desktop accepts an external action. Subsequent reads return a single in-memory record, for example
+
+```json
+{"last":{"client":"arranger-1","command":"ui","action":"fit","acceptedAtMs":1798128000000,"status":"succeeded"}}
+```
+
+- `acceptedAtMs` is Unix time in milliseconds. `client` is null for unnamed actions. Only `ui` includes `action`.
+- Reads, polling, rejected requests and local UI edits leave this record alone. It spans project changes and resets on relaunch. Diagnostics shows the last client and action. Hover over the value for status.
+- File and animated UI actions include an `operation` token. Their receipts preserve the originating client when supplied, even if another client polls. Status follows the receipt (`pending`, `succeeded`, `failed` or `cancelled`), or `expired` if evicted. Completion never replaces a newer action. Use `wait` or `operation` with your own token for reliable completion checks.
+- Synchronous success means the command returned successfully. The record provides no connection, audio or identity verification. It contains no paths, request payloads or project state.
+
 ## Desktop diagnostics
 
 `./relay status` reports `uiStages` for main-thread work since launch. `workerStages` reports the latest completed media preparation separately, including AU setup and restore. It resets on each import and is excluded from UI gap attribution. Each observed stage has `count`, `lastMs`, `maxMs` and `totalMs`. Stages cover AU instantiation, initialization, catalog, state restore and snapshot, detailed parameter queries, editor creation, disposal, track-list refresh and lane draws. A stage includes failed attempts. `loadMs.refreshToFirstLanePaint` gives elapsed milliseconds from the latest track-list refresh to the first completed arrangement lane draw, or zero while pending.

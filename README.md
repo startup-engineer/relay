@@ -4,7 +4,7 @@ See the [product roadmap](ROADMAP.md) for milestones, dependencies and open work
 
 Local macOS audio host for a producer and a programmatic collaborator. The default desktop combines a Rust project core, transport, sequencer and audio backend with an Objective-C++ macOS host, Audio Units v2, Core Audio, Core MIDI and a local JSON control client. Requires Xcode command-line tools, stable Rust with Cargo, Python 3 and the plug-ins used by your projects. No hosted service, bundled plug-ins, microphone recording or network listener.
 
-See the [complete desktop CLI and JSON interface](CONTROL.md) for project, track, mixer, sampler and async commands. Run `./relay commands` against a compatible desktop build.
+See the [complete desktop CLI and JSON interface](CONTROL.md) for project, track, mixer, sampler and async commands. Run `./relay commands` against a compatible desktop build. Set [`RELAY_CLIENT`](CONTROL.md#external-control-attribution) to label external actions in Diagnostics and inspect the latest with `./relay control-state`.
 
 Rust is the default for `make`, `make app`, `make test`, `make test-desktop`, `make benchmark` and `make compare`. Append `ENGINE=native` to use the Objective-C++ fallback. Use `make test-all RELAY_NO_HOST=1` to exercise both implementations while a session is active. The [Rust desktop notes](rust/README.md#desktop-test-engine) describe which pieces run in each language and what still needs hardware testing.
 

@@ -3,6 +3,7 @@
 import fcntl
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -15,7 +16,7 @@ root = Path(os.environ.get("RELAY_HOME", base / ".local" / "session")).absolute(
 
 # Entries name wire fields in positional order. A patch adds top-level fields.
 arguments = {
-    "commands": "", "project": "", "track": "track", "operation": "operation",
+    "commands": "", "control-state": "", "project": "", "track": "track", "operation": "operation",
     "colors": "", "colors-set": "revision patch", "colors-undo": "revision",
     "regions-import": "revision path", "regions-edit": "revision patch", "regions-undo": "revision",
     "project-new": "revision", "project-open": "revision path",
@@ -125,7 +126,7 @@ def command(op, args):
             q[field] = read_object(value)
         elif field == "patch":
             patch = read_object(q.pop(field))
-            if patch.keys() & {"op", "key", "track", "revision"}:
+            if patch.keys() & {"op", "key", "track", "revision", "client"}:
                 raise ValueError("A patch cannot override command or target fields")
             q.update(patch)
     return q
@@ -165,8 +166,9 @@ def exchange(q):
         fail("timeout", "Host timeout. Verify state before retrying")
 
 
-def run(op, args):
+def run(op, args, client=None):
     if op in ("--help", "-h"):
+        print("relay [--client ID] COMMAND ...   (desktop only, defaults to RELAY_CLIENT)")
         print("relay open|offline|probe PLUGIN / plugins / list [filter] / request JSON / wait ID")
         for name, fields in arguments.items():
             option = " [--discard]" if name in ("project-new", "project-open", "regions-import") else ""
@@ -190,6 +192,13 @@ def run(op, args):
             (root / "request.json").unlink(missing_ok=True)
         os.execv("build/relay", ["relay", op, args[0], str(root)])
     q = command("operation" if op == "wait" else op, args)
+    if client is not None:
+        if "client" in q and q["client"] != client:
+            raise ValueError("Conflicting client IDs")
+        q["client"] = client
+    if "client" in q and (not isinstance(q["client"], str)
+                          or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,47}", q["client"])):
+        raise ValueError("Use a 1–48 character client ID starting with a letter or digit (ASCII letters, digits, _, . or -)")
     result = exchange(q)
     if op == "wait":
         # Each exchange releases the client lock while the host works.
@@ -212,7 +221,13 @@ if __name__ == "__main__":
     try:
         if len(sys.argv) < 2:
             raise ValueError("Run relay --help for available commands")
-        run(sys.argv[1], sys.argv[2:])
+        args = sys.argv[1:]
+        client = os.environ.get("RELAY_CLIENT")
+        if args[0] == "--client":
+            if len(args) < 3:
+                raise ValueError("Usage: relay --client ID COMMAND ...")
+            client, args = args[1], args[2:]
+        run(args[0], args[1:], client)
     except ValueError as exc:
         fail("invalid_arguments", str(exc))
     except OSError as exc:

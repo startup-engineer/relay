@@ -10,8 +10,12 @@ import time
 client = Path(__file__).resolve().parents[1] / "relay"
 
 
-def check(args, requests=(), *, stdin="", error=None):
-    with subprocess.Popen([client, *args], cwd=home, env=dict(os.environ, RELAY_HOME=str(home)),
+def check(args, requests=(), *, stdin="", error=None, identity=None):
+    env = dict(os.environ, RELAY_HOME=str(home))
+    env.pop("RELAY_CLIENT", None)
+    if identity is not None:
+        env["RELAY_CLIENT"] = identity
+    with subprocess.Popen([client, *args], cwd=home, env=env,
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as proc:
         proc.stdin.write(stdin)
         proc.stdin.close()
@@ -45,6 +49,14 @@ with tempfile.TemporaryDirectory() as tmp:
     check(["status"], error="no_host")
     host = (home / "host.lock").open("a")
     fcntl.flock(host, fcntl.LOCK_EX)
+    check(["control-state"], [({"op": "control-state", "client": "writer.1"}, {"last": None})], identity="writer.1")
+    check(["--client", "observer", "wait", "id"],
+          [({"op": "operation", "operation": "id", "client": "observer"}, {"status": "succeeded"})], identity="writer.1")
+    check(["--client", "bad name", "status"], error="invalid_arguments")
+    check(["--client", "x"], error="invalid_arguments")
+    check(["request", '{"op":"status","client":null}'], error="invalid_arguments")
+    check(["request", '{"op":"status","client":"other"}'], identity="writer.1", error="invalid_arguments")
+    check(["track-mix", "abc", "0001", '{"client":"spoof","gain":0.2}'], error="invalid_arguments")
     rev = {"revision": "0001"}
     track = {"track": "abc", **rev}
     project = {**rev, "path": str(home / "One.relayproject")}
