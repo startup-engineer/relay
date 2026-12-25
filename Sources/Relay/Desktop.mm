@@ -70,6 +70,7 @@ static void updateDeviceControls(){
 #include "StereoPath.mm"
 #include "ClipCue.mm"
 #include "RangeState.mm"
+static bool trackArmed(unsigned i){return i<engine.voices.size()&&engine.voices[i]->armed;}
 #include "Hardware.mm"
 #include "Monitor.mm"
 static Monitor *masterMeter;

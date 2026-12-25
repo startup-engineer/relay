@@ -79,6 +79,8 @@ with tempfile.TemporaryDirectory() as tmp:
     project = {**rev, "path": str(home / "One.relayproject")}
     check(["ui", "automation", "on", "--track", "abc", "--parameter", '{"kind":"pan"}'],
           [({"op": "ui", "action": "automation", "mode": "on", "track": "abc", "target": {"kind": "pan"}}, rev)])
+    check(["track-arm", "abc", "0001", '{"armed":true,"additive":true}'],
+          [({"op":"track-arm", **track, "armed":True, "additive":True}, project)])
     check(["automation-targets", "abc"], [({"op": "automation-targets", "track": "abc"}, rev)])
     lane = {"action": "replace", "target": {"kind": "gain"}, "points": [{"tick": 0, "shape": "linear", "value": .5}]}
     check(["automation-edit", "abc", "0001", json.dumps(lane)], [({"op": "automation-edit", **track, **lane}, project)])

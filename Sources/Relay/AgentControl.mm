@@ -70,7 +70,7 @@ static NSDictionary *readTrack(unsigned i,bool includeParameters){
  auto &v=*engine.voices[i];
  NSDictionary *row=engine.project.tracks[i];
  NSMutableDictionary *r=[[row dictionaryWithValuesForKeys:@[@"id",@"name",@"kind",@"source",@"gain",@"pan",@"mute",@"solo"]] mutableCopy];
- [r addEntriesFromDictionary:@{@"index":@(i),@"revision":projectRevision(),
+ [r addEntriesFromDictionary:@{@"index":@(i),@"armed":@(trackArmed(i)),@"revision":projectRevision(),
    @"color":row[@"color"]?:NSNull.null,@"clipColor":row[@"clipColor"]?:NSNull.null,
    @"effectiveColor":TrackColors::hex(TrackColors::base(row)),
    @"clip":row[@"clip"]?:emptyClip(),@"clipRevision":v.revision,@"clipTriggers":@(v.player.triggers.load()),
@@ -278,10 +278,25 @@ static NSDictionary *operationReceipt(NSString *token){
 
 #include "DeviceControl.mm"
 #include "AutomationControl.mm"
+static void armTrack(NSDictionary *q){
+ checkFields(q,@[@"armed",@"additive"]);
+ unsigned index=trackIndex(q);
+ require(!engine.voices[index]->isReturn,@"Return tracks cannot record MIDI");
+ require(clipFlag(q[@"armed"])&&(!q[@"additive"]||clipFlag(q[@"additive"])),@"Expected boolean arm flags");
+ bool on=[q[@"armed"] boolValue],exclusive=on&&![q[@"additive"] boolValue];
+ bool changed=false;
+ for(unsigned i=0;i<engine.voices.size();i++){
+  auto &armed=engine.voices[i]->armed;
+  bool next=i==index?on:armed&&!exclusive;
+  if(armed!=next){armed=next;changed=true;}
+ }
+ if(changed){engine.publishArms();++documentRevision;}
+ if(on)[studio focusRow:index];
+}
 static id dispatchDesktop(NSDictionary *q,NSString *client){
  NSString *op=textField(q,@"op");
  NSArray *files=@[@"regions-place",@"regions-import",@"project-new",@"project-open",@"project-save",@"project-save-as",@"track-add"];
- NSArray *edits=@[@"automation-edit",@"automation-reset",@"return-add",@"device-edit",@"range-select",@"range-clear",@"range-preview",@"range-duplicate",@"range-loop",@"project-undo",@"project-redo",@"midi-edit",@"midi-undo",@"colors-set",@"colors-undo",@"regions-edit",@"regions-undo",@"track-rename",@"track-remove",@"track-move",@"track-mix",@"send-set",@"sampler-set",@"sampler-preview"];
+ NSArray *edits=@[@"track-arm",@"automation-edit",@"automation-reset",@"return-add",@"device-edit",@"range-select",@"range-clear",@"range-preview",@"range-duplicate",@"range-loop",@"project-undo",@"project-redo",@"midi-edit",@"midi-undo",@"colors-set",@"colors-undo",@"regions-edit",@"regions-undo",@"track-rename",@"track-remove",@"track-move",@"track-mix",@"send-set",@"sampler-set",@"sampler-preview"];
  NSArray *legacy=@[@"status",@"tracks",@"seek",@"play",@"pause",@"stop",@"tempo",@"panic",@"select",@"clip",@"clip-set",@"clip-double",
                    @"list",@"get",@"set",@"save",@"restore",@"capture",@"quit"];
  if([op isEqual:@"commands"]){
@@ -304,6 +319,7 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
              @"track-add":@[@"kind",@"source"],@"track-rename":@[@"track",@"name"],@"track-move":@[@"track",@"index"],
              @"track":@[@"track"],@"track-remove":@[@"track"],@"sampler-preview":@[@"track",@"slice"],
              @"send-set":@[@"track",@"target",@"gain"],
+             @"track-arm":@[@"track",@"armed",@"additive?"],
              @"track-mix":@[@"track",@"gain?",@"pan?",@"mute?",@"solo?",@"loop?",@"duration?",@"beats?",@"ease?"],
              @"sampler-set":@[@"track",@"cuts?",@"divisions?",@"rootKey?",@"choke?"],@"operation":@[@"operation"]}};
  }
@@ -357,6 +373,7 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
  expect([files containsObject:op]||[edits containsObject:op],@"unknown_command",@"Unknown command. Use commands for discovery.");
  expect([projectRevision() isEqual:q[@"revision"]],@"conflict",@"Missing or stale revision. Read project again before editing.");
  expect(!fileOperationPending(),@"busy",@"Wait for the active file operation");
+ if([op isEqual:@"track-arm"]){armTrack(q);return readProject();}
  if([op isEqual:@"return-add"]){
   checkFields(q,@[@"name"]);
   NSString *name=[textField(q,@"name") stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];

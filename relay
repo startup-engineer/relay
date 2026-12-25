@@ -32,6 +32,7 @@ arguments = {
     "automation-targets": "track patch", "automation-edit": "track revision patch",
     "automation-reset": "track revision",
     "send-set": "track revision patch",
+    "track-arm": "track revision patch",
     "track-mix": "track revision patch", "sampler-set": "track revision patch",
     "sampler-preview": "track revision slice",
     "select": "track", "clip": "track", "clip-set": "track revision clip",
