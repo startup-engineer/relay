@@ -18,6 +18,19 @@ int main(){
   }
   pcm[2*n-2]=1.3f;
   wave.build(pcm);
+  Waveform unindexed;
+  for(size_t a:{0u,1u,63u,64u,65u,511u,512u,n,n+1}){
+   for(size_t len:{0,1,63,64,65,127,128,512}){
+    auto actual=wave.query(pcm,a,a+len);
+    auto direct=unindexed.query(pcm,a,a+len);
+    for(int c=0;c<2;c++){
+     Waveform::Range reference;
+     for(size_t i=a;i<std::min<size_t>(n,a+len);++i)reference.add(pcm[2*i+c]);
+     assert(actual[c].low==reference.low&&actual[c].high==reference.high);
+     assert(direct[c].low==reference.low&&direct[c].high==reference.high);
+    }
+   }
+  }
   for(unsigned k=0;k<500;k++){
    size_t a=k?rng()%n:0,b=k?a+1+rng()%(n-a):n;
    auto p=wave.query(pcm,a,b);
