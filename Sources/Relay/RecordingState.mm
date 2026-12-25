@@ -18,7 +18,8 @@ static unsigned recordedNotes(){
  auto &capture=recording->capture;
  return isRecording()?capture.strikes.load():capture.tape.count();
 }
-static void stopRecordingForTransport();
+static void syncRecordingUI();
+static void stopRecordingForTransport(RelayKey key);
 static NSDictionary *recordingState(bool includeNotes=false){
  if(!recording)return @{@"state":@"idle"};
  auto &capture=recording->capture;

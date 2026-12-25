@@ -7,6 +7,7 @@ Run from the checkout root. The offline engine tests create no audio device or M
 | `make test-core` | Deterministic tests without installed instruments |
 | `make test` | Core suite plus isolated plugin probes and Serum2 save, restore and restart |
 | `make benchmark` | Offline sampler render timings |
+| `make build/benchmark` then `build/benchmark --recording` | Compare monitoring and recording 16 MIDI messages per block on 32 arms at 64, 128 and 256 frames. Unmapped notes isolate capture and routing from sampler voices. |
 | `make compare BASELINE=.local/benchmarks/before` | Alternating baseline and current measurements |
 | `make compare BASELINE=.local/benchmarks/before PLUGINS="Serum2 BA-1"` | Installed AU instruments together, without notes or editors |
 | `make build/sample-file-test` then `build/sample-file-test "/path/to/file.wav"` | Local stereo slice recall, boundary samples and silence |

@@ -476,10 +476,10 @@ static NSMenu *trackMenu(NSString *key);
  _selectKey.contextMenu=^{return trackMenu(key);};
  [self showName:t[@"name"]];
  _meter=[[Monitor alloc]initWithFrame:NSMakeRect(sidebar-13,6,7,row-12)];
- _meter.wantsLayer=YES;_meter.index=i;_meter.toolTip=@"Stereo peak after level and pan, dBFS";[self addSubview:_meter];
+ _meter.wantsLayer=YES;_meter.index=i;[self addSubview:_meter];
  _wave=[[ClipLane alloc]initWithFrame:NSMakeRect(sidebar,0,lane,row)];
  _wave.index=i;
- _wave.wantsLayer=YES;_wave.toolTip=@"Shift-drag to select across tracks · Add Option for free timing · Double-click to edit notes";[self addSubview:_wave];
+ _wave.wantsLayer=YES;[self addSubview:_wave];
  return self;
 }
 // Keep each lane and selection key addressable for keyboard navigation.
@@ -489,6 +489,10 @@ static NSMenu *trackMenu(NSString *key);
  using namespace Layout;
  unsigned i=_wave.index;
  auto &v=*engine.voices[i];
+ // AppKit registers tooltip regions eagerly. Bind them with the rest
+ // of the controls when the strip is first exposed.
+ _meter.toolTip=@"Stereo peak after level and pan, dBFS";
+ _selectKey.toolTip=_selectKey.title;
  _source=cap(self,@"",NSMakeRect(102,3,24,26),@selector(play:),i);
  _source.toolTip=v.instrument.unit?@"Open instrument":@"Toggle full sample playback independently of the sequencer";
  _source.contextMenu=_selectKey.contextMenu;
@@ -549,9 +553,9 @@ static NSMenu *trackMenu(NSString *key);
  }
 }
 -(void)showName:(NSString*)name{
- _selectKey.title=name;
+ if(![_selectKey.title isEqual:name])_selectKey.title=name;
  if(_arm)_arm.accessibilityLabel=[@"Arm " stringByAppendingString:name];
- _selectKey.toolTip=name;
+ if(_source)_selectKey.toolTip=name;
  _selectKey.accessibilityLabel=[@"Select " stringByAppendingString:name];
 }
 -(void)animateMix:(Timing)timing{

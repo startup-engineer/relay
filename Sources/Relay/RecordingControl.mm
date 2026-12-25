@@ -24,8 +24,14 @@ static void startRecording(NSString *client){
  [header syncMode];
 }
 
-static void detachRecording(){
- publishArrangement([]() noexcept {engine.capture=nullptr;});
+static void detachRecording(RelayKey transport=RelayKey::Record){
+ // Stop the tape and the clock at one render boundary. Conversion can then
+ // take as long as necessary without advancing a paused playhead.
+ publishArrangement([&]() noexcept {
+  engine.capture=nullptr;
+  if(transport==RelayKey::Pause)engine.transport.pause();
+  if(transport==RelayKey::Stop)engine.transport.stop();
+ });
  ++documentRevision;
 }
 
@@ -54,8 +60,8 @@ static void commitRecording(NSDictionary *q,bool initial){
  recording.reset();
 }
 
-static void finishRecording(){
- detachRecording();
+static void finishRecording(RelayKey transport=RelayKey::Record){
+ detachRecording(transport);
  auto &take=*recording;
  auto &capture=take.capture;
  if(!capture.started){recording.reset();return;}
@@ -69,9 +75,10 @@ static void finishRecording(){
  commitRecording(nil,true);
 }
 
-static void stopRecordingForTransport(){
- @try{finishRecording();}
+static void stopRecordingForTransport(RelayKey key){
+ @try{finishRecording(key);}
  @catch(NSException *e){showIssue(e.reason);}
+ syncRecordingUI();
 }
 static NSDictionary *recordCommand(NSDictionary *q,NSString *client){
  NSString *op=q[@"op"];
@@ -97,6 +104,6 @@ static NSDictionary *recordCommand(NSDictionary *q,NSString *client){
   failure[@"revision"]=projectRevision();
   failure[@"recording"]=recordingState();
   return failure;
- }
+ }@finally{syncRecordingUI();}
  return readProject();
 }

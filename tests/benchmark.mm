@@ -9,7 +9,7 @@ namespace {
 constexpr unsigned trials=3000;
 using Clock=std::chrono::steady_clock;
 
-void measure(const char *name,unsigned n,unsigned voices=0){
+void measure(const char *name,unsigned n,unsigned voices=0,bool midi=false){
     float left[256],right[256];
     struct {UInt32 count; AudioBuffer channels[2];} buffer={
         2,{{1,n*4,left},{1,n*4,right}}
@@ -25,6 +25,15 @@ void measure(const char *name,unsigned n,unsigned voices=0){
                 auto *track=engine.voices[i];
                 track->sampler->stop();
                 for(unsigned v=0;v<voices;++v)track->sampler->midi(144,48,1,0);
+            }
+        }
+        if(midi){
+            auto token=input.sourceToken(0);
+            // Outside the playable key range. Exercise live routing and tape
+            // writes separately from the voice rendering in the full workload.
+            for(unsigned key=0;key<8;key++){
+                input.receive(0x20900040|(key<<8),0,token);
+                input.receive(0x20800000|(key<<8),0,token);
             }
         }
         ts.mSampleTime=frames.load();
@@ -46,7 +55,7 @@ void measure(const char *name,unsigned n,unsigned voices=0){
            times.end()-std::upper_bound(times.begin(),times.end(),budget));
 }
 
-void samples(){
+void samples(bool recording){
     for(unsigned i=0;i<32;++i){
         auto track=std::make_unique<Track>(engine.nextID++);
         track->sampler=std::make_unique<Sampler>();
@@ -55,6 +64,20 @@ void samples(){
     }
     for(unsigned n:{64u,128u,256u}){
         for(unsigned i=0;i<engine.voices.size();i++){engine.voices[i]->playing=false;engine.voices[i]->sampler->stop();}
+        if(recording){
+            for(unsigned i=0;i<32;i++)engine.voices[i]->armed=true;
+            engine.publishArms();
+            measure("monitor32",n,0,true);
+            TakeCapture capture;
+            assert(capture.tape.begin(rate,engine.transport.bpm(),0));
+            engine.capture=&capture;
+            measure("record32",n,0,true);
+            engine.capture=nullptr;
+            assert(!capture.failed&&capture.strikes==8*(trials+100)&&!input.drops);
+            assert(capture.tape.finish(capture.endFrame));
+            assert(capture.tape.count()==8*(trials+100));
+            continue;
+        }
         measure("idle",n);
         for(unsigned i=0;i<engine.voices.size();i++)engine.voices[i]->playing=true;
         measure("loops",n);
@@ -80,7 +103,8 @@ int main(int argc,char **argv){@autoreleasepool{
     engine.project=[RelayProject new];
     ring.configure(48000*30);
     puts("workload,frames,median_us,p99_us,max_us,budget_us,misses");
-    if(argc==1)samples();
+    if(argc==1)samples(false);
+    else if(argc==2&&!strcmp(argv[1],"--recording"))samples(true);
     else @try{
         for(int i=1;i<argc;++i)engine.addTrack(@(argv[i]),@"instrument");
         for(unsigned n:{64u,128u,256u})measure("idle-AUs",n);

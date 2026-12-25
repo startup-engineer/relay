@@ -6,9 +6,9 @@ The [milestones](https://github.com/startup-engineer/relay/milestones) track del
 
 ## Current position
 
-Through [PR #79](https://github.com/startup-engineer/relay/pull/79), Relay can arrange audio and MIDI, mix through inserts and returns, and edit, play and recall arrangement automation. The next proposed milestone is **recording and export**. The [implementation plan](PLAN.md) lists the order, parallel work and acceptance checks.
+Relay can arrange audio and MIDI, mix through inserts and returns, automate mixer and AU parameters, and [record linear MIDI takes](README.md#record-midi) on one or more tracks. The next proposed milestone is **audio input recording**. The [implementation plan](PLAN.md) lists the order, parallel work and acceptance checks.
 
-Recent stereo output capture is available today. Recording live inputs into editable clips, rendering a chosen range to stems and freezing tracks are still open.
+Recent stereo output capture is available. Recording microphone or line inputs into editable regions, rendering stems and freezing tracks remain open.
 
 ## Baseline
 
@@ -48,9 +48,9 @@ Gesture recording, curved segments, clip envelopes and broader parameter coverag
 
 ## 4. Recording and export
 
-Start with MIDI takes, then audio takes. Prototype offline rendering in parallel using the same timing and track IDs. Add reversible freeze after mix and stem export.
+MIDI arming, monitoring and linear recording have shipped. Next, record audio takes. Prototype offline rendering in parallel using the same timing and track IDs. Add reversible freeze after mix and stem export.
 
-- [Record MIDI and audio takes into the arrangement](https://github.com/startup-engineer/relay/issues/30)
+- [Recording into the arrangement — audio input remaining](https://github.com/startup-engineer/relay/issues/30)
 - [Render mixes and stems, freeze and unfreeze tracks](https://github.com/startup-engineer/relay/issues/31)
 
 ## 5. External collaboration
