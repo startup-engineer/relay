@@ -216,7 +216,9 @@ def run(op, args, client=None):
             result = exchange(q)
     if op == "list" and args and isinstance(result, list):
         result = [p for p in result if args[0].lower() in p["name"].lower()]
-    failed = isinstance(result, dict) and ("error" in result or result.get("status") in ("failed", "cancelled"))
+    # Device reads include a numeric AU render status even on a successful query.
+    failed = isinstance(result, dict) and (
+        isinstance(result.get("error"), str) or result.get("status") in ("failed", "cancelled"))
     if failed:
         if result.get("status") == "cancelled":
             result.update(code="cancelled", error="Presentation interrupted")
