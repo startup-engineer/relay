@@ -27,6 +27,8 @@ def measure(directory, project):
     }
     if project:
         lanes = run("lane-redraw", project)
+        for stage in ("read", "decode", "stage", "cold pages", "pages @2x", "install", "Uncached raster median"):
+            data[f"{stage} ms"] = number(rf"{stage} ([\d.]+)", lanes)
         data["first draw ms"] = number(r"first draw ([\d.]+)", lanes)
         data["cached p95 ms"] = number(r"p95 ([\d.]+)", lanes)
     return data

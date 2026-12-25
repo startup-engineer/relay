@@ -50,7 +50,14 @@ Desktop regression checks for shutdown and the track viewport
 
 ### Timeline redraws during playback
 
-Build with `make build/lane-redraw` and run `build/lane-redraw "/path/to/a.relayproject"` with a trusted local sample project. It skips plug-ins, forces a cold draw then 120 repaints of the same lanes at 1× into a bitmap, and reports median and p95 milliseconds. This isolates drawing cost from display refresh, gesture handling and hardware DSP. The engine regression test checks pixel reuse and invalidation on page, mute and edit changes.
+Build with `make build/lane-redraw` and run `build/lane-redraw "/path/to/a.relayproject"` with a trusted local sampler project at 44.1 kHz. Use the same test source on both revisions. Older harnesses bypassed region staging and may have measured a source preview instead of arranged clips.
+
+* Project read includes parsing and validation. Decode includes PCM conversion and building waveform indexes. The harness removes plug-in tracks before graph staging, so it never instantiates an AU. Use sampler-only fixtures to preserve solo and mute relationships.
+* Cold pages include process-first AppKit and font initialization. Pages @2x repeats the same offscreen preparation with warm frameworks and fresh images. Install measures graph publication into an empty engine, excluding live device handoff and UI attachment.
+* First draw at 1× builds tiles and composites them into a bitmap. Cached p95 covers 120 subsequent repaints. Uncached raster bypasses the tile cache and draws directly into the bitmap 11 times, reporting the median.
+* These are separate measurements. Do not add them to estimate time to first display. The CLI polls replies every 20 ms and `./relay wait` sleeps another 100 ms between pending responses. Measure wall time, UI frame gaps, plug-in work and overruns separately in a live test.
+
+The engine regression test checks pixel reuse and invalidation on page, mute and edit changes.
 
 For live validation, start playback with four tracks fitting the viewport and check that scrolling cannot bounce the list. On a taller project scroll through multiple rows. Check that meters continue updating, time stays aligned with the ruler, and the sampler retains its independent zoom.
 
