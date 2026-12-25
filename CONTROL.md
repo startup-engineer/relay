@@ -104,9 +104,12 @@ Use stable track IDs from `project` and absolute integer ticks (960 per quarter 
 | `range-state` | Read revision and rangeSelection (null when absent). Also available from project and ui state. |
 | `range-select REV PATCH` | Supply `{"tracks":["track-id"],"startTick":0,"endTick":3840,"gridTicks":240}`. Both ends snap to the optional grid, default 0 for exact timing. |
 | `range-preview REV PATCH` | Supply `{"selectionId":"…","destinationTick":3840}`. Destination defaults to the selection end. Returns destination bounds and proposed copy IDs keyed by track. |
+| `range-duplicate REV PATCH` | Same patch as preview. Commit all selected lanes together, return the copy IDs and select the destination with a fresh token. |
 | `range-clear REV SELECTION_ID` | Release the current time selection. |
 
-Read the returned `rangeSelection.selectionId` after selecting. Preview and clear compare both the document revision and this token because a gesture can replace the selection without editing the project. On conflict, read state again before deciding whether to retry.
+Read the returned `rangeSelection.selectionId` after selecting. Preview, duplicate and clear compare both the document revision and this token because a gesture can replace the selection without editing the project. On conflict, read state again before deciding whether to retry.
+
+Duplication preserves gaps, trims intersecting audio to the selection and requires whole placed MIDI clips. The destination must be empty across the selected lanes, including gaps. Repeating lane boundaries and full-source loops cannot be crossed. One project undo reverses the entire copy. The selection itself remains independent of undo.
 
 ## Arrangement history
 
