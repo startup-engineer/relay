@@ -25,40 +25,43 @@ static void restoreSample(HistoryEdit edit){
 static void restoreInstrument(HistoryEdit edit,MediaCompletion done){
  const auto revision=documentRevision;
  const double sampleRate=rate;
- NSDictionary *row=edit.entry[@"row"];
- using Pending=std::unique_ptr<Track>;
- loadMedia<Pending>(@"Restoring instrument…",^(Pending &track){
-  track=engine.prepareTrack(row,nullptr,sampleRate);
- },^(Pending &track){
+ struct Pending { NSDictionary *row=nil; std::unique_ptr<Track> track; };
+ loadMedia<Pending>(@"Restoring instrument…",^(Pending &job){
+  job.row=[NSPropertyListSerialization propertyListWithData:edit.entry[@"archive"] options:0 format:nil error:nil];
+  require([job.row isKindOfClass:NSDictionary.class],@"Invalid archived instrument");
+  job.track=engine.prepareTrack(job.row,nullptr,sampleRate);
+ },^(Pending &job){
   checkRevision(revision);
-  insertProjectTrack(row,std::move(track),edit);
+  insertProjectTrack(job.row,std::move(job.track),edit);
  },done);
 }
 
 static void removeProjectTrack(unsigned index,HistoryEdit edit){
  auto &voice=*engine.voices[index];
  NSDictionary *row=engine.trackDocument(index);
- if(!voice.sampler){
-  // A component can hand back mutable ClassInfo. Detach before disposal
-  // and reject malformed state while the original device is still live.
-  require([row[@"state"] isKindOfClass:NSDictionary.class],@"Invalid instrument snapshot");
-  row=CFBridgingRelease(CFPropertyListCreateDeepCopy(nullptr,(__bridge CFPropertyListRef)row,kCFPropertyListImmutable));
-  require(row!=nil,@"Cannot retain instrument snapshot");
- }
- NSMutableDictionary *inverse=[@{@"row":row,@"index":@(index),@"selected":engine.project.selected} mutableCopy];
+ NSMutableDictionary *inverse=[@{@"index":@(index),@"selected":engine.project.selected} mutableCopy];
+ NSData *archive=nil;
  NSMutableArray *assets=[NSMutableArray array];
  HistoryReplay replay=restoreInstrument;
  if(voice.sampler){
   replay=restoreSample;
+  inverse[@"row"]=row;
   inverse[@"primary"]=voice.primary;
   [assets addObject:voice.primary];
   if(voice.regions.sources){
    inverse[@"sources"]=voice.regions.sources;
    [assets addObjectsFromArray:voice.regions.sources.allValues];
   }
+ }else{
+  // Serialize once before removal. A component may return mutable ClassInfo.
+  // Charge the actual retained size and release all live plug-in objects.
+  require([row[@"state"] isKindOfClass:NSDictionary.class],@"Invalid instrument snapshot");
+  archive=[NSPropertyListSerialization dataWithPropertyList:row format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
+  require(archive.length,@"Cannot retain instrument snapshot");
+  inverse[@"archive"]=archive;
  }
  engine.removeTrack(index,edit.entry[@"selected"]);
  clearAudition();regionSelection=nil;clipCue={};clearRange();
- history.commit(edit,@"track",inverse,@"Removed track",replay,assets);
+ history.commit(edit,@"track",inverse,@"Removed track",replay,assets,archive.length);
  [studio refresh];
 }

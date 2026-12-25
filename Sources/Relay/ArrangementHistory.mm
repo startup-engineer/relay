@@ -20,6 +20,7 @@ using HistoryReplay=std::variant<HistoryApply,HistoryLoad>;
 @property(nonatomic,copy) NSDictionary *patch;
 @property(nonatomic,strong) NSObject *gesture;
 @property(nonatomic,copy) NSArray<RegionAsset*> *assets;
+@property(nonatomic) size_t archiveBytes;
 @end
 @implementation HistoryAction
 @end
@@ -33,6 +34,7 @@ struct ArrangementHistory {
  NSCountedSet *retained=[NSCountedSet set];
 
  void remove(Stack *stack,NSUInteger i){
+  mediaBytes-=stack[i].archiveBytes;
   for(RegionAsset *asset in stack[i].assets){
    [retained removeObject:asset];
    if(![retained countForObject:asset])mediaBytes-=asset.storageBytes;
@@ -49,7 +51,7 @@ struct ArrangementHistory {
   clear(redo);saved=-1;
  }
  void commit(HistoryEdit edit,NSString *kind,NSDictionary *patch,NSString *message,
-             HistoryReplay replay,NSArray<RegionAsset*> *assets=nil){
+             HistoryReplay replay,NSArray<RegionAsset*> *assets=nil,size_t archiveBytes=0){
   // Each drag has a unique identity. An intervening edit, replay or save
   // ends the group. Every live update still advances the conflict revision.
   if(edit.gesture&&undo.lastObject.gesture==edit.gesture&&!redo.count&&saved!=NSInteger(undo.count)){
@@ -70,6 +72,7 @@ struct ArrangementHistory {
    if(saved>NSInteger(undo.count))saved=-1;
    clear(redo);
   }
+  action.archiveBytes=archiveBytes;mediaBytes+=archiveBytes;
   for(RegionAsset *asset in action.assets){
    if(![retained countForObject:asset])mediaBytes+=asset.storageBytes;
    [retained addObject:asset];

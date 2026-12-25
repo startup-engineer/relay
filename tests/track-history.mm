@@ -69,7 +69,9 @@ static void checkMissingInstrument(){
  success(remove);
  auto saved=engine.project.document;
  auto action=history.undo.lastObject;
- assert([action.patch[@"row"][@"state"][@"marker"] isEqual:@42]);
+ NSData *archive=action.patch[@"archive"];
+ NSDictionary *savedRow=[NSPropertyListSerialization propertyListWithData:archive options:0 format:nil error:nil];
+ assert(history.mediaBytes==archive.length&&[savedRow[@"state"][@"marker"] isEqual:@42]);
  auto rev=revision();
  auto pending=beginOperation(@{@"op":@"project-undo",@"revision":rev,@"client":@"test"});
  rejected(@{@"op":@"project-undo",@"revision":rev},@"busy");
