@@ -27,6 +27,12 @@ The AU host discovers eligible global parameters from the installed component. B
 
 To add a target, define stable identity and native range, expose discovery and readback, validate persisted references, and bind a bounded render operation. Include a manual base, undo, target removal and save/reopen tests. Controls that allocate or rebuild a graph need an explicit safe execution strategy before exposure.
 
+## Delivery and follow-up
+
+[Issue #29](https://github.com/startup-engineer/relay/issues/29) shipped in four steps. [Curves](https://github.com/startup-engineer/relay/pull/76) established timing and identity. [Project and control](https://github.com/startup-engineer/relay/pull/77) added validation, persistence and history. [Playback](https://github.com/startup-engineer/relay/pull/78) bound mixer and AU targets. [The editor](https://github.com/startup-engineer/relay/pull/79) added desktop gestures and agent-controlled lane display.
+
+For gesture recording, reuse the [planned timestamped take workflow](../PLAN.md#1-record-midi-takes). Decide how a pass preserves existing points outside the recorded interval before enabling writes. Test overrides, discontinuities at punch boundaries, loop passes and undo. Treat tempo separately because it changes the clock that evaluates every lane.
+
 ## Regression checks
 
 Run `make test RELAY_NO_HOST=1` alongside a session. This skips the standalone host. Rust curve tests cover irregular blocks, seeks and wraps. Engine fixtures exercise delayed sends, impulses and 125 simultaneous lanes. Apple Delay tests cover offline audio, base restoration and recall when available. Desktop tests exercise gestures, concurrent edits and rendering a small window into a large lane.

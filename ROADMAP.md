@@ -4,6 +4,12 @@ Relay is a native macOS production environment that producers and external agent
 
 The [milestones](https://github.com/startup-engineer/relay/milestones) track delivery. The order below is a recommendation. Each issue specifies acceptance criteria and dependencies. The [desktop guide](README.md) and [control reference](CONTROL.md) describe what works today.
 
+## Current position
+
+Through [PR #79](https://github.com/startup-engineer/relay/pull/79), Relay can arrange audio and MIDI, mix through inserts and returns, and edit, play and recall arrangement automation. The next proposed milestone is **recording and export**. The [implementation plan](PLAN.md) lists the order, parallel work and acceptance checks.
+
+Recent stereo output capture is available today. Recording live inputs into editable clips, rendering a chosen range to stems and freezing tracks are still open.
+
 ## Baseline
 
 - The Rust desktop engine owns transport, sequencing and graph lifecycle. The Objective-C++ host connects AppKit, Core Audio, MIDI and AUv2 instruments. Rust is the sole engine for the desktop, standalone host and benchmarks.
@@ -19,11 +25,11 @@ The [milestones](https://github.com/startup-engineer/relay/milestones) track del
 - [Shared history](CONTROL.md#arrangement-history) covers regions, MIDI, colors, mixer and sampler edits, tempo, AU parameter writes, track creation and removal, renaming and track order. A fader drag is one action. Undo and redo share a 32-action limit and a 256 MiB budget for retained samples, region sources and AU track archives.
 - [Multitrack ranges](https://github.com/startup-engineer/relay/issues/25) support snapped or free selection, mixed audio and MIDI duplication in one undo step, and transient loop audition. Desktop and [agent actions](CONTROL.md#multitrack-time-ranges) share validation and playback publication.
 
-### Next
+### Remaining history work
 
 1. [Project-wide undo and redo](https://github.com/startup-engineer/relay/issues/26). Native editor gestures and full preset replacement still need a safe replay policy. Verify that recall cannot overwrite intervening edits.
 
-The [arrangement edit contract](docs/arrangement-edits.md) describes how both efforts share validation and playback publication.
+The [arrangement edit contract](docs/arrangement-edits.md) describes the validation and publication rules for future edits.
 
 ## 2. Device chains and routing
 
@@ -34,11 +40,15 @@ Shipped in version 5. See the [device-chain implementation](docs/device-chains.m
 
 ## 3. Automation
 
-The [automation editor and playback engine](docs/automation.md) support mixer and exposed AU lanes, agent edits, undo and project recall. Future work includes gesture recording, curved segments and additional safe targets.
+Shipped in project format 6. The [automation editor and playback engine](docs/automation.md) support gain, pan, mute, sends and eligible AU instrument and insert parameters. The desktop and external agents share revision checks, undo and project recall. Projects without automation retain their minimum required format.
+
+Gesture recording, curved segments, clip envelopes and broader parameter coverage remain open. Each new target needs a stable address, safe playback and verifiable readback.
 
 - [Editable automation lanes for mix and device parameters](https://github.com/startup-engineer/relay/issues/29)
 
 ## 4. Recording and export
+
+Start with MIDI takes, then audio takes. Prototype offline rendering in parallel using the same timing and track IDs. Add reversible freeze after mix and stem export.
 
 - [Record MIDI and audio takes into the arrangement](https://github.com/startup-engineer/relay/issues/30)
 - [Render mixes and stems, freeze and unfreeze tracks](https://github.com/startup-engineer/relay/issues/31)
