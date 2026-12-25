@@ -18,9 +18,12 @@ struct Track {
  Instrument instrument;
  NSWindow *window=nil;
  MidiEndpoint port;
- explicit Track(uint64_t id):port(id){}
+ // The graph and a staged history restore can share immutable decoded buffers.
+ // Render borrows the C++ reference without touching ARC.
+ RegionAsset *const primary;
+ SampleData &sample;
+ explicit Track(uint64_t id,RegionAsset *asset=nil):port(id),primary(asset?:[RegionAsset new]),sample(primary->sample){}
  MixChannel mix;
- SampleData sample;
  RegionSchedule regions;
  SliceMap slices; // main thread only
  uint64_t laneRevision=0; // main-thread clip and slice edits only
@@ -229,14 +232,14 @@ void setBpm(unsigned bpm){
  project.bpm=bpm;
 }
 // Preparation can overlap playback. Only the ID allocator is shared.
-std::unique_ptr<Track> prepareTrack(NSDictionary *t,SampleData *prepared=nullptr,double sampleRate=rate){
- auto v=std::make_unique<Track>(nextID++);syncMix(*v,t);
+std::unique_ptr<Track> prepareTrack(NSDictionary *t,SampleData *prepared=nullptr,double sampleRate=rate,RegionAsset *primary=nil){
+ auto v=std::make_unique<Track>(nextID++,primary);syncMix(*v,t);
  if(t[@"clip"]){
   Clip clip;require(decodeClip(t[@"clip"],clip),@"Invalid clip");
   v->player.publish(clip);
  }
  if([t[@"kind"] isEqual:@"sample"]){
-  v->sample=prepared?std::move(*prepared):decodeSample(t[@"source"],sampleRate);
+  if(!primary)v->sample=prepared?std::move(*prepared):decodeSample(t[@"source"],sampleRate);
   v->sampler=std::make_unique<Sampler>();
   SliceMap map;
   if(t[@"cuts"]){
@@ -278,18 +281,23 @@ void appendTrack(NSDictionary *t,std::unique_ptr<Track> v){
  require([project append:t],@"Invalid track");
  voices.append(std::move(v));focusTrack();
 }
+// Project save and track removal both need current AU state, including edits
+// made directly in a plug-in editor since the last project read.
+NSDictionary *trackDocument(unsigned i){
+ auto row=project.tracks[i];
+ if(voices[i]->sampler)return row;
+ auto &au=voices[i]->instrument;
+ NSMutableDictionary *t=[row mutableCopy];
+ t[@"state"]=au.snapshot();
+ NSMutableDictionary *values=[NSMutableDictionary dictionary];
+ for(NSString *k in au.edits)values[k]=@(au.get(k.intValue));
+ t[@"overrides"]=[values copy];
+ return [t copy];
+}
 NSData *projectData(){
-  // AU state belongs to the plug-in. Capture into a detached save snapshot.
   NSMutableDictionary *doc=[project.document mutableCopy];
-  NSMutableArray *rows=[project.tracks mutableCopy];
-  for(unsigned i=0;i<voices.size();i++){
-   if(voices[i]->sampler)continue;
-   auto &au=voices[i]->instrument;
-   NSMutableDictionary *t=[rows[i] mutableCopy];t[@"state"]=au.snapshot();
-   NSMutableDictionary *values=[NSMutableDictionary dictionary];
-   for(NSString *k in au.edits)values[k]=@(au.get(k.intValue));
-   t[@"overrides"]=values;rows[i]=t;
-  }
+  NSMutableArray *rows=[NSMutableArray arrayWithCapacity:voices.size()];
+  for(unsigned i=0;i<voices.size();i++)[rows addObject:trackDocument(i)];
   doc[@"tracks"]=rows;
   NSError *err=nil;
   NSData *data=[NSPropertyListSerialization dataWithPropertyList:doc format:NSPropertyListBinaryFormat_v1_0 options:0 error:&err];
@@ -355,15 +363,36 @@ void moveTrack(unsigned from,unsigned to){
   voices.move(from,to);
  });
 }
-void removeTrack(NSInteger i){
-  require(i>=0&&i<voices.size(),@"Unknown track");
-  std::unique_ptr<Track> retired;
-  publishGraph([&]{
-   if(i==selected())input.selected=0;
-   [project remove:unsigned(i)];
-   retired=voices.remove(unsigned(i));
-   focusTrack();
-  });
+// Prepare the document separately so a validation or output-stop failure
+// never leaves the Rust graph and project at different revisions.
+void restoreTrack(NSDictionary *row,unsigned index,NSString *selection,std::unique_ptr<Track> track){
+ require(track&&index<=voices.size(),@"Invalid restored track");
+ RelayProject *old __attribute__((objc_precise_lifetime))=project;
+ auto next=[old draft];
+ require([next append:row],@"Invalid restored track document");
+ unsigned last=voices.size();
+ if(index!=last)[next move:last to:index];
+ next.selected=selection;
+ publishGraph([&]{
+  voices.append(std::move(track));
+  if(index!=last)voices.move(last,index);
+  project=next;
+  focusTrack();
+ });
+}
+void removeTrack(NSInteger i,NSString *selection=nil){
+ require(i>=0&&i<voices.size(),@"Unknown track");
+ RelayProject *old __attribute__((objc_precise_lifetime))=project;
+ auto next=[old draft];
+ [next remove:unsigned(i)];
+ if(selection)next.selected=selection;
+ std::unique_ptr<Track> retired;
+ publishGraph([&]{
+  if(i==selected())input.selected=0;
+  retired=voices.remove(unsigned(i));
+  project=next;
+  focusTrack();
+ });
 }
 };
 static Engine engine;

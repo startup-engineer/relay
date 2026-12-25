@@ -9,12 +9,16 @@ struct HistoryEdit {
 
 // Each domain supplies a non-capturing replay function. Only immutable input
 // and explicit shared asset references survive a commit, never UI or DSP objects.
-using HistoryReplay=void(*)(HistoryEdit);
-@interface HistoryAction : NSObject
+#include <variant>
+using HistoryApply=void(*)(HistoryEdit);
+using HistoryLoad=void(*)(HistoryEdit,void (^)(NSException *));
+using HistoryReplay=std::variant<HistoryApply,HistoryLoad>;
+@interface HistoryAction : NSObject {
+ @public HistoryReplay replay;
+}
 @property(nonatomic,copy) NSString *kind,*client;
 @property(nonatomic,copy) NSDictionary *patch;
 @property(nonatomic,strong) NSObject *gesture;
-@property(nonatomic) HistoryReplay replay;
 @property(nonatomic,copy) NSArray<RegionAsset*> *assets;
 @end
 @implementation HistoryAction
@@ -55,7 +59,7 @@ struct ArrangementHistory {
   HistoryAction *action=[HistoryAction new];
   action.gesture=edit.gesture;
   action.kind=kind;action.client=edit.client;action.patch=patch;
-  action.replay=replay;action.assets=assets;
+  action->replay=replay;action.assets=assets;
   Stack *destination=undo;
   if(edit.entry){
    Stack *source=edit.redo?redo:undo;

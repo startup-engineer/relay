@@ -89,8 +89,8 @@ static NSDictionary *lastExternalAction();
  double nextMeterUpdate;
 }
 -(void)refresh;
--(void)importSample:(NSString*)path completion:(MediaCompletion)done;
--(void)importInstrument:(NSString*)source completion:(MediaCompletion)done;
+-(void)importSample:(NSString*)path client:(NSString*)client completion:(MediaCompletion)done;
+-(void)importInstrument:(NSString*)source client:(NSString*)client completion:(MediaCompletion)done;
 -(void)importProject:(NSString*)path completion:(MediaCompletion)done;
 -(void)focusRow:(NSInteger)index;
 -(BOOL)saveAs:(id)sender;
@@ -301,7 +301,7 @@ static void redrawTheme(NSView *view){
  [a addButtonWithTitle:@"Cancel"];[a addButtonWithTitle:@"Remove"];
  if([a runModal]!=NSAlertSecondButtonReturn)return;
  @try{
-  engine.removeTrack(i);clearAudition();history.reset();regionSelection=nil;clipCue={};clearRange();[self refresh];changed(@"Track removed");
+  removeProjectTrack(unsigned(i),{});
  }@catch(NSException *e){alert(e.reason);}
 }
 -(void)followTimeline:(id)sender{
@@ -338,21 +338,21 @@ static void redrawTheme(NSView *view){
 -(void)toggle:(NSButton*)b{
  applyMix(b.tag/2,@{(b.tag%2?@"solo":@"mute"):@(b.state==NSControlStateValueOn)},{});
 }
--(void)importSample:(NSString*)path completion:(MediaCompletion)done{
+-(void)importSample:(NSString*)path client:(NSString*)client completion:(MediaCompletion)done{
  const double sampleRate=rate;
  const auto revision=documentRevision;
  loadMedia<SampleData>(@"Loading sample…",^(SampleData &sample){
   sample=decodeSample(path,sampleRate);
  },^(SampleData &sample){
   if(done)checkRevision(revision);
-  engine.addTrack(path,@"sample",&sample);
-  changed([@"Added   /   " stringByAppendingString:path.lastPathComponent]);[self refresh];
+  auto row=[RelayProject newTrack:path kind:@"sample"];
+  insertProjectTrack(row,engine.prepareTrack(row,&sample),{client});
  },done);
 }
 -(void)addSample:(id)sender{
- chooseFile(@"sample",^(NSString *path){[self importSample:path completion:nil];});
+ chooseFile(@"sample",^(NSString *path){[self importSample:path client:nil completion:nil];});
 }
--(void)importInstrument:(NSString*)source completion:(MediaCompletion)done{
+-(void)importInstrument:(NSString*)source client:(NSString*)client completion:(MediaCompletion)done{
  const auto revision=documentRevision;
  const double sampleRate=rate;
  auto row=[RelayProject newTrack:source kind:@"instrument"];
@@ -361,14 +361,13 @@ static void redrawTheme(NSView *view){
   track=engine.prepareTrack(row,nullptr,sampleRate);
  },^(PendingTrack &track){
   checkRevision(revision);
-  engine.appendTrack(row,std::move(track));
-  changed([@"Added   /   " stringByAppendingString:source.lastPathComponent]);[self refresh];
+  insertProjectTrack(row,std::move(track),{client});
  },done);
 }
 -(void)addInstrument:(id)sender{
  NSString *source=picker.titleOfSelectedItem;
  if(!source)return;
- @try{[self importInstrument:source completion:nil];}
+ @try{[self importInstrument:source client:nil completion:nil];}
  @catch(NSException *e){alert(e.reason);}
 }
 -(BOOL)write:(NSString*)path{

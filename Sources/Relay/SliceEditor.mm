@@ -5,7 +5,7 @@ static NSString *noteName(unsigned key){
 }
 
 static bool commitSampler(unsigned i,NSDictionary *values,HistoryEdit edit);
-static void replayEdit(bool redo,NSString *kind);
+static NSDictionary *replayEdit(bool redo,NSString *kind=nil,NSString *client=nil);
 
 @interface SliceEditor : Canvas {
  uint64_t trackID;
