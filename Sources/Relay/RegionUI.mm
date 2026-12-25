@@ -112,8 +112,14 @@ static double laneHeight(unsigned i){
   NSMenu *menu=colorMenu(track,nil,true);
   [self addMidiActions:menu at:point];return menu;
  }
+ bool lane=engine.voices[_index]->audioLane;
+ if(!header)header=@{@"sampleRate":@(lround(rate)),@"loopFrames":@(lround(rate)*MediaLimits::arrangementSeconds)};
  unsigned at=0;int edge=0;uint64_t repeat=0;
  auto r=[self hitRegion:point frame:&at edge:&edge repeat:&repeat];
+ if(!t[@"regions"]){
+  double frame=(point.x+_first*NSWidth(self.bounds)/_duration)*[self framesPerPoint];
+  at=regionFrame(lround(std::max(0.,frame)),rate,[header[@"sampleRate"] doubleValue]);
+ }
  at=snapFrame(at,event.modifierFlags&NSEventModifierFlagOption?0:240,header,engine.project.bpm);
  selectRegion(r?@{@"track":track,@"region":r[@"id"]}:nil,repeat);
  NSMenu *menu=colorMenu(track,r[@"id"],!r&&!t[@"regions"]);
@@ -135,21 +141,21 @@ static double laneHeight(unsigned i){
   item(@"Delete Region",@{@"action":@"delete",@"track":track,@"region":r[@"id"]});
  }else{
   unsigned length=regionFrame(engine.voices[_index]->length(),rate,header?[header[@"sampleRate"] doubleValue]:rate);
-  unsigned end=loop?:length;
+  unsigned end=loop?:[header[@"loopFrames"] unsignedIntValue];
   for(NSDictionary *other in t[@"regions"]){
    unsigned start=[other[@"startFrame"] unsignedIntValue];
    if(start>=at){end=start;break;}
   }
   if(end>at)item(t[@"regions"]?@"Place Audio File Here…":@"Create Region from Audio File…",
                   @{@"action":@"file",@"track":track,@"startFrame":@(at)});
-  if(end>at)item(t[@"regions"]?@"Place Source Here":@"Convert to Audio Region",
+  if(!lane&&end>at)item(t[@"regions"]?@"Place Source Here":@"Convert to Audio Region",
        @{@"action":@"add",@"name":t[@"name"],@"track":track,@"startFrame":@(at),@"lengthFrames":@(std::min(length,end-at))});
  }
  if(t[@"regions"]){
   [menu addItem:NSMenuItem.separatorItem];
-  item(@"Clear Regions and Return to Sampler",@{@"action":@"detach",@"track":track});
+  item(lane?@"Clear Audio Regions":@"Clear Regions and Return to Sampler",@{@"action":@"detach",@"track":track});
  }
- [self addMidiActions:menu at:point];
+ if(!lane)[self addMidiActions:menu at:point];
  return menu;
 }
 -(void)regionAction:(NSMenuItem*)sender{

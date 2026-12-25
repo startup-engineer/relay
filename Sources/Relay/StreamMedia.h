@@ -1,4 +1,5 @@
 #pragma once
+#include "MediaLimits.h"
 #import <AudioToolbox/AudioToolbox.h>
 #import <Foundation/Foundation.h>
 #include <algorithm>
@@ -24,11 +25,7 @@ struct StreamMedia {
  static std::unique_ptr<StreamMedia> open(NSString *path,double rate){
   require(rate>=8000&&rate<=192000,@"Unsupported playback rate");
   auto media=std::make_unique<StreamMedia>();
-  media->fd=::open(path.fileSystemRepresentation,O_RDONLY|O_CLOEXEC|O_NONBLOCK);
-  require(media->fd>=0,@"Open audio source");
-  struct stat info{};
-  require(!fstat(media->fd,&info)&&S_ISREG(info.st_mode)&&info.st_size>0,@"Expected an audio file");
-  auto wave=media->inspectWave(info.st_size);
+  auto wave=media->inspect(path);
   if(wave.rate){
    if(!streamed(wave.frames,wave.rate))return nullptr;
    if(wave.rate==rate){
@@ -43,11 +40,27 @@ struct StreamMedia {
   return media;
  }
 
+ // Legacy stem imports also expose a playable sampler. Keep it for stems
+ // that fit, and route longer files through an arrangement-only lane.
+ static bool exceedsSampler(NSString *path){
+  StreamMedia probe;
+  auto wave=probe.inspect(path);
+  if(wave.rate)return wave.frames>uint64_t(wave.rate)*MediaLimits::samplerSeconds;
+  return probe.decode(path,0,Mode::InspectSampler);
+ }
+
 private:
  struct Wave {uint64_t offset=0,frames=0;unsigned rate=0;};
+ Wave inspect(NSString *path){
+  fd=::open(path.fileSystemRepresentation,O_RDONLY|O_CLOEXEC|O_NONBLOCK);
+  require(fd>=0,@"Open audio source");
+  struct stat info{};
+  require(!fstat(fd,&info)&&S_ISREG(info.st_mode)&&info.st_size>0,@"Expected an audio file");
+  return inspectWave(info.st_size);
+ }
  static bool streamed(uint64_t count,double hz){
-  require(hz>0&&std::isfinite(hz)&&count<=hz*3600,@"Audio source exceeds one hour");
-  return count>hz*30;
+  require(hz>0&&std::isfinite(hz)&&count<=hz*MediaLimits::arrangementSeconds,@"Audio source exceeds one hour");
+  return count>hz*MediaLimits::residentRegionSeconds;
  }
  static bool readAt(int file,void *buffer,size_t bytes,uint64_t at){
   auto dst=static_cast<char *>(buffer);
@@ -130,7 +143,7 @@ private:
    AudioBufferList output={1,{{2,sizeof(buffer),buffer}}};
    next(output,n);
    if(!n)break;
-   require(n<=4096&&frames+n<=rate*3600,@"Audio source exceeds one hour");
+   require(n<=4096&&frames+n<=rate*MediaLimits::arrangementSeconds,@"Audio source exceeds one hour");
    const char *p=reinterpret_cast<const char *>(buffer);
    size_t remaining=size_t(n)*8;
    while(remaining){
@@ -142,7 +155,8 @@ private:
    frames+=n;
   }
  }
- bool decode(NSString *path,double rate){
+ enum class Mode { Prepare, InspectSampler };
+ bool decode(NSString *path,double rate,Mode mode=Mode::Prepare){
   ::close(fd);fd=-1;
   ExtAudioFileRef file=nullptr;
   check(ExtAudioFileOpenURL((__bridge CFURLRef)[NSURL fileURLWithPath:path],&file),@"Open audio stream");
@@ -152,8 +166,9 @@ private:
    check(ExtAudioFileGetProperty(file,kExtAudioFileProperty_FileDataFormat,&bytes,&original),@"Read audio format");
    SInt64 length=0;
    bytes=sizeof(length);
-   if(!ExtAudioFileGetProperty(file,kExtAudioFileProperty_FileLengthFrames,&bytes,&length)&&length>0&&
-      !streamed(length,original.mSampleRate))return false;
+   bool known=!ExtAudioFileGetProperty(file,kExtAudioFileProperty_FileLengthFrames,&bytes,&length)&&length>0;
+   if(mode==Mode::InspectSampler)return !known||length>original.mSampleRate*MediaLimits::samplerSeconds;
+   if(known&&!streamed(length,original.mSampleRate))return false;
    auto client=format(rate);
    check(ExtAudioFileSetProperty(file,kExtAudioFileProperty_ClientDataFormat,sizeof(client),&client),@"Set audio format");
    convert(rate,[&](AudioBufferList &out,UInt32 &count){

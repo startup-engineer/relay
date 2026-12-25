@@ -1,4 +1,5 @@
 #pragma once
+#include "MediaLimits.h"
 #include "AudioWriter.h"
 #include <array>
 #include <atomic>
@@ -45,7 +46,7 @@ struct AudioPass {
   if(!s.writer.start(path,hz))return false;
   s.feed=feed;
   ++count;
-  limit=uint64_t(hz)*120;
+  limit=uint64_t(hz)*MediaLimits::arrangementSeconds;
   return true;
  }
  void render(const Transport::Plan &plan,unsigned n,InputPair input,unsigned latency,InputPair mix)noexcept{
@@ -54,6 +55,10 @@ struct AudioPass {
   if(!previous){
    if(stopping){drained=true;return;}
    start=plan.block.start;
+   if(!loopEnd){
+    if(start>=limit){failed=true;return;}
+    limit-=start;
+   }
    lag=latency;
    for(unsigned i=0;i<count;i++)if(streams[i].feed!=AudioFeed::Master)streams[i].skip=lag;
   }

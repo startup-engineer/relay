@@ -1,4 +1,5 @@
 #pragma once
+#include "MediaLimits.h"
 #include "StreamWaveform.h"
 #include <atomic>
 #include <vector>
@@ -41,12 +42,12 @@ static SampleData decodeSample(NSString *path,double sampleRate){
   SInt64 length=0;
   UInt32 size=sizeof(length);
   if(!ExtAudioFileGetProperty(file,kExtAudioFileProperty_FileLengthFrames,&size,&length)
-     &&length>0&&length<=sampleRate*120)v.pcm.reserve(2*length);
+     &&length>0&&length<=sampleRate*MediaLimits::samplerSeconds)v.pcm.reserve(2*length);
   for(;;){
    UInt32 n=4096;float buf[8192];AudioBufferList data={1,{{2,sizeof(buf),buf}}};
    check(ExtAudioFileRead(file,&n,&data),@"Read sample");
    if(!n)break;
-   require(v.pcm.size()+2*n<=sampleRate*240,@"Choose a sample under two minutes");
+   require(v.pcm.size()+2*n<=sampleRate*2*MediaLimits::samplerSeconds,@"Use an audio track for files over two minutes");
    v.pcm.insert(v.pcm.end(),buf,buf+2*n);
   }
   require(!v.pcm.empty(),@"Empty sample");

@@ -328,5 +328,44 @@ static void checkAudioRecording(NSString *dir,NSString *sample){
  arm(a);
  auto failure=finishOperation(beginOperation(cmd(@"record-start")),false);
  assert([failure[@"code"] isEqual:@"audio_unavailable"]&&!recording);
+ // Drive the real writer faster than wall time, allowing the disk thread to drain.
+ success(@{@"op":@"audio-route",@"revision":revision(),@"track":a,@"source":@"resample",@"monitor":@"off"});
+ success(@{@"op":@"track-mix",@"revision":revision(),@"track":a,@"solo":@NO});
+ engine.voices[0]->sample.pcm[24]=.5f;
+ engine.voices[0]->sample.pcm[25]=-.25f;
+ success(@{@"op":@"seek",@"tick":@0});
+ unsigned hz=unsigned(rate);
+ async(@"record-start");
+ for(unsigned i=0;i<(hz*123+511)/512;i++){
+  render();
+  if(i%96==95)usleep(12000);
+ }
+ async(@"record-stop");
+ success(@{@"op":@"pause"});
+ assert([success(@{@"op":@"record-take"})[@"take"][@"frames"] unsignedIntValue]>=123*hz);
+ NSDictionary *row=trackState(a);
+ NSString *longPath=row[@"regions"][0][@"source"];
+ assert([row[@"streams"][longPath][@"direct"] boolValue]);
+ NSDictionary *stem=@{@"id":@"long",@"name":@"Long",@"source":longPath,@"gain":@1,@"pan":@0,@"mute":@NO,@"solo":@NO,
+  @"regions":@[@{@"startTick":@0,@"durationTicks":@1920,@"startFrame":@0,@"lengthFrames":@(hz),@"sourceOffsetFrames":@(121*hz)}]};
+ NSDictionary *doc=@{@"sampleRate":@(hz),@"bpm":@120,@"ppq":@960,@"loopTicks":@1920,@"loopFrames":@(hz),@"tracks":@[stem]};
+ auto imported=importRegions([NSJSONSerialization dataWithJSONObject:doc options:0 error:nil]);
+ assert([imported.tracks[0][@"source"] isEqual:audioLaneSource]);
+ assert([imported.tracks[0][@"regions"][0][@"source"] isEqual:longPath]);
+ success(@{@"op":@"regions-edit",@"revision":revision(),@"edits":@[
+   @{@"action":@"split",@"track":a,@"region":row[@"regions"][0][@"id"],@"atFrame":@(hz*121)}]});
+ success(cmd(@"project-undo"));
+ success(cmd(@"project-redo"));
+ async(@"project-save");
+ finishOperation(beginOperation(@{@"op":@"project-open",@"path":path,@"revision":revision(),@"discard":@YES}));
+ assert([trackState(a)[@"regions"][1][@"sourceOffsetFrames"] unsignedIntValue]==121*hz);
+ success(@{@"op":@"track-mix",@"track":a,@"solo":@YES,@"gain":@1,@"revision":revision()});
+ assert(engine.transport.playFrom(121*hz));
+ auto played=render();
+ for(int i=0;i<100&&played.first==0;i++){usleep(1000);played=render();}
+ assert(played==transient);
+ assert([trackState(a)[@"streams"][longPath][@"misses"] intValue]==0);
+ success(@{@"op":@"stop"});
+ puts("PASS: 123-second take, split beyond two minutes, undo, redo, save, reopen and streamed stereo replay");
  puts("PASS: audio lane routing, recording, shared resampling, cancellation, multitrack undo, save, reopen and disabled input");
 }

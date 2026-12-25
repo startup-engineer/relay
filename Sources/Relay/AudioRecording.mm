@@ -28,8 +28,8 @@ static void startAudio(NSDictionary *q,NSString *client,MediaCompletion done){
  if(auditionLoop){
   pass->loopStart=clock.frame([auditionLoop[@"startTick"] unsignedIntValue]);
   pass->loopEnd=clock.frame([auditionLoop[@"endTick"] unsignedIntValue]);
-  require(pass->loopEnd<=rate*3600,@"Loop exceeds the audio arrangement");
- }else require(engine.transport.position()<rate*3600,@"Move the playhead inside the first hour");
+  require(pass->loopEnd<=rate*MediaLimits::arrangementSeconds,@"Loop exceeds the audio arrangement");
+ }else require(engine.transport.position()<rate*MediaLimits::arrangementSeconds,@"Move the playhead inside the first hour");
  NSString *folder=currentPath.length?[currentPath.stringByDeletingPathExtension stringByAppendingString:@" Media"]:
   [NSHomeDirectory() stringByAppendingPathComponent:@"Music/Relay"];
  folder=[folder stringByAppendingPathComponent:@"Recorded"];
@@ -183,5 +183,5 @@ static void pollAudioInput(){
  }
  if(!recording||!recording->audio||recording->working||!engine.audioPass)return;
  auto &p=*recording->audio;
- if(p.failed||p.length.load()>=p.limit)stopRecordingForTransport(RelayKey::Record);
+ if(p.failed||p.drained)stopRecordingForTransport(RelayKey::Record);
 }
