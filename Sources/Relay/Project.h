@@ -188,6 +188,7 @@ static bool validRow(NSDictionary *t,Clip &schedule,bool keepClip=false,bool kee
  _tracks=[next copy];
 }
 -(NSNumber *)formatVersion{
+ for(NSDictionary *track in _tracks)if(track[@"inserts"])return @5;
  for(NSDictionary *track in _tracks){
   if(track[@"clip"][@"placements"])return @4;
   for(NSDictionary *region in track[@"regions"])if(region[@"source"])return @4;
@@ -200,10 +201,10 @@ static bool validRow(NSDictionary *t,Clip &schedule,bool keepClip=false,bool kee
  return [doc copy];
 }
 +(instancetype)read:(NSDictionary *)doc {
- if(![doc isKindOfClass:NSDictionary.class]||!integerIn(doc[@"version"],1,4)||
+ if(![doc isKindOfClass:NSDictionary.class]||!integerIn(doc[@"version"],1,5)||
     ![doc[@"tracks"] isKindOfClass:NSArray.class]||[doc[@"tracks"] count]>32)return nil;
  RelayProject *p=[self new];
- if([doc[@"version"] intValue]==3||([doc[@"version"] intValue]==4&&doc[@"arrangement"])){
+ if([doc[@"version"] intValue]==3||([doc[@"version"] intValue]>=4&&doc[@"arrangement"])){
   if(![doc[@"arrangement"] isKindOfClass:NSDictionary.class])return nil;
   p.arrangement=doc[@"arrangement"];
  }else if(doc[@"arrangement"])return nil;
@@ -212,7 +213,7 @@ static bool validRow(NSDictionary *t,Clip &schedule,bool keepClip=false,bool kee
   p.bpm=[doc[@"bpm"] unsignedIntValue];
  }
  for(NSDictionary *t in doc[@"tracks"])if(![p append:t]||(t[@"regions"]&&!p.arrangement))return nil;
- if([doc[@"version"] intValue]<4&&[p.formatVersion intValue]==4)return nil;
+ if([p.formatVersion intValue]>=4&&[doc[@"version"] intValue]<[p.formatVersion intValue])return nil;
  if(p.tracks.count?![[p.tracks valueForKey:@"id"] containsObject:doc[@"selected"]]:![@"" isEqual:doc[@"selected"]])return nil;
  p.selected=doc[@"selected"];return p;
 }

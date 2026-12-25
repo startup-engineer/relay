@@ -1,8 +1,38 @@
 #import "../Sources/Relay/Project.h"
 #include <cassert>
+#include "../Sources/Relay/InsertEdit.h"
 #include <chrono>
 
+static void checkInserts(){
+ RelayProject *p=[RelayProject new];
+ [p add:@"a" kind:@"instrument"];[p add:@"b" kind:@"sample"];
+ auto device=[](){return @{@"id":NSUUID.UUID.UUIDString,@"type":@0x61756678,@"subtype":@42,
+   @"manufacturer":@1,@"name":@"Filter",@"bypass":@NO,@"state":@{@"data":[NSData data]}};};
+ auto a=device(),b=device();
+ assert(([p update:0 values:@{@"inserts":@[a,b]}]));
+ auto moved=planInsert(@[a,b],@"move",a[@"id"],@{@"index":@1});
+ auto bypass=planInsert(moved.order,@"bypass",a[@"id"],@{@"bypass":@YES});
+ auto restored=planInsert(bypass.order,bypass.inverse[@"action"],a[@"id"],bypass.inverse);
+ assert([restored.order isEqual:moved.order]);
+ auto original=planInsert(restored.order,moved.inverse[@"action"],a[@"id"],moved.inverse);
+ assert([original.order isEqual:p.tracks[0][@"inserts"]]);
+ auto before=p.document;
+ assert([p.formatVersion isEqual:@5]&&[[RelayProject read:before].document isEqual:before]);
+ assert((![p update:1 values:@{@"inserts":@[a]}]));
+ assert((![p update:0 values:@{@"inserts":@[a,a]}]));
+ NSMutableDictionary *bad=[a mutableCopy];bad[@"subtype"]=@123;
+ assert((![p update:0 values:@{@"inserts":@[bad]}]));
+ assert([p.document isEqual:before]);
+ bad[@"subtype"]=@42;bad[@"bypass"]=@YES;
+ assert(([p update:0 values:@{@"inserts":@[b,bad]}]));
+ assert([p.tracks[0][@"inserts"][1][@"id"] isEqual:a[@"id"]]);
+ NSMutableDictionary *legacy=[before mutableCopy];legacy[@"version"]=@4;
+ assert(![RelayProject read:legacy]);
+ assert([p update:0 values:@{@"inserts":NSNull.null}]&&[p.formatVersion isEqual:@2]);
+ puts("PASS: insert identity, order, bypass, versioning and rejected edits");
+}
 static void checkDocuments(){
+ checkInserts();
  NSDictionary *sample=[RelayProject newTrack:@"/tmp/é.wav" kind:@"sample"];
  NSDictionary *legacy=@{@"version":@1,@"selected":sample[@"id"],@"tracks":@[sample]};
  RelayProject *p=[RelayProject read:legacy];
