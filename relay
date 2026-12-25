@@ -67,11 +67,12 @@ def ui_command(args):
             raise ValueError(message)
 
     parser = Parser(prog="relay ui", allow_abbrev=False)
-    parser.add_argument("action", choices="state region fit reveal zoom pan follow editor waveform plugin cancel".split())
+    parser.add_argument("action", choices="state automation region fit reveal zoom pan follow editor waveform plugin cancel".split())
     parser.add_argument("target", nargs="?")
     parser.add_argument("--align", choices=("top", "center", "bottom"))
     parser.add_argument("--track")
     parser.add_argument("--region")
+    parser.add_argument("--parameter", type=read_object)
     parser.add_argument("--revision")
     parser.add_argument("--duration", type=int, help="Transition milliseconds")
     parser.add_argument("--beats", type=float, help="Transition length in playing beats")
@@ -82,11 +83,15 @@ def ui_command(args):
     parser.add_argument("--count", type=int)
     q = {k: v for k, v in vars(parser.parse_args(args)).items() if v is not None}
     if "target" in q:
-        field = {"reveal": "track", "editor": "mode", "follow": "mode",
+        field = {"automation": "mode", "reveal": "track", "editor": "mode", "follow": "mode",
                  "plugin": "mode", "waveform": "mode"}.get(q["action"])
         if not field or field in q:
             raise ValueError("Unexpected UI target")
         q[field] = q.pop("target")
+    if "parameter" in q:
+        if q["action"] != "automation":
+            raise ValueError("--parameter requires ui automation")
+        q["target"] = q.pop("parameter")
     if "bars" in q:
         start, end = map(int, q.pop("bars").split(":"))
         if "tick" in q or start < 1 or end <= start:

@@ -2,6 +2,8 @@
 
 See the [product roadmap](ROADMAP.md) for milestones, dependencies and open work.
 
+Press **A** to edit [arrangement automation](docs/automation.md), or right-click a mixer control and choose **Show Automation**.
+
 Local macOS audio host for a producer and a programmatic collaborator. The desktop combines a Rust project core, transport, sequencer and audio backend with an Objective-C++ macOS host, Audio Units v2, Core Audio, Core MIDI and a local JSON control client. Requires Xcode command-line tools, stable Rust with Cargo, Python 3 and the plug-ins used by your projects. No hosted service, bundled plug-ins, microphone recording or network listener.
 
 See the [complete desktop CLI and JSON interface](CONTROL.md) for project, track, mixer, sampler and async commands. Run `./relay commands` against a compatible desktop build. Set [`RELAY_CLIENT`](CONTROL.md#external-control-attribution) to label external actions in Diagnostics and inspect the latest with `./relay control-state`.

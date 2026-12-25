@@ -63,6 +63,7 @@ static void commitInsert(NSDictionary *q,HistoryEdit edit,EffectHandle added={})
   voice.rack.devices.swap(next.devices);
  });
  engine.project=project;
+ refreshAutomation(i);
  history.commit(edit,@"insert",inverse,@"Updated device chain",replay,nil,archive.length);
  refreshDevices();
 }

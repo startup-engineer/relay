@@ -80,6 +80,7 @@ static void applyAutomation(unsigned i,NSArray *lanes,HistoryEdit edit){
  });
  engine.project=draft;
  if(voice.auAutomation.restoreRemoved())showIssue(@"Plug-in could not restore a parameter after automation");
+ refreshAutomation(i);
  history.commit(edit,@"automation",before,@"Edited automation",[](HistoryEdit e){
   applyAutomation(trackIndex(e.entry),e.entry[@"lanes"],e);
  },nil,bytes);
