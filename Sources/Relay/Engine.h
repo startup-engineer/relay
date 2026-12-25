@@ -12,11 +12,13 @@ static constexpr auto sendInstrumentMIDI=relay_au_midi;
 // Fixed capacity, published after setup. No file access, ARC or allocation in mixTracks.
 constexpr unsigned blockLimit=8192;
 #include "EffectChain.h"
+#include "EffectRack.h"
 struct Track {
  ClipPlayer player;
  NSString *editingClip=nil; // UI selection by stable placement ID
  NSString *revision=NSUUID.UUID.UUIDString; // Control thread only.
  Instrument instrument;
+ EffectRack rack;
  EffectChain chain;
  bool isReturn=false;
  NSWindow *window=nil;
@@ -247,8 +249,8 @@ void setBpm(unsigned bpm){
 }
 // Preparation can overlap playback. Only the ID allocator is shared.
 std::unique_ptr<Track> prepareTrack(NSDictionary *t,SampleData *prepared=nullptr,double sampleRate=rate,RegionAsset *primary=nil){
- require(![t[@"inserts"] count],@"Effect playback requires an insert-capable build");
  auto v=std::make_unique<Track>(nextID++,primary);syncMix(*v,t);
+ if(t[@"inserts"])v->rack.load(t[@"inserts"],sampleRate,v->chain);
  if(t[@"clip"]){
   Clip clip;require(decodeClip(t[@"clip"],clip),@"Invalid clip");
   v->player.publish(clip);
@@ -306,9 +308,12 @@ void appendTrack(NSDictionary *t,std::unique_ptr<Track> v){
 // made directly in a plug-in editor since the last project read.
 NSDictionary *trackDocument(unsigned i){
  auto row=project.tracks[i];
- if(voices[i]->sampler||voices[i]->isReturn)return row;
- auto &au=voices[i]->instrument;
+ auto &voice=*voices[i];
+ if((voice.sampler||voice.isReturn)&&voice.rack.devices.empty())return row;
  NSMutableDictionary *t=[row mutableCopy];
+ if(!voice.rack.devices.empty())t[@"inserts"]=voice.rack.state(row[@"inserts"]);
+ if(voice.sampler||voice.isReturn)return [t copy];
+ auto &au=voice.instrument;
  t[@"state"]=au.snapshot();
  NSMutableDictionary *values=[NSMutableDictionary dictionary];
  for(NSString *k in au.edits)values[k]=@(au.get(k.intValue));

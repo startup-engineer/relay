@@ -319,6 +319,41 @@ static void testReturnGraph(){
  graph[0]->mix.solo=false;
  graph[1]->playing=false;
  assert(frame()==0&&frame()==0);
+ // Extend the active graph to thirty sources feeding two returns. Exercise
+ // delay taps across both direct and cascaded sends without a device.
+ auto last=std::make_unique<Track>(13);
+ last->isReturn=true;
+ graph.append(std::move(last));
+ std::vector<RouteSend> sends{{0,2,.5f}};
+ graph[0]->mix.solo=false;
+ for(unsigned i=3;i<32;i++){
+  auto track=std::make_unique<Track>(11+i);
+  track->sampler=std::make_unique<Sampler>();
+  track->sample.pcm={.125f,0};
+  track->playing=true;
+  graph.append(std::move(track));
+ }
+ for(unsigned i=1;i<32;i++)if(i!=2){
+  sends.push_back({i,0,.125f});
+  sends.push_back({i,2,.125f});
+ }
+ RoutePlan dense;
+ assert(dense.prepare(routeNodes(graph),sends));
+ for(unsigned n:{64u,128u,256u}){
+  float l[256],r[256];
+  block.n=n;
+  std::array<double,500> times;
+  for(auto &elapsed:times){
+   auto start=std::chrono::steady_clock::now();
+   graph.render(block,dense,n,l,r);
+   elapsed=std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-start).count();
+   assert(std::isfinite(l[n-1])&&r[n-1]==0);
+  }
+  std::sort(times.begin(),times.end());
+  double budget=n*1e6/48000;
+  printf("32 tracks, 61 sends, %u frames: p99 %.1f us, max %.1f us, budget %.1f us, misses %td\n",
+         n,times[495],times.back(),budget,times.end()-std::upper_bound(times.begin(),times.end(),budget));
+ }
  puts("PASS: delayed return cancellation, topological render, post-pan and solo feeder paths");
 }
 
