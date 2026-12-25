@@ -8,6 +8,8 @@ See the [complete desktop CLI and JSON interface](CONTROL.md) for project, track
 
 Rust is the only engine. The desktop bundle and CLI host commands use the same executable, `build/live-relay`. Benchmarks and host tests link the same Rust library. Use `make test RELAY_NO_HOST=1` while a session is active. The [Rust desktop notes](rust/README.md#desktop-integration) describe which pieces run in each language and what still needs hardware testing.
 
+Use **⌘Z** and **⇧⌘Z** for [project undo and redo](CONTROL.md#arrangement-history), including track creation and removal, tempo and agent parameter changes. Restoring an instrument loads a fresh instance in the background. Keep the session open to retain its history. Changes made inside the native plug-in editor do not create undo steps.
+
 ## Desktop appearance
 
 Relay bundles IBM Plex Mono Medium and SemiBold under the [SIL Open Font License](Resources/Fonts/OFL.txt). The desktop starts with the Mac appearance. Use the sun or moon to switch and remember a preference. Select **Sampler** or **Sequencer** to open the detail view. Drag Pan horizontally from −50 to +50 or double-click to center it. The control API keeps its normalized −1 to +1 range.
