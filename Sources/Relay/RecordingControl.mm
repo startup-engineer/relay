@@ -1,5 +1,6 @@
 #include "TakePlacement.h"
 #include "TakeMerge.h"
+#include "AudioRecording.mm"
 
 static NSString *checkedRecordMode(NSDictionary *q){
  NSString *value=textField(q,@"mode");
@@ -100,7 +101,10 @@ static void finishRecording(RelayKey transport=RelayKey::Record){
 }
 
 static void stopRecordingForTransport(RelayKey key){
- @try{finishRecording(key);}
+ @try{
+  if(recording->audio)finishAudio(key,nil);
+  else finishRecording(key);
+ }
  @catch(NSException *e){showIssue(e.reason);}
  syncRecordingUI();
 }
@@ -110,6 +114,17 @@ static NSDictionary *recordCommand(NSDictionary *q,NSString *client){
  bool start=[op isEqual:@"record-start"],mode=[op isEqual:@"record-mode"];
  checkFields(q,retry?@[@"atCursor",@"startTick"]:start?@[@"mode",@"loopId"]:mode?@[@"mode"]:@[]);
  require(!q[@"track"],@"Use track-arm to choose recording destinations");
+ expect(!recording||!recording->working,@"busy",@"Wait for audio file processing");
+ if(start&&audioArmed()){
+  expect(!recording,@"busy",@"Finish or discard the current take first");
+  return scheduleOperation(op,client,^(MediaCompletion done){startAudio(q,client,done);});
+ }
+ if([op isEqual:@"record-stop"]&&isRecording()&&recording->audio){
+  return scheduleOperation(op,client,^(MediaCompletion done){
+   require(isRecording()&&recording->audio,@"Recording already ended");
+   finishAudio(RelayKey::Record,done);
+  });
+ }
  @try{
   if(mode){
    expect(!recording,@"busy",@"Finish the current take before changing recording mode");
@@ -118,11 +133,16 @@ static NSDictionary *recordCommand(NSDictionary *q,NSString *client){
   }else if(start)startRecording(q,client);
   else if([op isEqual:@"record-cancel"]){
    require(recording!=nullptr,@"No take to discard");
-   if(isRecording())detachRecording();else ++documentRevision;
+   if(recording->audio){
+    auto pass=recording->audio;
+    publishArrangement([&]() noexcept {engine.audioPass=nullptr;});
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{pass->cancel();});
+    ++documentRevision;
+   }else if(isRecording())detachRecording();else ++documentRevision;
    recording.reset();
   }else if(retry){
    require(hasPendingTake(),@"No pending take");
-   commitRecording(q,false);
+   if(recording->audio)commitAudio(q,false);else commitRecording(q,false);
   }else{
    require(isRecording(),@"No recording in progress");
    finishRecording();

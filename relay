@@ -35,6 +35,7 @@ arguments = {
     "record-mode": "revision mode", "record-take": "",
     "record-state": "", "record-start": "revision patch", "record-stop": "revision",
     "record-cancel": "revision", "record-commit": "revision patch",
+    "audio-add": "revision", "audio-route": "track revision patch", "audio-input": "revision patch",
     "track-arm": "track revision patch",
     "track-mix": "track revision patch", "sampler-set": "track revision patch",
     "sampler-preview": "track revision slice",

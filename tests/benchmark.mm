@@ -55,7 +55,20 @@ void measure(const char *name,unsigned n,unsigned voices=0,bool midi=false,bool 
            times.end()-std::upper_bound(times.begin(),times.end(),budget));
 }
 
-void samples(bool recording){
+// Use the same dense sampler workload with and without the master tap.
+// Writer setup, finalization and file removal are outside the timed callback.
+void resample(unsigned n){
+    NSString *path=[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    AudioPass pass;
+    assert(pass.startStream(AudioFeed::Master,path.fileSystemRepresentation,unsigned(rate)));
+    engine.audioPass=&pass;
+    measure("resample32",n,16);
+    engine.audioPass=nullptr;
+    assert(!pass.failed&&pass.length==uint64_t(trials+100)*n);
+    pass.cancel();
+}
+
+void samples(bool recording,bool audio=false){
     for(unsigned i=0;i<32;++i){
         auto track=std::make_unique<Track>(engine.nextID++);
         track->sampler=std::make_unique<Sampler>();
@@ -64,6 +77,11 @@ void samples(bool recording){
     }
     for(unsigned n:{64u,128u,256u}){
         for(unsigned i=0;i<engine.voices.size();i++){engine.voices[i]->playing=false;engine.voices[i]->sampler->stop();}
+        if(audio){
+            measure("full",n,16);
+            resample(n);
+            continue;
+        }
         if(recording){
             for(unsigned i=0;i<32;i++)engine.voices[i]->armed=true;
             engine.publishArms();
@@ -115,6 +133,7 @@ int main(int argc,char **argv){@autoreleasepool{
     ring.configure(48000*30);
     puts("workload,frames,median_us,p99_us,max_us,budget_us,misses");
     if(argc==1)samples(false);
+    else if(argc==2&&!strcmp(argv[1],"--audio-recording"))samples(false,true);
     else if(argc==2&&!strcmp(argv[1],"--recording"))samples(true);
     else @try{
         for(int i=1;i<argc;++i)engine.addTrack(@(argv[i]),@"instrument");

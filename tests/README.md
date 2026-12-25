@@ -7,6 +7,7 @@ Run from the checkout root. The offline engine tests create no audio device or M
 | `make test-core` | Deterministic tests without installed instruments |
 | `make test` | Core suite plus isolated plugin probes and Serum2 save, restore and restart |
 | `make benchmark` | Offline sampler render timings |
+| `build/benchmark --audio-recording` | Compare a full 32-track sampler graph with and without real worker-backed stereo recording. Temporary media is cancelled after each run. |
 | `make build/benchmark` then `build/benchmark --recording` | Compare monitoring and recording 16 MIDI messages per block on 32 arms at 64, 128 and 256 frames. A separate overdub32 workload injects one pair every 32 blocks and checks repeated playback without duplicate capture or overload. Unmapped notes isolate capture and routing from sampler voices. |
 | `make compare BASELINE=.local/benchmarks/before` | Alternating baseline and current measurements |
 | `make compare BASELINE=.local/benchmarks/before PLUGINS="Serum2 BA-1"` | Installed AU instruments together, without notes or editors |

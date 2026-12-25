@@ -3,7 +3,20 @@
 // Session preference. Freeze the mode and loop bounds in each take so
 // late edits and retries cannot reinterpret already captured events.
 static NSString *recordMode=@"replace";
+static NSString *feedName(AudioFeed feed){
+ return @[@"midi",@"external",@"left",@"right",@"resample"][unsigned(feed)];
+}
+static NSDictionary *inputState(){
+ auto &device=engine.deviceInput;
+ return @{@"enabled":@(device.available()),@"failed":@(device.failed()),@"channels":@(device.channels()),
+          @"lagFrames":@(device.lagFrames())};
+}
 struct Recording {
+ std::shared_ptr<AudioPass> audio;
+ NSArray *files=nil;
+ RegionSources *assets=nil;
+ unsigned hz=0;
+ bool working=false;
  NSString *mode=nil;
  unsigned loopStart=0,loopEnd=0;
  TakeCapture capture;
@@ -16,8 +29,8 @@ static std::unique_ptr<Recording> recording;
 // Retain one finalized performance for pass recovery without retaining a
 // transport or any track, media or plug-in objects.
 static std::unique_ptr<Recording> lastRecording;
-static bool isRecording(){return engine.capture!=nullptr;}
-static bool hasPendingTake(){return recording&&!isRecording();}
+static bool isRecording(){return engine.capture||(recording&&engine.audioPass&&!recording->working);}
+static bool hasPendingTake(){return recording&&!recording->working&&!isRecording();}
 static unsigned recordedNotes(){
  if(!recording)return 0;
  auto &capture=recording->capture;
@@ -26,6 +39,18 @@ static unsigned recordedNotes(){
 static void syncRecordingUI();
 static void stopRecordingForTransport(RelayKey key);
 static NSDictionary *takeState(const Recording &take,bool active,bool includeNotes){
+ if(take.audio){
+  auto &pass=*take.audio;
+  NSMutableDictionary *s=[@{@"kind":@"audio",@"mode":@"replace",@"files":take.files,
+    @"tracks":[take.files valueForKey:@"track"],@"sampleRate":@(take.hz),@"client":take.client?:NSNull.null,
+    @"frames":@(pass.length.load()),@"failed":@(pass.failed.load())} mutableCopy];
+  if(!take.working){
+   s[@"loopStartFrame"]=@(pass.loopStart);
+   s[@"loopEndFrame"]=@(pass.loopEnd);
+   if(!active){s[@"startFrame"]=@(pass.start);s[@"lagFrames"]=@(pass.lag);}
+  }
+  return s;
+ }
  auto &capture=take.capture;
  auto &tape=capture.tape;
  NSMutableDictionary *result=[@{@"mode":take.mode,
@@ -53,6 +78,6 @@ static NSDictionary *takeState(const Recording &take,bool active,bool includeNot
 static NSDictionary *recordingState(bool includeNotes=false){
  if(!recording)return @{@"state":@"idle",@"mode":recordMode};
  NSMutableDictionary *result=[takeState(*recording,isRecording(),includeNotes) mutableCopy];
- result[@"state"]=isRecording()?@"recording":@"pending";
+ result[@"state"]=recording->working?(recording->audio->length.load()?@"finalizing":@"preparing"):isRecording()?@"recording":@"pending";
  return result;
 }
