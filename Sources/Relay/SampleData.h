@@ -24,6 +24,9 @@ struct SampleData {
   return pos;
  }
 };
+// A region-only audio lane has no primary PCM. All recorded regions own
+// explicit source references. This identifier is never opened as a path.
+static NSString *const audioLaneSource=@"relay:audio";
 using SampleBatch=std::vector<SampleData>;
 
 static SampleData decodeSample(NSString *path,double sampleRate){
@@ -68,7 +71,7 @@ inline SampleBatch loadSamples(NSArray<NSDictionary *> *tracks,double sampleRate
     const size_t i=cursor->fetch_add(1,std::memory_order_relaxed);
     if(i>=tracks.count)break;
     NSDictionary *track=tracks[i];
-    if(![track[@"kind"] isEqual:@"sample"])continue;
+    if(![track[@"kind"] isEqual:@"sample"]||[track[@"source"] isEqual:audioLaneSource])continue;
     @try{slots[i]=decodeSample(track[@"source"],sampleRate);}
     @catch(NSException *e){failures[i]=e.reason?:@"Could not decode sample";break;}
    }

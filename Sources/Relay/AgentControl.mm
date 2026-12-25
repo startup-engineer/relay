@@ -288,12 +288,15 @@ static void armTrack(NSDictionary *q){
  require(clipFlag(q[@"armed"])&&(!q[@"additive"]||clipFlag(q[@"additive"])),@"Expected boolean arm flags");
  bool on=[q[@"armed"] boolValue],exclusive=on&&![q[@"additive"] boolValue];
  bool changed=false;
+ publishArrangement([&]() noexcept {
  for(unsigned i=0;i<engine.voices.size();i++){
   auto &armed=engine.voices[i]->armed;
   bool next=i==index?on:armed&&!exclusive;
   if(armed!=next){armed=next;changed=true;}
  }
- if(changed){engine.publishArms();++documentRevision;}
+ if(changed)engine.publishArms();
+ });
+ if(changed)++documentRevision;
  if(on)[studio focusRow:index];
  syncRecordingUI();
 }

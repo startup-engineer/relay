@@ -303,8 +303,8 @@ static void presentEditor(bool notes,bool collapsed=false,bool devices=false){
   [scroll prepareVisibleRows:nil];
  }
  auto v=engine.current();
- bool sampler=v&&v->sampler;
- bool useDevices=v&&(devices||[engine.project.tracks[engine.selected()][@"kind"] isEqual:@"return"]);
+ bool sampler=v&&v->sampler&&!v->audioLane;
+ bool useDevices=v&&(devices||v->audioLane||[engine.project.tracks[engine.selected()][@"kind"] isEqual:@"return"]);
  devicePanel.hidden=collapsed||!useDevices;
  devicesTab.enabled=v!=nullptr;devicesTab.state=showingDevices();
  roll.hidden=collapsed||!v||useDevices||(sampler&&!notes);

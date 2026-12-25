@@ -8,5 +8,6 @@
 <key>CFBundleShortVersionString</key><string>0.2</string>
 <key>CFBundleVersion</key><string>2</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>NSMicrophoneUsageDescription</key><string>Relay uses your audio input when you enable external recording or monitoring.</string>
 <key>NSDocumentsFolderUsageDescription</key><string>Relay uses Documents to open and save your projects and read their audio samples.</string>
 </dict></plist>

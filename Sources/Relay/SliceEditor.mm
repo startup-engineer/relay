@@ -34,7 +34,7 @@ static void updateSamplerUndo(){[editorPanel syncUndo];}
 @implementation SliceEditor
 -(Track*)track{
  auto t=engine.current();
- return t&&t->sampler&&t->port.id==trackID?t:nullptr;
+ return t&&t->sampler&&!t->audioLane&&t->port.id==trackID?t:nullptr;
 }
 -(CGFloat)span{return NSWidth(self.bounds)-32;}
 -(double)xForEdge:(double)e{
@@ -126,7 +126,7 @@ static void updateSamplerUndo(){[editorPanel syncUndo];}
  cancelMotion(self);
  auto t=engine.current();
  drag=0;
- self.hidden=!t||!t->sampler;
+ self.hidden=!t||!t->sampler||t->audioLane;
  if(self.hidden){trackID=0;return;}
  if(trackID!=t->port.id){
   view={0,t->length()};focused=0;waveform=nil;

@@ -90,6 +90,10 @@ static bool validRow(NSDictionary *t,Clip &schedule,bool keepClip=false,bool kee
       (region[@"color"]&&!TrackColors::valid(region[@"color"])))return false;
  }
  if(sample){
+  if([t[@"source"] isEqual:@"relay:audio"]){
+   if([t[@"loopEnabled"] boolValue]||t[@"cuts"]||t[@"clip"])return false;
+   for(NSDictionary *region in t[@"regions"])if(!region[@"source"])return false;
+  }
   for(NSString *k in @[@"choke",@"loopEnabled"])
    if(t[k]&&![t[k] isKindOfClass:NSNumber.class])return false;
   if(NSArray *cuts=t[@"cuts"]){
