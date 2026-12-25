@@ -285,6 +285,12 @@ static void presentationMotion(){
  puts("PASS: coordinated UI motion, independent waveform, supersession, manual override, beat pause and rewind");
 }
 
+static void space(BOOL repeat=NO,NSEventModifierFlags flags=0){
+  [mainWindow sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+    modifierFlags:flags timestamp:0 windowNumber:mainWindow.windowNumber context:nil
+    characters:@" " charactersIgnoringModifiers:@" " isARepeat:repeat keyCode:49]];
+}
+
 static void checkRulerSeek(){
  auto before=engine.project.selected;
  auto revision=documentRevision;
@@ -338,10 +344,20 @@ static void checkMidiGestures(){
  assert(parts().count==1&&[parts()[0][@"startTick"] unsignedIntValue]==3840);
  choose(1.5,@"Duplicate MIDI Clip");
  assert(parts().count==2&&[parts()[1][@"startTick"] unsignedIntValue]==7680);
+ [lane mouseDown:event(NSEventTypeLeftMouseDown,1.7)];
+ [lane mouseUp:event(NSEventTypeLeftMouseUp,1.7)];
+ BeatClock clock{rate,double(engine.transport.bpm())};
+ assert(engine.transport.position()==clock.frame(3840));
+ press(findKey(mainWindow.contentView,RelayKey::Play));
+ assert(engine.transport.advance(128).start==clock.frame(3840));
+ engine.transport.pause();
+ auto paused=engine.transport.position();
  [lane mouseDown:event(NSEventTypeLeftMouseDown,2.5)];
  [lane mouseDragged:event(NSEventTypeLeftMouseDragged,4.5)];
  [lane mouseUp:event(NSEventTypeLeftMouseUp,4.5)];
  assert([parts()[1][@"startTick"] unsignedIntValue]==15360);
+ assert(engine.transport.position()==paused);
+ requestTransport(RelayKey::Stop);engine.transport.advance(128);
  [lane mouseDown:event(NSEventTypeLeftMouseDown,4.5,2)];
  assert(!roll.hidden&&[[roll boundPlacement][@"id"] isEqual:parts()[1][@"id"]]);
  NSMutableDictionary *edit=[[roll boundPlacement] mutableCopy];
@@ -381,6 +397,33 @@ static void checkRegionGestures(){
   return [NSEvent mouseEventWithType:type location:pt modifierFlags:0 timestamp:0 windowNumber:mainWindow.windowNumber
            context:nil eventNumber:0 clickCount:clicks pressure:1];
  };
+ auto click=[&](double frame){
+  [lane mouseDown:mouse(NSEventTypeLeftMouseDown,frame)];
+  [lane mouseUp:mouse(NSEventTypeLeftMouseUp,frame)];
+ };
+ auto revision=documentRevision;
+ click(20000);
+ assert(engine.transport.position()==12000&&!engine.transport.running());
+ press(findKey(mainWindow.contentView,RelayKey::Play));
+ assert(engine.transport.advance(128).start==12000);
+ click(27000);
+ assert(engine.transport.advance(128).start==12128);
+ engine.transport.pause();
+ click(60000);assert(engine.transport.position()==12256);
+ [ruler setViewport:Timeline{3840,3840}];
+ click(24000);
+ assert(engine.transport.position()==108000);
+ assert(documentRevision==revision&&[engine.project.selected isEqual:route]);
+ space();
+ assert(engine.transport.advance(128).start==108000);
+ requestTransport(RelayKey::Pause);
+ click(26000);
+ assert(engine.transport.position()==108000);
+ desktopCommand(@{@"op":@"seek",@"tick":@4800});
+ space();
+ assert(engine.transport.advance(128).start==120000);
+ requestTransport(RelayKey::Stop);engine.transport.advance(128);
+ [ruler setViewport:Timeline{0,3840}];
  auto drag=[&](double from,double to){
   [lane mouseDown:mouse(NSEventTypeLeftMouseDown,from)];
   [lane mouseDragged:mouse(NSEventTypeLeftMouseDragged,to)];
@@ -393,6 +436,7 @@ static void checkRegionGestures(){
  assert(alpha(31)==0&&alpha(213)==255&&alpha(617)==0);
  CFRelease(pixels);CGImageRelease(raster);
  drag(24000,35700);
+ assert(!engine.transport.position());
  assert([rows()[0][@"startFrame"] intValue]==24000);
  drag(24100,30100);
  assert([rows()[0][@"sourceOffsetFrames"] intValue]==6000);
@@ -437,6 +481,7 @@ static void checkRegionGestures(){
  assert([engine.project.document isEqual:initial]&&!engine.voices[0]->regions.loop);
  assert(!source.hidden&&NSMidY(name.frame)<NSMidY(source.frame));
  [ruler setViewport:Timeline{}];dirty=NO;mainWindow.documentEdited=NO;
+ puts("PASS: clip cue via Play and Space, repeated regions, explicit seek override, uninterrupted selection");
  puts("PASS: region gaps, snapped drag, both trims, double-click split, menu duplicate/delete, undo and MIDI isolation");
 }
 
@@ -526,11 +571,6 @@ int main(){@autoreleasepool{
   assert(play.state+pause.state+stop.state==1&&selected.state);
  };
  expect(stop);
- auto space=[](BOOL repeat=NO,NSEventModifierFlags flags=0){
-  [mainWindow sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
-    modifierFlags:flags timestamp:0 windowNumber:mainWindow.windowNumber context:nil
-    characters:@" " charactersIgnoringModifiers:@" " isARepeat:repeat keyCode:49]];
- };
  space();expect(play);
  bool startingDark=RelayStyle::dark();
  auto originalRevision=documentRevision;

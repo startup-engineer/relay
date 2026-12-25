@@ -227,6 +227,7 @@ static NSDictionary *initialPages(RelayProject *next,const TrackGraph &graph,dou
 // An intermediate zoom level is used once. Draw its exact visible interval
 // directly, retaining the pan cache for the settled view.
 static bool interpolatingScale=false;
+static void seekArrangement(uint64_t frame);
 @interface ClipLane:Canvas {
  // Adjacent tiles share the same content key. Their origins stay aligned
  // to absolute time while the viewport slides over them.
@@ -245,6 +246,9 @@ static bool interpolatingScale=false;
  double downX,previewStart,previewEnd;
  int dragEdge;
  uint64_t dragRevision;
+ NSNumber *clickFrame;
+ NSPoint clickPoint;
+ uint64_t clickRevision;
 }
 -(void)paintPage:(CGFloat)scale at:(double)tick;
 -(void)seedImage:(CGImageRef)image scale:(CGFloat)scale;
@@ -276,14 +280,40 @@ static bool interpolatingScale=false;
 }
 -(NSInteger)tag{return _index;}
 -(void)mouseDown:(NSEvent*)e{
+ clickFrame=nil;
  if(_index>=engine.voices.size())return;
- if([self beginMidi:e]||[self beginRegion:e])return;
- auto target=NSApp.delegate;
- [NSApp sendAction:@selector(selectRow:) to:target from:self];
- if(e.clickCount==2)[NSApp sendAction:@selector(sequence:) to:target from:self];
+ clickPoint=[self convertPoint:e.locationInWindow fromView:nil];
+ bool cue=e.clickCount==1&&!engine.transport.running();
+ if(![self beginMidi:e]&&![self beginRegion:e]){
+  auto target=NSApp.delegate;
+  [NSApp sendAction:@selector(selectRow:) to:target from:self];
+  if(e.clickCount==2)[NSApp sendAction:@selector(sequence:) to:target from:self];
+  // Full-source loops and legacy one-pattern lanes have no placement ID.
+  auto &voice=*engine.voices[_index];
+  NSDictionary *clip=engine.project.tracks[_index][@"clip"];
+  BeatClock clock{rate,double(engine.transport.bpm())};
+  double tick=_first+clickPoint.x*_duration/NSWidth(self.bounds);
+  if(voice.playing&&voice.length()&&(!hasMidi(clip)||clickPoint.y<NSHeight(self.bounds)/2)){
+   clickFrame=@(uint64_t(tick*clock.framesPerTick()/voice.length())*voice.length());
+  }else if(!clip[@"placements"]&&[clip[@"notes"] count]){
+   uint64_t period=[clip[@"bars"] unsignedLongLongValue]*BeatClock::bar;
+   if(tick<period||[clip[@"loop"] boolValue])clickFrame=@(clock.frame(uint64_t(tick/period)*period));
+  }
+ }
+ if(!cue)clickFrame=nil;
+ clickRevision=documentRevision;
 }
--(void)mouseDragged:(NSEvent*)e{if(midiDrag)[self dragMidi:e];else if(dragSource)[self dragRegion:e];}
--(void)mouseUp:(NSEvent*)e{if(midiDrag)[self finishMidi];else if(dragSource)[self finishRegion];}
+-(void)mouseDragged:(NSEvent*)e{
+ NSPoint p=[self convertPoint:e.locationInWindow fromView:nil];
+ if(hypot(p.x-clickPoint.x,p.y-clickPoint.y)>=2)clickFrame=nil;
+ if(midiDrag)[self dragMidi:e];else if(dragSource)[self dragRegion:e];
+}
+-(void)mouseUp:(NSEvent*)e{
+ if(midiDrag)[self finishMidi];else if(dragSource)[self finishRegion];
+ if(clickFrame&&clickRevision==documentRevision&&!engine.transport.running())
+  seekArrangement(clickFrame.unsignedLongLongValue);
+ clickFrame=nil;
+}
 -(NSMenu*)menuForEvent:(NSEvent*)event{return [self regionMenu:event];}
 -(void)clearImages{
  for(auto &image:images){CGImageRelease(image);image=nullptr;}
@@ -536,6 +566,11 @@ static double arrangementLength(){
 -(void)showTick:(double)now force:(BOOL)force;
 @end
 static Ruler *ruler;
+static void seekArrangement(uint64_t frame){
+ if(!engine.transport.seek(frame)){showIssue(@"Position outside seek range");return;}
+ BeatClock clock{rate,double(engine.transport.bpm())};
+ [ruler showTick:clock.tick(frame) force:NO];
+}
 enum class Axis { undecided, horizontal, vertical };
 @interface TrackList:NSScrollView {
  Axis gestureAxis;
@@ -659,8 +694,7 @@ static TrackList *scroll;
  BeatClock clock{rate,double(engine.transport.bpm())};
  uint64_t frame=(event.modifierFlags&NSEventModifierFlagOption)
     ?std::llround(tick*clock.framesPerTick()):clock.frame(std::llround(tick/240)*240);
- if(engine.transport.seek(frame))[self showTick:clock.tick(frame) force:NO];
- else showIssue(@"Position outside seek range");
+ seekArrangement(frame);
 }
 -(void)drawRect:(NSRect)rect{
  using namespace Layout;

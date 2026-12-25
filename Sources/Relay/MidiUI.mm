@@ -39,6 +39,8 @@ static void submitMidiEdit(NSDictionary *edit,uint64_t revision){
  midiDown=p.x;
  double period=[engine.project.tracks[_index][@"clip"][@"bars"] doubleValue]*BeatClock::bar;
  midiOrigin=floor([self midiTick:p]/period)*period;
+ BeatClock clock{rate,double(engine.transport.bpm())};
+ clickFrame=@(clock.frame(uint64_t(midiOrigin)+[part[@"startTick"] unsignedLongLongValue]));
  midiDrag=part;dragRevision=documentRevision;
  return YES;
 }
