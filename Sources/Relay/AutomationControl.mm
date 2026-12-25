@@ -72,6 +72,7 @@ static void applyAutomation(unsigned i,NSArray *lanes,HistoryEdit edit){
  size_t bytes=0;
  for(NSDictionary *lane in old)bytes+=512+256*[lane[@"points"] count];
  engine.project=draft;
+ refreshAutomation(i);
  history.commit(edit,@"automation",before,@"Edited automation",[](HistoryEdit e){
   applyAutomation(trackIndex(e.entry),e.entry[@"lanes"],e);
  },nil,bytes);

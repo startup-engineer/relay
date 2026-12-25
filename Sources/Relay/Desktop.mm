@@ -221,7 +221,9 @@ static void finishSave(NSString *path,NSData *data){
  titleLabel.stringValue=path.lastPathComponent.stringByDeletingPathExtension;
  activity.stringValue=@"Project saved";
 }
+static void refreshAutomation(unsigned index);
 #include "AgentControl.mm"
+#include "AutomationUI.mm"
 #include "ColorUI.mm"
 #include "SendUI.mm"
 #include "RegionUI.mm"
@@ -253,7 +255,7 @@ static void redrawTheme(NSView *view){
  auto timing=uiStats.measure(DesktopStats::Refresh);
  cancelMotion();
  scroll.rows=nil; // Ignore bounds notifications until the new document is positioned.
- if(pages)firstSend=0;
+ if(pages){firstSend=0;[automationChoices removeAllObjects];}
  bindSendColumns();
  if(pages){ruler.following=NO;[ruler setViewport:Timeline{}];}
  [header syncMode];
@@ -450,6 +452,10 @@ static void redrawTheme(NSView *view){
 }
 -(void)editRange:(NSMenuItem*)item{performRangeAction(item.representedObject);}
 -(BOOL)validateMenuItem:(NSMenuItem*)item{
+ if(item.action==@selector(toggleAutomation:)){
+  item.state=automationMode;
+  return !mainWindow.attachedSheet&&![mainWindow.firstResponder isKindOfClass:NSText.class];
+ }
  if(item.action==@selector(showDevices:))return engine.current()!=nullptr;
  if(item.action==@selector(editRange:))return validateRangeItem(item);
  if(item.action==@selector(undoArrangement:)||item.action==@selector(redoArrangement:)){
@@ -508,6 +514,12 @@ static void redrawTheme(NSView *view){
    if(event.type==NSEventTypeLeftMouseDown)
     for(TrackStrip *strip in scroll.rows)cancelMotion(strip);
   }else if(!editorPanel.hidden&&NSPointInRect(point,editorPanel.frame))cancelMotion(editorPanel);
+ }
+ if(event.type==NSEventTypeKeyDown&&[event.charactersIgnoringModifiers.lowercaseString isEqual:@"a"]&&
+    !(event.modifierFlags&(NSEventModifierFlagCommand|NSEventModifierFlagControl|NSEventModifierFlagOption|NSEventModifierFlagShift))&&
+    !self.attachedSheet&&![self.firstResponder isKindOfClass:NSText.class]){
+  if(!event.isARepeat)[studio toggleAutomation:nil];
+  return;
  }
  if(event.type==NSEventTypeKeyDown &&
     [event.charactersIgnoringModifiers isEqualToString:@" "] &&
@@ -591,7 +603,9 @@ static void discoverInstruments(NSPopUpButton *menu){
  themeKey=cap(v,dark?@"☀":@"☾",NSMakeRect(730,69,36,31),@selector(toggleTheme:));
  themeKey.accessibilityLabel=@"Toggle light and dark appearance";
  closeEditor=cap(v,@"Hide editor",NSMakeRect(767,69,94,31),@selector(closeEditorPanel:));
- followKey=keyFace(v,RelayKey::Mode,@"Follow",NSMakeRect(868,72,72,25),@selector(followTimeline:));
+ automationKey=keyFace(v,RelayKey::Mode,@"A",NSMakeRect(861,72,26,25),@selector(toggleAutomation:));
+ automationKey.toolTip=@"Automation mode · A";automationKey.accessibilityLabel=@"Automation mode";
+ followKey=keyFace(v,RelayKey::Mode,@"Follow",NSMakeRect(890,72,58,25),@selector(followTimeline:));
  ruler=[[Ruler alloc]initWithFrame:NSMakeRect(0,top-25,width,24)];[v addSubview:ruler];
  nextSends=keyFace(ruler,RelayKey::Action,@"›",NSMakeRect(193,2,18,20),@selector(pageSends:));
  nextSends.toolTip=@"Next pair of send destinations";nextSends.accessibilityLabel=nextSends.toolTip;
@@ -747,6 +761,7 @@ static int desktopMain(){
  [edit.submenu addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
  NSMenu *view=[[NSMenu alloc]initWithTitle:@"View"];
  [menu addItemWithTitle:@"View" action:NULL keyEquivalent:@""].submenu=view;
+ [view addItemWithTitle:@"Automation Mode" action:@selector(toggleAutomation:) keyEquivalent:@""].target=studio;
  auto devices=[view addItemWithTitle:@"Devices" action:@selector(showDevices:) keyEquivalent:@"d"];
  devices.target=studio;devices.keyEquivalentModifierMask=NSEventModifierFlagCommand|NSEventModifierFlagShift;
  [view addItemWithTitle:@"Diagnostics" action:@selector(showDiagnostics:) keyEquivalent:@"i"].target=studio;
