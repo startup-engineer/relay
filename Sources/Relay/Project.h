@@ -64,7 +64,16 @@ static bool validRow(NSDictionary *t,Clip &schedule,bool keepClip=false,bool kee
   if(![t[k] isKindOfClass:NSString.class]||![t[k] length])return false;
  for(NSString *key in @[@"color",@"clipColor"])if(t[key]&&!TrackColors::valid(t[key]))return false;
  bool sample=[t[@"kind"] isEqual:@"sample"];
- if(!sample&&![t[@"kind"] isEqual:@"instrument"])return false;
+ bool bus=[t[@"kind"] isEqual:@"return"];
+ if(!sample&&!bus&&![t[@"kind"] isEqual:@"instrument"])return false;
+ if(bus&&(t[@"clip"]||t[@"cuts"]||t[@"loopEnabled"]||t[@"state"]||t[@"overrides"]))return false;
+ NSDictionary *sends=t[@"sends"];
+ if(sends&&(![sends isKindOfClass:NSDictionary.class]||sends.count>32))return false;
+ for(NSString *target in sends){
+  NSNumber *gain=sends[target];
+  if(![target isKindOfClass:NSString.class]||!target.length||[target isEqual:t[@"id"]]||
+     ![gain isKindOfClass:NSNumber.class]||clipFlag(gain)||!(gain.doubleValue>0&&gain.doubleValue<=1))return false;
+ }
  for(NSString *k in @[@"gain",@"pan",@"mute",@"solo"]){
   if(![t[k] isKindOfClass:NSNumber.class])return false;
   double v=[t[k] doubleValue];
@@ -188,7 +197,7 @@ static bool validRow(NSDictionary *t,Clip &schedule,bool keepClip=false,bool kee
  _tracks=[next copy];
 }
 -(NSNumber *)formatVersion{
- for(NSDictionary *track in _tracks)if(track[@"inserts"])return @5;
+ for(NSDictionary *track in _tracks)if(track[@"inserts"]||track[@"sends"]||[track[@"kind"] isEqual:@"return"])return @5;
  for(NSDictionary *track in _tracks){
   if(track[@"clip"][@"placements"])return @4;
   for(NSDictionary *region in track[@"regions"])if(region[@"source"])return @4;
