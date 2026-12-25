@@ -27,6 +27,11 @@ private:
   }
  }
 public:
+ size_t storageBytes()const{
+  size_t bytes=levels.capacity()*sizeof(std::vector<Pair>);
+  for(const auto &level:levels)bytes+=level.capacity()*sizeof(Pair);
+  return bytes;
+ }
  void build(const std::vector<float> &pcm){
   levels.clear();
   size_t count=pcm.size()/2/block;

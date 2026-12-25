@@ -46,5 +46,5 @@ static void editColors(NSDictionary *q,HistoryEdit context={}){
   [scroll.rows[i] syncMix];
   [scroll.rows[i] wave].needsDisplay=YES;
  }
- history.commit(context,@"colors",inverse,@"Updated colors");
+ history.commit(context,@"colors",inverse,@"Updated colors",[](HistoryEdit e){editColors(nil,e);});
 }

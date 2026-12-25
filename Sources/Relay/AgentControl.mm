@@ -100,9 +100,10 @@ static NSDictionary *readProject(){
           @"tracks":rows,@"dirty":@(dirty),@"needsSave":@(needsSavePrompt()),@"bpm":@(engine.project.bpm),
           @"ppq":@(BeatClock::ppq),@"rate":@(rate),@"version":engine.project.formatVersion,
           @"arrangement":engine.project.arrangement?:NSNull.null,@"regionSelection":regionSelection?:NSNull.null,
+          @"historyMediaBytes":@(history.mediaBytes),@"historyMediaLimit":@(history.mediaLimit),
           @"regionUndoDepth":@(history.undo.count),@"undoDepth":@(history.undo.count),@"redoDepth":@(history.redo.count),
-          @"undoKind":history.undo.lastObject[@"kind"]?:NSNull.null,@"redoKind":history.redo.lastObject[@"kind"]?:NSNull.null,
-          @"undoClient":history.undo.lastObject[@"client"]?:NSNull.null,@"redoClient":history.redo.lastObject[@"client"]?:NSNull.null};
+          @"undoKind":history.undo.lastObject.kind?:NSNull.null,@"redoKind":history.redo.lastObject.kind?:NSNull.null,
+          @"undoClient":history.undo.lastObject.client?:NSNull.null,@"redoClient":history.redo.lastObject.client?:NSNull.null};
 }
 
 // Keep compact receipts, never snapshots of samples, projects or plug-in state.
@@ -114,12 +115,9 @@ static bool fileOperationPending(){
 
 static void replayEdit(bool redo,NSString *kind=nil){
  expect(!fileOperationPending(),@"busy",@"Wait for the active file operation");
- NSDictionary *entry=(redo?history.redo:history.undo).lastObject;
- expect(entry&&(!kind||[entry[@"kind"] isEqual:kind]),@"empty_history",@"No matching arrangement edit at the history cursor");
- HistoryEdit edit{entry[@"client"]==NSNull.null?nil:entry[@"client"],entry[@"patch"],redo};
- if([entry[@"kind"] isEqual:@"midi"])editMidi(nil,edit);
- else if([entry[@"kind"] isEqual:@"colors"])editColors(nil,edit);
- else editRegions(nil,edit);
+ HistoryAction *action=(redo?history.redo:history.undo).lastObject;
+ expect(action&&(!kind||[action.kind isEqual:kind]),@"empty_history",@"No matching edit at the history cursor");
+ action.replay({action.client,action.patch,redo});
 }
 
 static NSDictionary *scheduleOperation(NSString *op,NSString *client,void (^start)(MediaCompletion)){

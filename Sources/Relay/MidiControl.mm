@@ -1,3 +1,4 @@
+static void editMidi(NSDictionary *q,HistoryEdit edit);
 // The UI, clip-set and project-revision edits all publish one validated lane.
 // A history entry owns the previous immutable document, never a render pointer.
 static void commitMidi(unsigned i,NSDictionary *lane,NSString *focus,HistoryEdit edit){
@@ -8,7 +9,7 @@ static void commitMidi(unsigned i,NSDictionary *lane,NSString *focus,HistoryEdit
  engine.setClip(i,lane);
  track.editingClip=focus;
  [scroll.rows[i] wave].needsDisplay=YES;
- history.commit(edit,@"midi",previous,@"Updated MIDI clips");
+ history.commit(edit,@"midi",previous,@"Updated MIDI clips",[](HistoryEdit e){editMidi(nil,e);});
 }
 static void editMidi(NSDictionary *q,HistoryEdit edit={}){
  if(NSDictionary *last=edit.entry){
