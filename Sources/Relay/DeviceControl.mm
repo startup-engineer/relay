@@ -1,17 +1,22 @@
 // A latency notification only flags the affected AU. While its plan is
-// stale the renderer uses aligned dry audio. Publish the new chain and
+// stale, use aligned dry for effects and silence for sources. Publish the chain and
 // graph together, without creating a project edit or resetting playback.
 static void refreshLatencyPlans(){
  for(unsigned i=0;i<engine.voices.size();++i){
   auto &v=*engine.voices[i];
-  if(std::none_of(v.rack.devices.begin(),v.rack.devices.end(),[](auto &fx){return fx->latencyChanged();}))continue;
+  bool sourceChanged=v.instrument.latencyChanged();
+  if(!sourceChanged&&std::none_of(v.rack.devices.begin(),v.rack.devices.end(),[](auto &fx){return fx->latencyChanged();}))continue;
   @try{
    EffectChain next;
    v.rack.prepare(engine.project.tracks[i][@"inserts"],next,true);
-   auto routes=prepareRoutes(engine.project,engine.voices,i,next.latency());
+   unsigned source=sourceChanged?v.instrument.refreshLatency():v.instrument.latency();
+   auto nodes=routeNodes(engine.voices);
+   nodes[i]=routeNode(v,next.latency(),source);
+   auto routes=prepareRoutes(engine.project,nodes);
    publishArrangement([&]() noexcept {
     v.chain.swap(next);
     engine.routes.swap(routes);
+    if(sourceChanged)v.instrument.acknowledgeLatency();
     for(auto &fx:v.rack.devices)fx->acknowledgeLatency();
    });
   }@catch(NSException *e){

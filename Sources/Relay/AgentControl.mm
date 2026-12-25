@@ -47,6 +47,7 @@ static NSDictionary *readTrack(unsigned i,bool includeParameters){
    @"color":row[@"color"]?:NSNull.null,@"clipColor":row[@"clipColor"]?:NSNull.null,
    @"effectiveColor":TrackColors::hex(TrackColors::base(row)),
    @"clip":row[@"clip"]?:emptyClip(),@"clipRevision":v.revision,@"clipTriggers":@(v.player.triggers.load()),
+   @"sourceLatencyFrames":@(v.instrument.latency()),@"sourceLatencyChanged":@(v.instrument.latencyChanged()),
    @"sends":row[@"sends"]?:@{},@"inserts":v.rack.describe(row[@"inserts"]),@"peak":@(v.mix.peak.load()),@"midiOn":@(v.port.on.load()),@"midiOff":@(v.port.off.load()),
    @"midiErrors":@(v.port.failures.load()),@"renderError":@(v.error.load())}];
  if(v.sampler){
