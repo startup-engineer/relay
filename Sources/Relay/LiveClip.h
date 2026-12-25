@@ -1,7 +1,7 @@
 #pragma once
 #include "BeatClock.h"
 #include "LiveTransport.h"
-#include <array>
+#include <vector>
 #include <atomic>
 #include <cstddef>
 
@@ -14,7 +14,7 @@ using ClipSend=void(*)(void *,uint8_t,uint8_t,uint32_t);
 extern "C" {
  ClipEndpoints relay_clip_create();
  void relay_clip_destroy(ClipEndpoints);
- bool relay_clip_compile(RustPublisher *,uint8_t,bool,bool,const ProjectNote *,size_t);
+ bool relay_clip_compile(RustPublisher *,uint32_t,bool,bool,const ProjectNote *,size_t);
  bool relay_clip_begin(RustPlayer *,Transport::Block,double,bool,void *,ClipSend);
  unsigned relay_clip_until(RustPlayer *,unsigned,void *,ClipSend);
 }
@@ -22,17 +22,18 @@ extern "C" {
 // Control-thread input only. Rust compiles and publishes the ordered edges.
 struct Clip {
     static constexpr unsigned limit=256;
-    std::array<ProjectNote,limit> notes;
+    std::vector<ProjectNote> notes;
     unsigned size=0,length=BeatClock::bar;
     bool loop=true,enabled=true;
     bool add(unsigned tick,unsigned duration,unsigned key,unsigned velocity){
-        if(size>=limit||tick>=length||!duration||duration>length-tick||
+        if(tick>=length||!duration||duration>length-tick||
            key>127||!velocity||velocity>127)return false;
-        notes[size++]={tick,duration,uint8_t(key),uint8_t(velocity)};
+        notes.push_back({tick,duration,uint8_t(key),uint8_t(velocity)});
+        ++size;
         return true;
     }
     bool compile(RustPublisher *publisher=nullptr) const {
-        if(!length||length%BeatClock::bar||length>16*BeatClock::bar)return false;
+        if(!length||length%BeatClock::bar)return false;
         return relay_clip_compile(publisher,length/BeatClock::bar,loop,enabled,notes.data(),size);
     }
 };

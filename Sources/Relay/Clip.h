@@ -2,6 +2,7 @@
 #include "Transport.h"
 #include <algorithm>
 #include <array>
+#include <vector>
 #include <bitset>
 
 #ifdef RELAY_RUST
@@ -11,18 +12,19 @@
 struct Clip {
     static constexpr unsigned limit=256;
     struct Edge { unsigned tick,key,velocity; };
-    std::array<Edge,2*limit> edges{};
+    std::vector<Edge> edges;
     unsigned size=0,length=BeatClock::bar;
     bool loop=true,enabled=true;
     bool add(unsigned tick,unsigned duration,unsigned key,unsigned velocity) {
-        if(size>=edges.size()||tick>=length||!duration||duration>length-tick||
+        if(tick>=length||!duration||duration>length-tick||
            key>127||!velocity||velocity>127)return false;
-        edges[size++]={tick,key,velocity};
-        edges[size++]={tick+duration,key,0};
+        edges.push_back({tick,key,velocity});
+        edges.push_back({tick+duration,key,0});
+        size+=2;
         return true;
     }
     bool compile() {
-        if(!length||length%BeatClock::bar||length>16*BeatClock::bar)return false;
+        if(!length||length%BeatClock::bar)return false;
         std::sort(edges.begin(),edges.begin()+size,[](Edge a,Edge b){
             if(a.tick!=b.tick)return a.tick<b.tick;
             if(bool(a.velocity)!=bool(b.velocity))return !a.velocity;

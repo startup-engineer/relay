@@ -1,7 +1,7 @@
 //! Control-thread bridge. No host object, callback, or pointer is stored in Project.
 //! Input spans are copied synchronously. No Rust borrows escape this boundary.
 use relay_engine::{
-    clip::{Note, MAX_NOTES},
+    clip::Note,
     project::{Device, Pattern, Project, Track},
     sampler::MAX_SLICES,
 };
@@ -41,14 +41,14 @@ pub struct Row {
     root: u8,
     loop_enabled: bool,
     choke: bool,
-    bars: u8, // Zero denotes an absent clip, distinct from an empty clip.
+    bars: u32, // Zero denotes an absent clip, distinct from an empty clip.
     looping: bool,
     enabled: bool,
 }
 
 impl Row {
     unsafe fn decode(&self) -> Option<Track> {
-        if self.cuts.len > MAX_SLICES + 1 || self.notes.len > MAX_NOTES {
+        if self.cuts.len > MAX_SLICES + 1 {
             return None;
         }
         let text = |s: &Span<u8>| Some(str::from_utf8(unsafe { s.read()? }).ok()?.to_owned());

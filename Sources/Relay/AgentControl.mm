@@ -91,7 +91,7 @@ static NSDictionary *readProject(){
           @"transport":[status dictionaryWithValuesForKeys:@[@"transportMode",@"transportFrame",@"bar",@"beat",@"tick",@"running"]],
           @"revision":projectRevision(),@"path":currentPath?:@"",@"selected":engine.project.selected,
           @"tracks":rows,@"dirty":@(dirty),@"needsSave":@(needsSavePrompt()),@"bpm":@(engine.project.bpm),
-          @"ppq":@(BeatClock::ppq),@"rate":@(rate),@"version":engine.project.arrangement?@3:@2,
+          @"ppq":@(BeatClock::ppq),@"rate":@(rate),@"version":engine.project.formatVersion,
           @"arrangement":engine.project.arrangement?:NSNull.null,@"regionSelection":regionSelection?:NSNull.null,
           @"regionUndoDepth":@(regionHistory.count),@"undoKind":regionHistory.count?(regionHistory.lastObject[@"colors"]?@"colors":@"regions"):NSNull.null};
 }

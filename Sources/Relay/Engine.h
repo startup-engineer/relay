@@ -229,7 +229,7 @@ bool setSampler(unsigned i,const SliceMap *map,NSNumber *choke){
 void setClip(unsigned i,NSDictionary *doc){
  require(i<voices.size(),@"Unknown track");
  Clip clip;
- require(decodeClip(doc,clip),@"Invalid clip. Check bounds, same-key overlaps and the 256 note limit.");
+ require(decodeClip(doc,clip),@"Invalid MIDI clip. Check bounds, overlapping placements or notes, and the 256 notes per clip limit.");
  updateTrack(i,@{@"clip":doc});
  ++voices[i]->laneRevision;
  voices[i]->revision=NSUUID.UUID.UUIDString;
