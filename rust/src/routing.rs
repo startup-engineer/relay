@@ -1,7 +1,18 @@
 //! Compile a bounded acyclic, post-fader send graph. Each source has a
 //! single delay line shared by all of its destinations, including master.
 //! The callback only clears the used part of each return and walks the plan.
-use crate::mixer::{MAX_FRAMES, TRACKS};
+use crate::{
+    automation::Curve,
+    mixer::{Channel, MAX_FRAMES, TRACKS},
+    BeatClock, Plan,
+};
+use std::sync::atomic::AtomicU32;
+#[path = "route_automation.rs"]
+mod automation;
+pub use automation::Control;
+use automation::Envelope;
+
+const MAX_CONTROL_SAMPLES: usize = 64 * 1024 * 1024 / std::mem::size_of::<f32>();
 
 pub const MAX_LATENCY: u32 = 96_000;
 
@@ -78,7 +89,29 @@ impl Delay {
         }
     }
 }
+struct Faders {
+    gain: Option<Envelope>,
+    pan: Option<Envelope>,
+    mute: Option<Envelope>,
+}
+impl Faders {
+    #[inline]
+    fn gains(&self, channel: Channel, i: usize, delay: usize) -> Frame {
+        Channel {
+            gain: self.gain.as_ref().map_or(channel.gain, |v| v.at(i, delay)),
+            pan: self.pan.as_ref().map_or(channel.pan, |v| v.at(i, delay)),
+            mute: self
+                .mute
+                .as_ref()
+                .map_or(channel.mute, |v| v.at(i, delay) >= 0.5),
+            ..channel
+        }
+        .gains(false)
+    }
+}
 struct Edge {
+    destination: u64,
+    envelope: Option<Box<Envelope>>,
     to: usize,
     gain: f32,
     delay: usize,
@@ -89,14 +122,112 @@ struct Stage {
     solo: u32,
     history: Delay,
     sends: Vec<Edge>,
+    faders: Option<Box<Faders>>,
+    automated: bool,
 }
+impl Stage {
+    fn envelopes(&mut self) -> impl Iterator<Item = &mut Envelope> {
+        self.faders
+            .iter_mut()
+            .flat_map(|f| [&mut f.gain, &mut f.pan, &mut f.mute])
+            .filter_map(Option::as_mut)
+            .chain(
+                self.sends
+                    .iter_mut()
+                    .filter_map(|e| e.envelope.as_deref_mut()),
+            )
+    }
+
+    fn inherit(&mut self, old: &mut Stage) {
+        self.history.inherit(&mut old.history);
+        if !self.automated || !old.automated {
+            return;
+        }
+        if let (Some(a), Some(b)) = (&mut self.faders, &mut old.faders) {
+            for (next, prior) in [
+                (&mut a.gain, &mut b.gain),
+                (&mut a.pan, &mut b.pan),
+                (&mut a.mute, &mut b.mute),
+            ] {
+                if let (Some(next), Some(prior)) = (next, prior) {
+                    next.inherit(prior);
+                }
+            }
+        }
+        for send in &mut self.sends {
+            if let Some(next) = send.envelope.as_mut() {
+                if let Some(prior) = old
+                    .sends
+                    .iter_mut()
+                    .find(|s| s.destination == send.destination)
+                    .and_then(|s| s.envelope.as_mut())
+                {
+                    next.inherit(prior);
+                }
+            }
+        }
+    }
+}
+
 pub struct Routes {
+    control_samples: usize,
     stages: Vec<Stage>,
     inputs: Vec<Option<[Vec<f32>; 2]>>,
     order: Vec<usize>,
     latency: u32,
 }
 impl Routes {
+    /// Called only while staging a new plan, never during playback. The
+    /// returned atomic remains allocated until this plan is retired.
+    pub fn automate(
+        &mut self,
+        from: usize,
+        control: Control,
+        curve: Curve,
+    ) -> Option<*const AtomicU32> {
+        let stage = self.stages.get_mut(from)?;
+        let latency = self.latency as usize;
+        let bind = |delay: usize| {
+            let total = self.control_samples + MAX_FRAMES + delay;
+            if total > MAX_CONTROL_SAMPLES {
+                return None;
+            }
+            self.control_samples = total;
+            Some(Envelope::new(curve, delay))
+        };
+        let reader = match control {
+            Control::Send(target) => {
+                let edge = stage.sends.iter_mut().find(|e| e.to == target)?;
+                if edge.envelope.is_some() {
+                    return None;
+                }
+                let samples = latency - stage.history.ring.len() + edge.delay;
+                edge.envelope.insert(Box::new(bind(samples)?)).reader()
+            }
+            _ => {
+                let faders = stage.faders.get_or_insert_with(|| {
+                    Box::new(Faders {
+                        gain: None,
+                        pan: None,
+                        mute: None,
+                    })
+                });
+                let slot = match control {
+                    Control::Gain => &mut faders.gain,
+                    Control::Pan => &mut faders.pan,
+                    Control::Mute => &mut faders.mute,
+                    Control::Send(_) => unreachable!(),
+                };
+                if slot.is_some() {
+                    return None;
+                }
+                slot.insert(bind(latency)?).reader()
+            }
+        };
+        stage.automated = true;
+        Some(reader)
+    }
+
     /// An existing edge can change level without rebuilding delay lines or solo paths.
     pub fn set_send_gain(&mut self, from: usize, to: usize, gain: f32) -> bool {
         if !(gain > 0.0 && gain <= 1.0) {
@@ -111,7 +242,6 @@ impl Routes {
         edge.gain = gain;
         true
     }
-
 
     pub fn compile(nodes: &[Node], sends: &[Send]) -> Option<Self> {
         let count = nodes.len();
@@ -180,6 +310,8 @@ impl Routes {
                     let to = s.to as usize;
                     Edge {
                         to,
+                        destination: nodes[to].id,
+                        envelope: None,
                         gain: s.gain,
                         delay: (arrival[to] - finish[i]) as usize,
                         // A soloed sender retains its returns. Soloing a return
@@ -193,6 +325,8 @@ impl Routes {
                 solo: upstream[i],
                 history: Delay::new(latency - finish[i]),
                 sends,
+                automated: false,
+                faders: None,
             });
             inputs.push(
                 node.is_return
@@ -200,6 +334,7 @@ impl Routes {
             );
         }
         Some(Self {
+            control_samples: 0,
             stages,
             inputs,
             order,
@@ -212,7 +347,7 @@ impl Routes {
     pub fn inherit(&mut self, old: &mut Self) {
         for stage in &mut self.stages {
             if let Some(previous) = old.stages.iter_mut().find(|p| stage.id == p.id) {
-                stage.history.inherit(&mut previous.history);
+                stage.inherit(previous);
             }
         }
     }
@@ -225,6 +360,21 @@ impl Routes {
         if panic {
             for stage in &mut self.stages {
                 stage.history.reset();
+            }
+        }
+    }
+    pub fn render_controls(&mut self, plan: Plan, rate: f64, n: usize, panic: bool) {
+        if self.control_samples == 0 {
+            return;
+        }
+        let Some(clock) = BeatClock::new(rate, plan.block.bpm) else {
+            return;
+        };
+        for stage in &mut self.stages {
+            if stage.automated {
+                for envelope in stage.envelopes() {
+                    envelope.render(clock, plan, n, panic);
+                }
             }
         }
     }
@@ -242,12 +392,54 @@ impl Routes {
         source: Option<[&[f32]; 2]>,
         gains: Frame,
         solo: u32,
+        output: [&mut [f32]; 2],
+    ) -> Frame {
+        self.sum::<false>(index, source, gains, Channel::default(), solo, output)
+    }
+
+    pub fn mix_channel(
+        &mut self,
+        index: usize,
+        source: Option<[&[f32]; 2]>,
+        channel: Channel,
+        solo: u32,
+        output: [&mut [f32]; 2],
+    ) -> Frame {
+        let gains = channel.gains(false);
+        if !self.stages[index].automated {
+            return self.mix(index, source, gains, solo, output);
+        }
+        let frames = output[0].len();
+        let peaks = self.sum::<true>(index, source, gains, channel, solo, output);
+        for env in self.stages[index].envelopes() {
+            env.finish(frames);
+        }
+        peaks
+    }
+
+    fn sum<const AUTOMATED: bool>(
+        &mut self,
+        index: usize,
+        source: Option<[&[f32]; 2]>,
+        gains: Frame,
+        channel: Channel,
+        solo: u32,
         [left, right]: [&mut [f32]; 2],
     ) -> Frame {
         let stage = &mut self.stages[index];
         let direct = solo == 0 || solo & stage.solo != 0;
         let mut peaks = [0f32; 2];
         let history = &mut stage.history;
+        let latency = self.latency as usize;
+        let finish = latency - history.ring.len();
+        let levels = |i, delay| {
+            if AUTOMATED {
+                if let Some(faders) = &stage.faders {
+                    return faders.gains(channel, i, delay);
+                }
+            }
+            gains
+        };
         for (i, (l, r)) in left.iter_mut().zip(right).enumerate() {
             let frame = source.map_or([0., 0.], |[a, b]| [a[i], b[i]]);
             for send in &stage.sends {
@@ -256,13 +448,23 @@ impl Routes {
                 }
                 let value = history.tap(send.delay, frame);
                 if let Some(input) = &mut self.inputs[send.to] {
+                    // The tap contains audio from this many frames ago. Use
+                    // the matching automation, including on the return path.
+                    let delay = finish + send.delay;
+                    let gains = levels(i, delay);
+                    let gain = if AUTOMATED {
+                        send.envelope.as_ref().map_or(send.gain, |v| v.at(i, delay))
+                    } else {
+                        send.gain
+                    };
                     for c in 0..2 {
-                        input[c][i] += value[c] * gains[c] * send.gain;
+                        input[c][i] += value[c] * gains[c] * gain;
                     }
                 }
             }
             if direct {
                 let [a, b] = history.tap(history.ring.len(), frame);
+                let gains = levels(i, latency);
                 let a = a * gains[0];
                 let b = b * gains[1];
                 *l += a;
