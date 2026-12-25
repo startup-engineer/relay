@@ -781,6 +781,7 @@ static void checkRangeCommit(NSString *dir,NSString *sample){
 
 #include "track-history.mm"
 #include "automation-control.mm"
+#include "recording-control.mm"
 
 static void checkMediaBudget(){
  ArrangementHistory ledger;
@@ -1246,6 +1247,7 @@ int main(){@autoreleasepool{
   checkMissingInstrument();
   checkMediaBudget();
   checkAutomation(dir,sample);
+  checkArm(sample);
   checkSendControl(dir,sample);
   checkParameterHistory();
   checkInstrumentLatency();

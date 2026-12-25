@@ -56,7 +56,84 @@ static void hotplug(){
  puts("PASS: MIDI reordering, removal, shared sustain, reconnect and stale queued events");
 }
 
+static void multiArm(){
+ MidiRouter router;
+ MidiEndpoint a(11),b(27),c(39),replacement(41);
+ MidiEndpoint *ports[]={&a,&b,&c};
+ uint64_t ids[]={a.id,b.id,c.id};
+ router.selected=c.id;
+ auto port=[&](unsigned i)->MidiEndpoint&{return *ports[i];};
+ std::vector<unsigned> sent,frames;
+ auto send=[&](unsigned i,unsigned status,unsigned key,unsigned value,unsigned frame){
+  sent.push_back((unsigned(ports[i]->id)<<24)|(status<<16)|(key<<8)|value);
+  frames.push_back(frame);
+  return 0;
+ };
+ struct Capture {
+  unsigned raw=0,slots=0,resets=0,last=0;
+  void event(unsigned source,unsigned status,unsigned key,unsigned value,unsigned offset){
+   assert(source==5&&status<=255&&key<=127&&value<=127);
+   ++raw;last=offset;
+  }
+  void disconnect(unsigned source){assert(source==5);++slots;}
+  void panic(){++resets;}
+ } capture;
+ auto render=[&](unsigned start){
+  sent.clear();frames.clear();
+  router.render({start,1,64},3,port,send,capture);
+ };
+ auto event=[&](unsigned word,unsigned time=0){router.receive(word,time,router.sourceToken(5));};
+ router.setArmed(ids,2,ids,3);
+ event(0x20903c60,107);
+ router.setArmed(ids+1,2,ids,3);
+ std::swap(ports[0],ports[2]);
+ event(0x20903c41,115);
+ render(100);
+ assert(a.on==1&&b.on==2&&c.on==1&&router.held==2);
+ assert((frames==std::vector<unsigned>{7,7,15,15}));
+ assert(capture.raw==2&&capture.last==15);
+ router.setArmed(ids,1,ids,3);
+ event(0x20803c00);
+ render(164);
+ assert(a.off==1&&b.off==1&&!c.off&&router.held==1);
+ event(0x20b0407f);
+ render(228);
+ assert(sent.size()==3); // Current destination and both held owners.
+ router.setArmed(nullptr,0,ids,3);
+ event(0x20903c00);event(0x20b04000);event(0x20904060);
+ render(292);
+ assert(sent.size()==6&&b.off==2&&c.off==1&&c.on==2&&router.held==1);
+ assert(!a.pedals[0][0]&&!b.pedals[0][0]&&!c.pedals[0][0]);
+ event(0x20804000);
+ router.setArmed(ids,2,ids,3);
+ event(0x20903c40);event(0x20904140,430);
+ render(356);
+ assert(a.on==2&&b.on==3&&router.held==1);
+ // Recycle the first arm bit, then deliver an old press and release.
+ ports[2]=&replacement;ids[0]=replacement.id;
+ router.setArmed(ids,2,ids,3);
+ event(0x20803c00,431);
+ render(420);
+ assert(!replacement.on&&!replacement.off&&b.on==4&&b.off==3&&router.held==1);
+ event(0x20904440);event(0x20b0407f);
+ render(484);
+ assert(replacement.on==1&&b.on==5&&router.held==2);
+ auto n=capture.raw;
+ event(0x20904140,571);
+ router.disconnect(5);
+ render(548);
+ assert(b.off==5&&replacement.off==1&&!router.held);
+ assert(!replacement.pedals[0][0]&&!b.pedals[0][0]);
+ assert(capture.slots==1&&capture.raw==n);
+ router.panic=true;render(612);
+ assert(capture.resets==1&&capture.raw==n);
+ router.clear();event(0x20904440);render(676);
+ assert(c.on==3&&sent.size()==1&&!router.unmatched&&!router.drops);
+ puts("PASS: multi-arm receipt, physical capture, FIFO releases, pedal fanout, recycled slots and disconnect");
+}
+
 int main(){
+ multiArm();
  hotplug();
  MidiClock clock;
  clock.framesPerTick=.5;

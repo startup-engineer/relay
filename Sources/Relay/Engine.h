@@ -23,6 +23,7 @@ struct Track {
  EffectChain chain;
  AUAutomation auAutomation;
  bool isReturn=false;
+ bool armed=false; // Session state. CoreMIDI sees stable port IDs only.
  NSWindow *window=nil;
  MidiEndpoint port;
  // The graph and a staged history restore can share immutable decoded buffers.
@@ -189,9 +190,19 @@ Track *current(){
  NSInteger i=selected();
  return i==NSNotFound?nullptr:voices[i];
 }
+void publishArms(){
+ uint64_t ids[32],live[32];
+ unsigned count=0;
+ for(unsigned i=0;i<voices.size();i++){
+  live[i]=voices[i]->port.id;
+  if(voices[i]->armed)ids[count++]=live[i];
+ }
+ input.setArmed(ids,count,live,unsigned(voices.size()));
+}
 void focusTrack(){
  Track *v=current();
  input.selected=v&&!v->isReturn?v->port.id:0;
+ publishArms();
 }
 static void syncMix(Track &v,NSDictionary *t){
  v.mix.gain=[t[@"gain"] floatValue];v.mix.pan=[t[@"pan"] floatValue];
@@ -444,6 +455,7 @@ void removeTrack(NSInteger i,NSString *selection=nil){
   project=next;
   focusTrack();
  });
+
 }
 };
 static Engine engine;

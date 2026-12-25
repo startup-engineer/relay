@@ -7,13 +7,85 @@ struct MidiEndpoint {
     std::atomic<unsigned> on{0}, off{0}, failures{0};
     // Accessed only by the renderer.
     unsigned channels = 0;
+    uint64_t lastGroup = 0;
+    bool inGroup = false;
     uint64_t pedals[16][2]{};
     explicit MidiEndpoint(uint64_t token) : id(token) {}
 };
 
+// The scheduler stores a single 64-bit destination at receipt. A direct port
+// ID occupies the low 63 bits. A group stores 32 membership bits and a serial.
+// Slots stay with their live ports even after disarming or reordering. Reuse
+// stamps the replacement so queued events and held releases skip it.
+class MidiArms {
+    static constexpr uint64_t group = uint64_t(1) << 63;
+    struct Slot {
+        std::atomic<uint64_t> id{0};
+        std::atomic<uint64_t> birth{0};
+    };
+    Slot slots[32];
+    uint64_t serial = group; // single control writer
+public:
+    std::atomic<uint64_t> armed{0};
+    void setArmed(const uint64_t *ids,unsigned size,const uint64_t *live,unsigned tracks) noexcept {
+        if (size <= 1) {
+            armed = size ? ids[0] : 0;
+            return;
+        }
+        uint64_t mask = 0;
+        for (unsigned j=0; j<size; ++j) {
+            unsigned free = 32;
+            for (unsigned i=0; i<32; ++i) {
+                const auto id = slots[i].id.load();
+                if (id == ids[j]) { free=i; break; }
+                if (free == 32 && (!id || std::find(live,live+tracks,id) == live+tracks)) free=i;
+            }
+            // ids is a subset of at most 32 live ports.
+            if (free == 32) return;
+            auto &slot = slots[free];
+            if (slot.id != ids[j]) {
+                serial += uint64_t(1) << 32;
+                slot.birth = serial;
+                slot.id = ids[j];
+            }
+            mask |= uint64_t(1) << free;
+        }
+        armed = serial | mask;
+    }
+    bool matches(uint64_t target,MidiEndpoint &port) const noexcept {
+        if (!(target & group)) return target == port.id;
+        // A group token has immutable membership for this endpoint's
+        // lifetime. Repeated events need no slot lookups or graph rebuild.
+        if (port.lastGroup == target) return port.inGroup;
+        port.lastGroup = target;
+        port.inGroup = false;
+        for (uint32_t bits=uint32_t(target); bits; bits &= bits-1) {
+            const auto &slot = slots[__builtin_ctz(bits)];
+            if (slot.id != port.id) continue;
+            port.inGroup = slot.birth <= target;
+            break;
+        }
+        return port.inGroup;
+    }
+    template<class Endpoint, class Visit>
+    void visit(uint64_t target,unsigned tracks,Endpoint endpoint,Visit fn) const {
+        for (unsigned i=0; i<tracks; ++i) {
+            if (!matches(target,endpoint(i))) continue;
+            fn(i);
+            if (!(target & group)) break;
+        }
+    }
+};
+
+struct IgnoreMidiInput {
+    void event(unsigned,unsigned,unsigned,unsigned,unsigned) const {}
+    void disconnect(unsigned) const {}
+    void panic() const {}
+};
+
 // One router per host. Producers only see the numeric destination at receipt.
 // The audio thread resolves it against the current graph and owns all releases.
-class MidiRouter : public Scheduler {
+class MidiRouter : public Scheduler, private MidiArms {
     struct Note {
         uint64_t target;
         uint32_t source;
@@ -38,11 +110,9 @@ class MidiRouter : public Scheduler {
                 notes[keep++] = note;
                 continue;
             }
-            for (unsigned i=0; i<tracks; ++i) {
-                if (endpoint(i).id != note.target) continue;
+            visit(note.target,tracks,endpoint,[&](unsigned i){
                 if (emit(i,128+note.channel,note.key,0)) ++endpoint(i).off;
-                break;
-            }
+            });
         }
         count = keep;
         for (unsigned c=0; c<16; ++c) {
@@ -60,6 +130,7 @@ class MidiRouter : public Scheduler {
     }
 
 public:
+    using MidiArms::setArmed;
     std::atomic<uint64_t> selected{0};
     std::atomic<unsigned> unmatched{0}, held{0}, resets{0};
     uint32_t sourceToken(unsigned slot) const {
@@ -70,11 +141,14 @@ public:
         retired.fetch_or(uint64_t(1) << slot);
     }
     void receive(uint32_t word, uint64_t time, uint32_t token) {
-        if (sourceToken(token & 63) == token) push(word,time,token,selected.load());
+        if (sourceToken(token & 63) != token) return;
+        const auto target = armed.load();
+        push(word,time,token,target ? target : selected.load());
     }
 
     // Called with audio stopped when installing a different project.
     void clear() {
+        armed = 0;
         discard();
         count = 0;
         held = 0;
@@ -83,13 +157,8 @@ public:
     }
 
     // endpoint(i) and send(i,...) both use the same immutable block view.
-    template<class Endpoint, class Send>
-    void render(MidiBlock block, unsigned tracks, Endpoint endpoint, Send send) {
-        auto find = [&](uint64_t id) {
-            for (unsigned i=0; i<tracks; ++i)
-                if (endpoint(i).id == id) return i;
-            return tracks;
-        };
+    template<class Endpoint, class Send, class Capture=IgnoreMidiInput>
+    void render(MidiBlock block, unsigned tracks, Endpoint endpoint, Send send, Capture &&capture={}) {
         unsigned frame = 0;
         auto emit = [&](unsigned i,unsigned status,unsigned key,unsigned value) {
             auto &port = endpoint(i);
@@ -102,11 +171,13 @@ public:
             return true;
         };
         if (panic.exchange(false)) {
+            capture.panic();
             discard();
             ++resets;
             for (unsigned j=0; j<count; ++j) {
-                auto owner = find(notes[j].target);
-                if (owner < tracks) emit(owner,128+notes[j].channel,notes[j].key,0);
+                visit(notes[j].target,tracks,endpoint,[&](unsigned i){
+                    emit(i,128+notes[j].channel,notes[j].key,0);
+                });
             }
             count = 0;
             held = 0;
@@ -124,14 +195,17 @@ public:
         // Snapshot the event queue before claiming retirements. Any events
         // for a reused slot in this batch must follow its old releases.
         dispatch(block,[&]{
-            if (retired.load()) releaseSources(retired.exchange(0),tracks,endpoint,emit);
+            if (!retired.load()) return;
+            auto mask = retired.exchange(0);
+            releaseSources(mask,tracks,endpoint,emit);
+            for (; mask; mask &= mask-1) capture.disconnect(__builtin_ctzll(mask));
         },[&](MidiEvent e,unsigned offset) {
             const unsigned slot = e.source & 63;
             if (sourceToken(slot) != e.source) return;
             frame = offset;
             unsigned status = (e.word >> 16) & 255, channel = status & 15;
             unsigned kind = status >> 4, key = (e.word >> 8) & 127, v = e.word & 127;
-            unsigned target = find(e.target);
+            capture.event(slot,status,key,v,offset);
             auto bit = uint64_t(1) << slot;
             if (kind == 8 || (kind == 9 && !v)) {
                 // FIFO pairs overlapping presses without manufacturing a retrigger.
@@ -140,8 +214,9 @@ public:
                     if (note.channel != channel || note.key != key || note.source != slot) continue;
                     std::move(notes.begin()+j+1,notes.begin()+count,notes.begin()+j);
                     --count;
-                    unsigned owner = find(note.target);
-                    if (owner < tracks && emit(owner,128+channel,key,v)) ++endpoint(owner).off;
+                    visit(note.target,tracks,endpoint,[&](unsigned i){
+                        if (emit(i,128+channel,key,v)) ++endpoint(i).off;
+                    });
                     return;
                 }
                 ++unmatched;
@@ -154,10 +229,10 @@ public:
                 else mask &= ~bit;
                 for (unsigned i=0; i<tracks; ++i) {
                     auto &owners = endpoint(i).pedals[channel][p];
-                    bool applies = i == target || (owners & bit);
+                    bool applies = matches(e.target,endpoint(i)) || (owners & bit);
                     for (unsigned j=0; !applies && j<count; ++j)
                         applies = notes[j].source == slot && notes[j].channel == channel &&
-                                  notes[j].target == endpoint(i).id;
+                                  matches(notes[j].target,endpoint(i));
                     if (!applies) continue;
                     if (v >= 64) owners |= bit;
                     else owners &= ~bit;
@@ -170,14 +245,15 @@ public:
                 // Keep a placeholder even when no track is armed, so its release
                 // cannot terminate a later press of the same key on another track.
                 notes[count++] = {e.target,slot,channel,key};
-                if (target == tracks) return;
-                auto &port = endpoint(target);
-                auto &sustain = port.pedals[channel][0];
-                if ((down[channel][0] & bit) && !(sustain & bit)) {
-                    sustain |= bit;
-                    emit(target,176+channel,64,127);
-                }
-                if (emit(target,status,key,v)) ++port.on;
+                visit(e.target,tracks,endpoint,[&](unsigned i){
+                    auto &port = endpoint(i);
+                    auto &sustain = port.pedals[channel][0];
+                    if ((down[channel][0] & bit) && !(sustain & bit)) {
+                        sustain |= bit;
+                        emit(i,176+channel,64,127);
+                    }
+                    if (emit(i,status,key,v)) ++port.on;
+                });
                 return;
             }
             if (kind == 11 && (key == 120 || key == 123 || key == 121)) {
@@ -189,13 +265,13 @@ public:
                 }
                 for (unsigned i=0; i<tracks; ++i) {
                     auto &port = endpoint(i);
-                    if (!(port.channels & (1u<<channel)) && target != i) continue;
+                    if (!(port.channels & (1u<<channel)) && !matches(e.target,port)) continue;
                     if (key == 121) port.pedals[channel][0] = port.pedals[channel][1] = 0;
                     emit(i,status,key,v);
                 }
                 return;
             }
-            if (target < tracks) emit(target,status,key,v);
+            visit(e.target,tracks,endpoint,[&](unsigned i){emit(i,status,key,v);});
         });
         held = count;
     }

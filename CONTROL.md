@@ -87,6 +87,7 @@ Prefix each entry with `./relay`. TRACK is an ID, REV a project revision, CLIP_R
 | track-rename TRACK REV NAME | track, revision, name | Nonblank display name |
 | track-move TRACK REV INDEX | track, revision, index | Move to zero-based final position, retaining object identity and selection |
 | send-set TRACK REV JSON | track, revision, target, gain | Set a post-fader send to a return. Zero removes this send. |
+| track-arm TRACK REV JSON | track, revision, armed, optional additive | Arm and focus one MIDI destination. Use `{"armed":true,"additive":true}` to keep other tracks armed. Disarm with `{"armed":false}`. |
 | track-mix TRACK REV JSON | track, revision and patch fields | Set one or more of gain (linear 0–1), pan (−1–1), mute, solo and loop (booleans). Enabling a sampler loop starts transport |
 | sampler-set TRACK REV JSON | track, revision and patch fields | Set cuts or divisions, rootKey and/or choke |
 | sampler-preview TRACK REV SLICE | track, revision, slice | Queue a zero-based slice audition. Rapid pending requests coalesce |
