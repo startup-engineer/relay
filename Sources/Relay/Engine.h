@@ -6,12 +6,8 @@
 #include <memory>
 #include <unistd.h>
 
-#ifdef RELAY_RUST
 #include "LiveAU.h"
 static constexpr auto sendInstrumentMIDI=relay_au_midi;
-#else
-static constexpr auto sendInstrumentMIDI=MusicDeviceMIDIEvent;
-#endif
 
 // Fixed capacity, published after setup. No file access, ARC or allocation in mixTracks.
 constexpr unsigned blockLimit=8192;
@@ -97,30 +93,16 @@ struct RenderBlock {
   v.player.until(n,sender(v));
   float *a=scratch[0],*b=scratch[1];
   if(v.instrument.unit){
-#ifdef RELAY_RUST
    const auto status=relay_au_render(v.instrument.unit,ts,n,a,b);
    v.error=status==1?noErr:status;
    if(status){v.mix.peak=0;return {};}
-#else
-   struct {UInt32 count;AudioBuffer ch[2];} buf={2,{{1,n*4,a},{1,n*4,b}}};
-   AudioUnitRenderActionFlags f=0;
-   OSStatus e=AudioUnitRender(v.instrument.unit,&f,ts,0,n,(AudioBufferList*)&buf);
-   v.error=e;
-   if(e||(f&kAudioUnitRenderAction_OutputIsSilence)){v.mix.peak=0;return {};}
-   a=(float*)buf.ch[0].mData;b=(float*)buf.ch[1].mData;
-   if(!a||!b)return {};
-#endif
   }else{
    if(timeline.rewind){v.position=0;v.sampler->stop();}
    const bool idle=v.sampler->idle();
    if(timeline.running&&v.regions.loop){
     v.regions.read(v.sample.pcm.data(),timeline.start,a,b,n);
    }else if(timeline.running&&v.playing.load()){
-#ifdef RELAY_RUST
     v.position=2*relay_loop(v.sample.pcm.data(),v.length(),timeline.start,a,b,n);
-#else
-    v.position=2*v.sample.readLoop(timeline.start,a,b,n);
-#endif
    }else if(idle){
     v.mix.peak.store(0,std::memory_order_relaxed);
     return {};
@@ -166,24 +148,7 @@ OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp *ts,UInt32 n
  if(!left||!right||io->mBuffers[0].mDataByteSize<n*sizeof(float)||
     io->mBuffers[1].mDataByteSize<n*sizeof(float))return kAudio_ParamError;
  RenderBlock block{transport.advance(n,ts&&(ts->mFlags&kAudioTimeStampHostTimeValid)?ts->mHostTime:0),ts,n,scratch};
-#ifdef RELAY_RUST
  const auto [highL,highR]=voices.render(block,n,left,right);
-#else
- std::fill_n(left,n,0);std::fill_n(right,n,0);
- unsigned count=voices.size();
- bool solo=block.prepare(voices,count)!=0;
- for(unsigned i=0;i<count;i++){
-  auto &v=*voices[i];
-  auto signal=block.source(v);
-  if(signal.left)v.mix.sum(signal.left,signal.right,left,right,n,solo);
- }
- float highL=0,highR=0;
- for(unsigned j=0;j<n;j++){
-  highL=std::max(highL,std::abs(left[j]));
-  highR=std::max(highR,std::abs(right[j]));
-  left[j]=std::clamp(left[j],-1.f,1.f);right[j]=std::clamp(right[j],-1.f,1.f);
- }
-#endif
  masterPeak=std::max(highL,highR);
  masterMeters[0].publish(highL);masterMeters[1].publish(highR);
  return noErr;

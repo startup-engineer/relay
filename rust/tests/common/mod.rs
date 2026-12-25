@@ -34,6 +34,31 @@ pub fn reference_bytes(name: &str) -> Vec<u8> {
     } else {
         compile.arg(format!("tests/{name}.cpp"));
     }
+    // Make provides the production archive. Direct cargo test runs build
+    // the same bridge in its own target directory, outside the test lock.
+    let archive = std::env::var_os("RELAY_LIVE_LIB").unwrap_or_else(|| {
+        let status = Command::new(env!("CARGO"))
+            .args([
+                "build",
+                "--manifest-path",
+                "live/Cargo.toml",
+                "--release",
+                "--locked",
+                "--offline",
+                "--target-dir",
+                "live/target",
+            ])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        "live/target/release/librelay_live.a".into()
+    });
+    compile.arg(archive);
+    if cfg!(target_os = "macos") {
+        compile.args(["-framework", "AudioToolbox", "-framework", "CoreFoundation"]);
+    } else if cfg!(target_os = "linux") {
+        compile.args(["-ldl", "-lpthread", "-lm"]);
+    }
     let status = compile.arg("-o").arg(&exe).status().unwrap();
     assert!(status.success());
     let output = Command::new(&exe).output().unwrap();

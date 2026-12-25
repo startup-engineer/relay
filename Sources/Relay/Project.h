@@ -20,26 +20,15 @@ struct MeterPeak {
 };
 
 // Only the main thread owns project documents. The renderer sees MixChannel instead.
-#ifdef RELAY_RUST
 #include "LiveMix.h"
 #include "ProjectBridge.h"
-#endif
 struct MixChannel {
  std::atomic<float> gain{0.6f}, pan{0}, peak{0};
  MeterPeak meters[2];
  std::atomic<bool> mute{false}, solo{false};
  void sum(const float *l,const float *r,float *left,float *right,size_t n,bool anySolo){
   float g=(mute.load()||(anySolo&&!solo.load()))?0:gain.load(),p=pan.load();
-#ifdef RELAY_RUST
   const auto [highL,highR]=relay_sum(l,r,left,right,n,g,p);
-#else
-  float gl=g*(1-std::max(0.f,p)),gr=g*(1+std::min(0.f,p)),highL=0,highR=0;
-  for(size_t i=0;i<n;i++){
-   float a=l[i]*gl,b=r[i]*gr;
-   left[i]+=a;right[i]+=b;
-   highL=std::max(highL,std::abs(a));highR=std::max(highR,std::abs(b));
-  }
-#endif
   publishPeaks(highL,highR);
  }
  void publishPeaks(float highL,float highR){
@@ -104,34 +93,20 @@ static bool validRow(NSDictionary *t,Clip &schedule,bool keepClip=false,bool kee
   }
  }
  if(keepClip||!t[@"clip"])return true;
-#ifdef RELAY_RUST
  // commitRow passes these events to the Rust document for validation.
  return decodeClip(t[@"clip"],schedule,false);
-#else
- return decodeClip(t[@"clip"],schedule);
-#endif
 }
 
 @implementation RelayProject {
-#ifdef RELAY_RUST
  RustProject *_core;
-#else
- unsigned _bpm;
- NSString *_selected;
-#endif
 }
 -(instancetype)init {
  if((self=[super init])){
   _tracks=@[];
-#ifdef RELAY_RUST
   _core=relay_project_create();
-#else
-  _bpm=120;_selected=@"";
-#endif
  }
  return self;
 }
-#ifdef RELAY_RUST
 -(void)dealloc{relay_project_destroy(_core);}
 -(unsigned)bpm{return relay_project_tempo(_core);}
 -(NSInteger)selectedIndex{
@@ -142,35 +117,15 @@ static bool validRow(NSDictionary *t,Clip &schedule,bool keepClip=false,bool kee
  auto i=self.selectedIndex;
  return i==NSNotFound?@"":_tracks[i][@"id"];
 }
-#else
--(unsigned)bpm{return _bpm;}
--(NSString *)selected{return _selected;}
--(NSInteger)selectedIndex{
- NSInteger index=0;
- for(NSDictionary *row in _tracks){
-  if([row[@"id"] isEqual:_selected])return index;
-  ++index;
- }
- return NSNotFound;
-}
-#endif
 -(void)setBpm:(unsigned)bpm{
  if(bpm<30||bpm>300)[NSException raise:NSInvalidArgumentException format:@"Invalid tempo"];
-#ifdef RELAY_RUST
  relay_project_set_tempo(_core,bpm);
-#else
- _bpm=bpm;
-#endif
 }
 -(void)setSelected:(NSString*)key{
  if(!_tracks.count&&[key isEqual:@""])return;
  NSUInteger i=[[_tracks valueForKey:@"id"] indexOfObject:key];
  if(i==NSNotFound)[NSException raise:NSInvalidArgumentException format:@"Unknown track"];
-#ifdef RELAY_RUST
  relay_project_select(_core,i);
-#else
- _selected=[key copy];
-#endif
 }
 +(NSDictionary *)newTrack:(NSString *)source kind:(NSString *)kind{
  return @{@"id":NSUUID.UUID.UUIDString,@"kind":kind,@"source":source,@"name":source.lastPathComponent,
@@ -186,11 +141,7 @@ static bool validRow(NSDictionary *t,Clip &schedule,bool keepClip=false,bool kee
  // Freeze nested containers as well as the row (including imported AU state).
  row=CFBridgingRelease(CFPropertyListCreateDeepCopy(nullptr,(__bridge CFPropertyListRef)row,kCFPropertyListImmutable));
  if(!row)return NO;
-#ifdef RELAY_RUST
  if(!commitRow(_core,_tracks.count,row,schedule))return NO;
-#else
- _selected=row[@"id"];
-#endif
  _tracks=[_tracks arrayByAddingObject:row];
  return YES;
 }
@@ -210,9 +161,7 @@ static bool validRow(NSDictionary *t,Clip &schedule,bool keepClip=false,bool kee
  bool keepClip=values[@"clip"]==nil;
  Clip schedule;
  if(!validRow(row,schedule,keepClip,!values[@"regions"]))return NO;
-#ifdef RELAY_RUST
  if(!commitRow(_core,i,row,schedule,keepClip))return NO;
-#endif
  if(out)*out=std::move(schedule);
  NSDictionary *edited=[row copy];
  NSMutableArray *next=[_tracks mutableCopy];next[i]=edited;_tracks=[next copy];
@@ -221,19 +170,13 @@ static bool validRow(NSDictionary *t,Clip &schedule,bool keepClip=false,bool kee
 -(void)move:(unsigned)from to:(unsigned)to{
  NSMutableArray *next=[_tracks mutableCopy];
  NSDictionary *row=next[from];[next removeObjectAtIndex:from];[next insertObject:row atIndex:to];
-#ifdef RELAY_RUST
  if(!relay_project_move(_core,from,to))[NSException raise:NSInvalidArgumentException format:@"Invalid move"];
-#endif
  _tracks=[next copy];
 }
 -(void)remove:(unsigned)i{
  NSMutableArray *next=[_tracks mutableCopy];
  [next removeObjectAtIndex:i];
-#ifdef RELAY_RUST
  if(!relay_project_remove(_core,i))[NSException raise:NSInvalidArgumentException format:@"Invalid removal"];
-#else
- if([_selected isEqual:_tracks[i][@"id"]])_selected=next.firstObject[@"id"]?:@"";
-#endif
  _tracks=[next copy];
 }
 -(NSNumber *)formatVersion{

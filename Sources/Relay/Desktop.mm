@@ -101,11 +101,7 @@ static void stopNotes(){
  activity.stringValue=@"Panic   /   Released MIDI notes and sustain";
 }
 #include "SequenceControl.mm"
-#ifdef RELAY_RUST
 static NSString *const renderBackend=@"rust";
-#else
-static NSString *const renderBackend=@"native";
-#endif
 static NSString *projectRevision();
 static id desktopCommand(NSDictionary *q);
 static id legacyCommand(NSDictionary *q,NSString *client=nil){

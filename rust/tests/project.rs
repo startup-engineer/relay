@@ -30,16 +30,7 @@ impl Pipe<'_> {
 #[ignore = "requires RELAY_TEST_PROJECT pointing to a local sampler project"]
 fn compare_project_through_first_wrap() {
     assert!(std::env::var_os("RELAY_TEST_PROJECT").is_some());
-    compare("native desktop", &common::reference_bytes("project"));
-    if let Some(exe) = std::env::var_os("RELAY_TEST_DESKTOP") {
-        let output = std::process::Command::new(exe).output().unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        compare("Rust desktop", &output.stdout);
-    }
+    compare("Rust desktop", &common::reference_bytes("project"));
 }
 
 fn compare(backend: &str, data: &[u8]) {

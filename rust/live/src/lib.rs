@@ -6,6 +6,7 @@ mod project;
 mod sampler;
 mod transport;
 use relay_engine::mixer::{Channel, MAX_FRAMES};
+#[cfg(target_os = "macos")]
 pub use relay_live_au::*;
 pub use relay_live_midi::*;
 use std::slice;

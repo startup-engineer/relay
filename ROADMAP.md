@@ -6,7 +6,7 @@ The [milestones](https://github.com/startup-engineer/relay/milestones) track del
 
 ## Baseline
 
-- The Rust desktop engine owns transport, sequencing and graph lifecycle. The Objective-C++ host connects AppKit, Core Audio, MIDI and AUv2 instruments. The native fallback remains a regression target.
+- The Rust desktop engine owns transport, sequencing and graph lifecycle. The Objective-C++ host connects AppKit, Core Audio, MIDI and AUv2 instruments. Rust is the sole engine for the desktop, standalone host and benchmarks.
 - Projects support multitrack mixing, sampler cuts and keyboard mapping, instrument state, a piano roll, nondestructive audio regions, continuous navigation and stereo capture.
 - The CLI and local JSON channel support revision checks, asynchronous work, snapshots, live edits, readback and interruptible view transitions.
 - The original demo plan delivered navigation and transitions. External control replaces the proposed embedded conversation panel. Rehearsal, synchronized presentation capture and grouped attribution in undo history remain open.
@@ -43,7 +43,7 @@ Make a whole song editable in one project. Start with independent MIDI placement
 
 ## Across milestones
 
-Keep file I/O, allocation and compilation off the render callback. Preserve existing sessions and project compatibility. Add regression tests, exercise both engines and document control changes and hardware limits. Track [project-open and uncached waveform performance](https://github.com/startup-engineer/relay/issues/7) alongside feature work.
+Keep file I/O, allocation and compilation off the render callback. Preserve existing sessions and project compatibility. Add regression tests, exercise the Rust core and desktop bridge and document control changes and hardware limits. Track [project-open and uncached waveform performance](https://github.com/startup-engineer/relay/issues/7) alongside feature work.
 
 ### Scaling checks for every milestone
 

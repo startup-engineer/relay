@@ -2,6 +2,8 @@
 import fcntl
 import json
 import os
+import runpy
+from unittest.mock import patch
 from pathlib import Path
 import subprocess
 import tempfile
@@ -46,6 +48,21 @@ def check(args, requests=(), *, stdin="", error=None, identity=None):
 
 with tempfile.TemporaryDirectory() as tmp:
     home = Path(tmp).resolve()
+    # Intercept both process calls before exercising any host-launch path.
+    with patch.dict(os.environ, RELAY_HOME=str(home)), patch("os.chdir"):
+        old_mask = os.umask(0o077)
+        try:
+            run = runpy.run_path(str(client))["run"]
+            for op in ("open", "probe", "offline"):
+                with patch("subprocess.run") as build, patch("os.execv", side_effect=SystemExit) as launch:
+                    try:
+                        run(op, ["Fixture"])
+                    except SystemExit:
+                        pass
+                    build.assert_called_once_with(["make", "-s", "build/live-relay"], check=True)
+                    launch.assert_called_once_with("build/live-relay", ["relay", op, "Fixture", str(home)])
+        finally:
+            os.umask(old_mask)
     check(["status"], error="no_host")
     host = (home / "host.lock").open("a")
     fcntl.flock(host, fcntl.LOCK_EX)
