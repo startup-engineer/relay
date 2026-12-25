@@ -73,12 +73,21 @@ NSDictionary *readParam(UInt32 i){
  if(!invoke(kAudioUnitGetPropertySelect,AudioUnitGetProperty,unit,kAudioUnitProperty_ParameterStringFromValue,0,0,&s,&n)&&s.outString)label=CFBridgingRelease(s.outString);
  return @{@"id":@(i),@"value":@(v),@"display":label};
 }
-void setParam(UInt32 i,float v){
+NSDictionary *writableParam(UInt32 i){
  for(NSDictionary *p in params)if([p[@"id"] unsignedIntValue]==i){
-  require([p[@"write"] boolValue]&&v>=[p[@"min"] floatValue]&&v<=[p[@"max"] floatValue],@"Outside writable range");
-  check(invoke(kAudioUnitSetParameterSelect,AudioUnitSetParameter,unit,i,0,0,v,0),@"Write");return;
+  require([p[@"write"] boolValue],@"Parameter is read-only");
+  return p;
  }
- require(false,@"Unknown parameter");
+ require(false,@"Unknown parameter");return nil;
+}
+static void validateParam(NSDictionary *p,float v){
+ require(v>=[p[@"min"] floatValue]&&v<=[p[@"max"] floatValue],@"Outside writable range");
+}
+void setParam(UInt32 i,float v){setParam(writableParam(i),v);}
+void setParam(NSDictionary *p,float v){
+ validateParam(p,v);
+ UInt32 i=[p[@"id"] unsignedIntValue];
+ check(invoke(kAudioUnitSetParameterSelect,AudioUnitSetParameter,unit,i,0,0,v,0),@"Write");
 }
 NSDictionary *snapshot(){
  auto timing=uiStats.measure(DesktopStats::Snapshot);
