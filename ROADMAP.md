@@ -53,3 +53,5 @@ Keep file I/O, allocation and compilation off the render callback. Preserve exis
 - Test conflicting edits from multiple clients, cancellation where supported and recovery after failures. Keep full readback available while adding incremental queries for large projects.
 
 Time stretching and warping remain candidates after media placement and source references stabilize. They have no scheduled milestone.
+
+The [arrangement edit contract](docs/arrangement-edits.md) defines how editing, history and playback changes fit together.
