@@ -40,6 +40,17 @@ inline void text(NSString *value,int left,int top,unsigned color){
 @end
 static PianoRoll *roll;
 static RelayButton *editorSwitch,*samplerTab;
+static void changeTempo(unsigned bpm,HistoryEdit edit={}){
+ unsigned previous=engine.transport.bpm();
+ if(previous==bpm)return;
+ engine.setBpm(bpm);
+ clearAudition();
+ [header syncMode];
+ [roll bind];
+ history.commit(edit,@"tempo",@{@"bpm":@(previous)},@"Tempo updated   /   Audio loops retain their recorded speed",
+                [](HistoryEdit e){changeTempo([e.entry[@"bpm"] unsignedIntValue],e);});
+}
+
 @implementation PianoRoll
 -(NSButton*)control:(NSString*)title x:(int)x y:(int)y width:(int)w action:(SEL)action {
  auto b=cap(self,title,NSMakeRect(x,y,w,30),action);b.target=self;return b;
@@ -149,7 +160,6 @@ static RelayButton *editorSwitch,*samplerTab;
 }
 -(void)tempo:(id)sender{
  changeTempo(unsigned(tempo.indexOfSelectedItem)+30);
- changed(@"Tempo updated   /   Audio loops retain their recorded speed");[self tick];
 }
 -(void)commit:(NSDictionary*)value index:(int)index {
  auto v=engine.current();if(!v||v->port.id!=token){[self bind];return;}
