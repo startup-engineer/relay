@@ -235,7 +235,7 @@ static bool interpolatingScale=false;
  CGFloat imageScale;
  NSSize imageSize;
 
- uint64_t imageRevision;
+ uint64_t imageRevision,detailRevision;
  BOOL imageQuiet,imageLoop;
  unsigned imageTempo;
  NSDictionary *dragSource,*pendingEdit;
@@ -328,6 +328,7 @@ static void drawRangeRuler(Timeline view);
  if(_index>=engine.voices.size())return NO;
  auto &track=*engine.voices[_index];
  return imageDuration==_duration&&imageQuiet==_quiet&&imageRevision==track.laneRevision&&
+        detailRevision==track.regions.detailRevision()&&
         imageTempo==engine.transport.bpm()&&imageLoop==track.playing.load();
 }
 -(CGImageRef)cachedTile:(double)tick{
@@ -370,7 +371,7 @@ static void drawRangeRuler(Timeline view);
   [self clearImages];
   imageDuration=_duration;imageSize=self.bounds.size;imageQuiet=_quiet;
   auto &track=*engine.voices[_index];
-  imageRevision=track.laneRevision;imageScale=scale;
+  imageRevision=track.laneRevision;detailRevision=track.regions.detailRevision();imageScale=scale;
   imageLoop=track.playing.load();imageTempo=engine.transport.bpm();
  }
  auto ctx=NSGraphicsContext.currentContext.CGContext;
@@ -686,6 +687,19 @@ enum class Axis { undecided, horizontal, vertical };
 -(void)prepareVisibleRows:(NSNotification*)note;
 @end
 static TrackList *scroll;
+static void refreshStreamDetail(){
+ static uint64_t seen=0;
+ auto current=StreamWaveform::revision();
+ if(current==seen)return;
+ seen=current;
+ NSRect visible=scroll.documentVisibleRect;
+ for(TrackStrip *row in scroll.rows){
+  ClipLane *lane=row.wave;
+  if(!engine.voices[lane.index]->regions.streamed()||[lane contentIsCurrent])continue;
+  lane.pendingDisplay=!NSIntersectsRect(visible,row.frame);
+  if(!lane.pendingDisplay)lane.needsDisplay=YES;
+ }
+}
 static void bindSendColumns(){
  NSMutableArray *columns=[NSMutableArray array];
  for(NSDictionary *track in engine.project.tracks)

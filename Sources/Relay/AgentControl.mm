@@ -92,7 +92,16 @@ static NSDictionary *readTrack(unsigned i,bool includeParameters){
   r[@"regions"]=row[@"regions"]?:NSNull.null;
   if(v.regions.sources){
    NSMutableDictionary *lengths=[NSMutableDictionary dictionary];
-   for(NSString *path in v.regions.sources)lengths[path]=@(v.regions.sources[path]->sample.pcm.size()/2);
+   NSMutableDictionary *streams=[NSMutableDictionary dictionary];
+   for(NSString *path in v.regions.sources){
+    RegionAsset *asset=v.regions.sources[path];
+    lengths[path]=@(asset->sample.frames());
+    if(auto *reader=asset->reader.get())
+     streams[path]=@{@"direct":@(asset->direct),@"cacheBytes":@(reader->storageBytes()),
+                     @"waveformBytes":@(asset->sample.streamWave->storageBytes()),
+                     @"misses":@(reader->misses()),@"failed":@(reader->failed())};
+   }
+   r[@"streams"]=streams;
    r[@"regionSourceFrames"]=lengths;
   }
   r[@"arrangement"]=engine.project.arrangement?:NSNull.null;

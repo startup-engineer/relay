@@ -93,7 +93,7 @@ static NSMutableArray *replace(NSDictionary *track,NSString *path,const std::vec
   require(!changes[key]&&engine.voices[i]->sampler,@"Expected a distinct sample track per recording");
   require(![engine.project.tracks[i][@"loopEnabled"] boolValue],@"Disable full-sample looping before recording audio");
   RegionAsset *asset=assets[path];
-  require(path.isAbsolutePath&&asset&&asset->sample.pcm.size()==frames*2,@"Missing or incomplete recorded audio");
+  require(path.isAbsolutePath&&asset&&asset->sample.frames()==frames,@"Missing or incomplete recorded audio");
   auto rows=AudioPlacement::replace(engine.project.tracks[i],path,spans);
   changes[key]=@{@"regions":rows,@"loopEnabled":@NO};
  }

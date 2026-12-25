@@ -44,6 +44,7 @@ extern "C" {
  void relay_transport_stop(RustController *);
  uint64_t relay_transport_position(const RustController *);
  double relay_transport_display(const RustController *,uint64_t,double);
+ TransportPlan relay_transport_plan_when(RustCursor *,unsigned,uint64_t,void *,bool (*)(void *,const TransportPlan *));
  TransportPlan relay_transport_advance(RustCursor *,unsigned,uint64_t);
 }
 
@@ -74,6 +75,11 @@ public:
         return relay_transport_display(endpoints.control,target,scale);
     }
     Block advance(unsigned frames,uint64_t presentation=0){return plan(frames,presentation).block;}
+    template<class Ready> Plan planWhen(unsigned frames,uint64_t presentation,Ready ready){
+        return relay_transport_plan_when(endpoints.render,frames,presentation,&ready,[](void *ctx,const Plan *p){
+            return (*static_cast<Ready *>(ctx))(*p);
+        });
+    }
     Plan plan(unsigned frames,uint64_t presentation=0){
         return relay_transport_advance(endpoints.render,frames,presentation);
     }

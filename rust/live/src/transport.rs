@@ -82,3 +82,16 @@ pub extern "C" fn relay_transport_display(c: &Controller, target: u64, scale: f6
 pub extern "C" fn relay_transport_advance(r: &mut RenderCursor, frames: u32, time: u64) -> Plan {
     r.plan(frames, time)
 }
+
+/// # Safety
+/// Context is borrowed only during the synchronous callback.
+#[no_mangle]
+pub unsafe extern "C" fn relay_transport_plan_when(
+    r: &mut RenderCursor,
+    frames: u32,
+    time: u64,
+    ctx: *mut std::ffi::c_void,
+    ready: unsafe extern "C" fn(*mut std::ffi::c_void, *const Plan) -> bool,
+) -> Plan {
+    r.plan_when(frames, time, |plan| unsafe { ready(ctx, plan) })
+}

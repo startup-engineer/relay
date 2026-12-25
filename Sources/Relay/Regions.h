@@ -1,16 +1,21 @@
 #pragma once
 #include <algorithm>
 #include <vector>
+#include "StreamReader.h"
+#include "StreamMedia.h"
 
 // A schedule owns only the extra files referenced on that lane. Their stable
 // addresses let the callback read raw PCM without ARC or path lookups.
 @interface RegionAsset : NSObject {
  @public SampleData sample;
+ std::unique_ptr<StreamReader> reader;
+ bool direct;
 }
 -(size_t)storageBytes;
 @end
 @implementation RegionAsset
 -(size_t)storageBytes{
+ if(reader)return reader->storageBytes()+sample.streamWave->storageBytes();
  return sample.pcm.capacity()*sizeof(float)+sample.waveform.storageBytes();
 }
 @end
@@ -18,7 +23,19 @@ typedef NSDictionary<NSString *,RegionAsset *> RegionSources;
 
 static RegionAsset *decodeRegionSource(NSString *path,double rate){
  RegionAsset *asset=[RegionAsset new];
- @try{asset->sample=decodeSample(path,rate);}
+ @try{
+  auto media=StreamMedia::open(path,rate);
+  if(!media)asset->sample=decodeSample(path,rate);
+  else{
+   auto reader=std::make_unique<StreamReader>();
+   auto wave=std::make_shared<StreamWaveform>();
+   require(reader->open(media->fd,media->offset,media->frames),@"Cannot prepare audio stream");
+   require(wave->build(media->fd,media->offset,media->frames),@"Cannot build waveform");
+   asset->reader=std::move(reader);
+   asset->sample.streamWave=std::move(wave);
+   asset->direct=media->direct;
+  }
+ }
  @catch(NSException *e){
   @throw [NSException exceptionWithName:@"RegionMedia" reason:[NSString stringWithFormat:@"%@ — %@",path,e.reason]
                                userInfo:@{@"code":@"media_error"}];
@@ -41,18 +58,26 @@ static RegionSources *loadRegionSources(NSArray *tracks,double rate){
 // Immutable once published. Intervals are half-open, in device frames.
 // No cursor to chase on seek, resume, or edit during playback.
 struct RegionSchedule {
- struct Span { unsigned start,end,source,count; const SampleData *asset; };
+ struct Span { unsigned start,end,source,count; const SampleData *asset; const StreamReader *reader=nullptr; };
  RegionSources *sources=nil;
  unsigned loop=0;
  std::vector<Span> spans;
+ std::vector<const StreamWaveform *> waveforms;
+ bool streamed()const{return !waveforms.empty();}
+ uint64_t detailRevision()const{
+  uint64_t sum=0;
+  for(auto *wave:waveforms)sum+=wave->detailRevision();
+  return sum;
+ }
 
  // First interval whose exclusive end is after the requested frame.
  auto firstAfter(double frame)const noexcept{
   return std::upper_bound(spans.begin(),spans.end(),frame,[](double f,const Span &s){return f<s.end;});
  }
 
- void read(const float *pcm,uint64_t frame,float *left,float *right,unsigned count)const noexcept{
-  std::fill_n(left,count,0.f);std::fill_n(right,count,0.f);
+ // Playback and read-ahead use exactly the same trim and wrap arithmetic.
+ template<class Visit> void visit(uint64_t frame,unsigned count,Visit consume)const noexcept{
+  unsigned offset=0;
   if(!loop||spans.empty())return;
   unsigned at=frame%loop;
   while(count){
@@ -61,11 +86,30 @@ struct RegionSchedule {
    for(;it!=spans.end()&&it->start<at+n;++it){
     unsigned begin=std::max(at,it->start),end=std::min(at+n,it->start+it->count);
     if(begin>=end)continue;
-    auto in=(it->asset?it->asset->pcm.data():pcm)+2*(it->source+(begin-it->start));
-    for(unsigned j=begin-at;j<end-at;++j){left[j]=*in++;right[j]=*in++;}
+    consume(*it,it->source+(begin-it->start),offset+(begin-at),end-begin);
    }
-   left+=n;right+=n;count-=n;at=0;
+   offset+=n;count-=n;at=0;
   }
+ }
+ bool prime(uint64_t frame,unsigned count)const noexcept{
+  bool ready=true;
+  visit(frame,std::min(count,loop),[&](const Span &span,unsigned source,unsigned,unsigned n){
+   if(!span.reader)return;
+   span.reader->prefetch(source);
+   ready&=span.reader->ready(source,n)||span.reader->failed();
+  });
+  return ready;
+ }
+ void read(const float *pcm,uint64_t frame,float *left,float *right,unsigned count)const noexcept{
+  std::fill_n(left,count,0.f);std::fill_n(right,count,0.f);
+  visit(frame,count,[&](const Span &span,unsigned source,unsigned offset,unsigned n){
+   if(span.reader){
+    span.reader->read(source,left+offset,right+offset,n);
+    return;
+   }
+   auto in=(span.asset?span.asset->pcm.data():pcm)+2*source;
+   for(unsigned j=offset;j<offset+n;++j){left[j]=*in++;right[j]=*in++;}
+  });
  }
 };
 
@@ -107,13 +151,16 @@ static RegionSchedule compileRegions(NSArray *rows,NSDictionary *header,double d
    used[path]=asset;
   }
   const SampleData *sample=asset?&asset->sample:nullptr;
-  unsigned frames=sample?unsigned(sample->pcm.size()/2):sourceFrames;
+  unsigned frames=sample?sample->frames():sourceFrames;
   // SRC can round the decoded EOF and timeline boundaries independently.
   // Keep the exact start and zero-fill any fractional shortage at EOF.
   require(source<frames&&convert(offset+b-a)<=frames+(deviceRate!=hz),@"Region exceeds source audio");
-  plan.spans.push_back({start,end,source,std::min(end-start,frames-source),sample});
+  auto *reader=asset?asset->reader.get():nullptr;
+  plan.spans.push_back({start,end,source,std::min(end-start,frames-source),sample,reader});
   previous=b;
  }
  if(used.count)plan.sources=[used copy];
+ for(RegionAsset *asset in used.allValues)
+  if(asset->reader)plan.waveforms.push_back(asset->sample.streamWave.get());
  return plan;
 }
