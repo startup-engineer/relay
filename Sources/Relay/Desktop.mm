@@ -76,6 +76,7 @@ static Monitor *masterMeter;
 #include "SliceEditor.mm"
 static void commitMidi(unsigned i,NSDictionary *lane,NSString *focus,bool undo=false);
 #include "PianoRoll.mm"
+static NSDictionary *lastExternalAction();
 #include "Diagnostics.mm"
 @interface Studio:NSObject<NSApplicationDelegate,NSWindowDelegate>{
  TransportClock *clockLabel;
@@ -699,5 +700,5 @@ static int desktopMain(){
  [studio buildWindow];updateDeviceControls();
  [mainWindow center];[mainWindow makeKeyAndOrderFront:nil];[NSApp activateIgnoringOtherApps:YES];
  uiStats.window=(CACurrentMediaTime()-start)*1000;
- serve(desktopCommand);[NSApp run];return 0;
+ serve(externalCommand);[NSApp run];return 0;
 }

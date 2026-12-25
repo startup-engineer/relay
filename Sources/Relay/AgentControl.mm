@@ -100,11 +100,13 @@ static NSDictionary *readProject(){
 // Keep compact receipts, never snapshots of samples, projects or plug-in state.
 static NSMutableArray<NSDictionary*> *operations;
 
-static NSDictionary *scheduleOperation(NSString *op,void (^start)(MediaCompletion)){
+static NSDictionary *scheduleOperation(NSString *op,NSString *client,void (^start)(MediaCompletion)){
  if(!operations)operations=[NSMutableArray array];
  if(operations.count>=64)[operations removeObjectAtIndex:0];
  NSString *token=NSUUID.UUID.UUIDString;
- NSDictionary *receipt=@{@"operation":token,@"command":op,@"status":@"pending"};
+ NSMutableDictionary *pending=[@{@"operation":token,@"command":op,@"status":@"pending"} mutableCopy];
+ if(client)pending[@"client"]=client;
+ NSDictionary *receipt=[pending copy];
  [operations addObject:receipt];
  const auto revision=documentRevision;
  MediaCompletion finish=^(NSException *error){
@@ -161,7 +163,7 @@ static void saveFromAgent(NSString *path,bool create,MediaCompletion finish){
  });
 }
 
-static NSDictionary *fileCommand(NSDictionary *q){
+static NSDictionary *fileCommand(NSDictionary *q,NSString *client){
  NSString *op=q[@"op"];
  expect(canStartImport()&&!mainWindow.attachedSheet,@"busy",@"File selection or loading is in progress");
  if([op isEqual:@"track-add"]){
@@ -170,7 +172,7 @@ static NSDictionary *fileCommand(NSDictionary *q){
   bool sample=[kind isEqual:@"sample"];
   require(sample?source.isAbsolutePath:[kind isEqual:@"instrument"],@"Use sample with an absolute path or instrument with a component basename");
   require(engine.voices.size()<32,@"Maximum 32 tracks");
-  return scheduleOperation(op,^(MediaCompletion done){
+  return scheduleOperation(op,client,^(MediaCompletion done){
    if(sample)[studio importSample:source completion:done];
    else [studio importInstrument:source completion:done];
   });
@@ -186,7 +188,7 @@ static NSDictionary *fileCommand(NSDictionary *q){
  NSString *path=creating?nil:(opening||saveAs?textField(q,@"path"):currentPath);
  if(importing)require(path.isAbsolutePath&&[path.pathExtension.lowercaseString isEqual:@"json"],@"Provide an absolute .json path");
  else if(!creating)require(path.isAbsolutePath&&[path.pathExtension.lowercaseString isEqual:@"relayproject"],@"Provide an absolute .relayproject path. Untitled projects need Save As.");
- return scheduleOperation(op,^(MediaCompletion done){
+ return scheduleOperation(op,client,^(MediaCompletion done){
   if(opening||creating)[studio importProject:path completion:done];
   else saveFromAgent(path,saveAs,done);
  });
@@ -194,18 +196,27 @@ static NSDictionary *fileCommand(NSDictionary *q){
 
 #include "Presentation.mm"
 
-static id dispatchDesktop(NSDictionary *q){
+static NSDictionary *operationReceipt(NSString *token){
+ if(auto receipt=motionReceipt(token))return receipt;
+ for(NSDictionary *r in operations)if([r[@"operation"] isEqual:token])return r;
+ return nil;
+}
+
+#include "ExternalControl.mm"
+
+static id dispatchDesktop(NSDictionary *q,NSString *client){
  NSString *op=textField(q,@"op");
  NSArray *files=@[@"regions-import",@"project-new",@"project-open",@"project-save",@"project-save-as",@"track-add"];
  NSArray *edits=@[@"midi-edit",@"midi-undo",@"colors-set",@"colors-undo",@"regions-edit",@"regions-undo",@"track-rename",@"track-remove",@"track-move",@"track-mix",@"sampler-set",@"sampler-preview"];
  NSArray *legacy=@[@"status",@"tracks",@"seek",@"play",@"pause",@"stop",@"tempo",@"panic",@"select",@"clip",@"clip-set",@"clip-double",
                    @"list",@"get",@"set",@"save",@"restore",@"capture",@"quit"];
  if([op isEqual:@"commands"]){
-  NSMutableArray *names=[@[@"commands",@"colors",@"project",@"track",@"operation",@"ui"] mutableCopy];
+  NSMutableArray *names=[@[@"commands",@"control-state",@"colors",@"project",@"track",@"operation",@"ui"] mutableCopy];
   [names addObjectsFromArray:files];[names addObjectsFromArray:edits];[names addObjectsFromArray:legacy];
   return @{@"commands":names,@"async":files,@"requiresRevision":[files arrayByAddingObjectsFromArray:edits],
            @"clipRevision":@[@"clip-set",@"clip-double"],@"version":@1,
-           @"uiActions":uiFields(),@"fields":@{@"seek":@[@"tick"],@"regions-import":@[@"path",@"discard?"],@"regions-edit":@[@"edits?",@"loopFrames?",@"gridTicks?"],
+           @"client":@{@"optional":@YES,@"pattern":clientPattern},
+           @"uiActions":uiFields(),@"fields":@{@"control-state":@[],@"seek":@[@"tick"],@"regions-import":@[@"path",@"discard?"],@"regions-edit":@[@"edits?",@"loopFrames?",@"gridTicks?"],
              @"midi-edit":@[@"track",@"action",@"id?",@"newId?",@"name?",@"startTick?",@"bars?",@"notes?",@"enabled?",@"loop?"],@"midi-undo":@[],
              @"colors":@[],@"colors-set":@[@"edits"],@"colors-undo":@[],@"regions-undo":@[],@"ui":@[@"action",@"revision?"],@"project-open":@[@"path",@"discard?"],@"project-new":@[@"discard?"],@"project-save-as":@[@"path"],
              @"track-add":@[@"kind",@"source"],@"track-rename":@[@"track",@"name"],@"track-move":@[@"track",@"index"],
@@ -213,11 +224,14 @@ static id dispatchDesktop(NSDictionary *q){
              @"track-mix":@[@"track",@"gain?",@"pan?",@"mute?",@"solo?",@"loop?",@"duration?",@"beats?",@"ease?"],
              @"sampler-set":@[@"track",@"cuts?",@"divisions?",@"rootKey?",@"choke?"],@"operation":@[@"operation"]}};
  }
- if([op isEqual:@"ui"])return uiCommand(q);
+ if([op isEqual:@"control-state"]){
+  checkFields(q,@[]);
+  return @{@"last":lastExternalAction()?:NSNull.null};
+ }
+ if([op isEqual:@"ui"])return uiCommand(q,client);
  if([op isEqual:@"operation"]){
   NSString *token=textField(q,@"operation");
-  if(auto receipt=motionReceipt(token))return receipt;
-  for(NSDictionary *r in operations)if([r[@"operation"] isEqual:token])return r;
+  if(auto receipt=operationReceipt(token))return receipt;
   expect(false,@"not_found",@"Unknown or expired operation");
  }
  if([op isEqual:@"colors"])return colorPalette();
@@ -238,7 +252,7 @@ static id dispatchDesktop(NSDictionary *q){
  expect([files containsObject:op]||[edits containsObject:op],@"unknown_command",@"Unknown command. Use commands for discovery.");
  expect([projectRevision() isEqual:q[@"revision"]],@"conflict",@"Missing or stale revision. Read project again before editing.");
  expect(![operations.lastObject[@"status"] isEqual:@"pending"],@"busy",@"Wait for the active file operation");
- if([files containsObject:op])return fileCommand(q);
+ if([files containsObject:op])return fileCommand(q,client);
  if([op hasPrefix:@"midi-"])editMidi(q);
  else if([op hasPrefix:@"colors-"])editColors(q);
  else if([op hasPrefix:@"regions-"])editRegions(q);
@@ -246,6 +260,6 @@ static id dispatchDesktop(NSDictionary *q){
  return readProject();
 }
 static id desktopCommand(NSDictionary *q){
- @try{return dispatchDesktop(q);}
+ @try{return dispatchDesktop(q,nil);}
  @catch(NSException *e){return controlError(e);}
 }
