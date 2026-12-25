@@ -853,7 +853,10 @@ static void recordingControls(){
   struct {UInt32 count;AudioBuffer ch[2];} out={2,{{1,sizeof(l),l},{1,sizeof(r),r}}};
   assert(!engine.mixTracks(nullptr,nullptr,512,(AudioBufferList*)&out));
  };
- assert(recordPanel.hidden&&!recordKey.state);
+ assert(recordPanel.hidden&&!recordKey.state&&!overdubKey.state);
+ press(overdubKey);[header syncMode];
+ assert(overdubKey.state&&[recordMode isEqual:@"overdub"]);
+ press(overdubKey);assert(!overdubKey.state&&[recordMode isEqual:@"replace"]);
  press(first);assert(first.state&&!second.state&&engine.selected()==0);
  press(second);assert(!first.state&&second.state&&engine.selected()==1);
  armStrip(first,NSEventModifierFlagCommand);assert(first.state&&second.state);
@@ -861,11 +864,13 @@ static void recordingControls(){
  [studio focusRow:0];assert(!first.state&&second.state);
  requestTransport(RelayKey::Stop);block();
  f9();assert(recordKey.state&&isRecording()&&!recordPanel.hidden&&!second.enabled);
+ assert(!overdubKey.enabled);
  f9(YES);[header syncMode];assert(recordKey.state&&isRecording());
  block();block(0x20903060);block(0x20803000);
  assert(recordedNotes()==1);
  press(recordKey);
  assert(!isRecording()&&!hasPendingTake()&&recordPanel.hidden&&second.enabled);
+ assert(overdubKey.enabled);
  auto parts=[]()->NSArray*{return engine.project.tracks[1][@"clip"][@"placements"];};
  assert(parts().count==1&&[parts()[0][@"notes"] count]==1&&!engine.project.tracks[0][@"clip"]);
  // Even if another clip is selected, F9 starts at the cursor. A collision

@@ -3,7 +3,7 @@
 
 // Frames describe the face of the control. Keys include a
 // transparent margin. Embedding views should use flipped coordinates.
-enum class RelayKey {Play, Pause, Stop, Mute, Solo, Mode, Toggle, Action, Track, Arm, Record};
+enum class RelayKey {Play, Pause, Stop, Mute, Solo, Mode, Toggle, Action, Track, Arm, Record, Overdub};
 @interface RelayButton : NSButton
 @property(nonatomic,readonly) RelayKey role;
 @property(nonatomic,copy) NSString *compactTitle;
