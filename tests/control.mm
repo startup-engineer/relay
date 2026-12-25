@@ -996,9 +996,15 @@ static void checkSendControl(NSString *dir,NSString *sample){
  assert([result[@"undoKind"] isEqual:@"send"]&&[result[@"undoClient"] isEqual:@"mixer"]);
  assert([result[@"tracks"][0][@"sends"] count]==2);
  success(send(room,echo,@1));
+ // Menus retain both identities and the revision at opening. A stale
+ // level command cannot overwrite a newer edit from the control channel.
+ success(send(source,room,@.75));
+ rejected(half.representedObject,@"conflict");
+ assert([trackState(source)[@"sends"][room] isEqual:@.75]);
  auto routed=engine.project.document;
  auto depth=history.undo.count;
  rejected(send(echo,room,@.25),@"invalid_request");
+ rejected(@{@"op":@"track-remove",@"track":room,@"revision":revision()});
  {
   RenderAccess::Claim claim(renderAccess);assert(claim);
   rejected(send(source,room,@0),@"busy");
