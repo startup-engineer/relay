@@ -38,7 +38,7 @@ static NSDictionary *uiState(){
  }
  WaveView wave=[editorPanel visibleFrames];
  return @{@"motions":activeMotions(),@"revision":projectRevision(),@"selected":engine.project.selected?:@"",
-   @"regionSelection":regionSelection?:NSNull.null,@"window":uiRect(mainWindow.frame),@"arrangement":uiRect(scroll.frame),
+   @"rangeSelection":rangeSelection?:NSNull.null,@"regionSelection":regionSelection?:NSNull.null,@"window":uiRect(mainWindow.frame),@"arrangement":uiRect(scroll.frame),
    @"scrollY":@(visible.origin.y),@"tracks":rows,
    @"tick":@(ruler.first),@"span":@(ruler.duration),@"follow":@(ruler.following),
    @"editor":!roll.hidden?@"sequencer":!editorPanel.hidden?@"sampler":@"closed",

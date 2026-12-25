@@ -31,6 +31,25 @@ pub unsafe extern "C" fn relay_clip_destroy(channel: Channel) {
     }
 }
 
+// The note array contains count initialized entries for this call only.
+unsafe fn compile(
+    bars: u32,
+    looping: bool,
+    enabled: bool,
+    notes: *const Note,
+    count: usize,
+) -> Option<Clip> {
+    if count > isize::MAX as usize / size_of::<Note>() || (count != 0 && notes.is_null()) {
+        return None;
+    }
+    let notes = if count == 0 {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(notes, count) }
+    };
+    Clip::compile_lane(bars, looping, enabled, notes).ok()
+}
+
 /// # Safety
 /// The note array contains count initialized entries. A null publisher requests
 /// validation only. Otherwise it must be the exclusive control endpoint.
@@ -43,21 +62,47 @@ pub unsafe extern "C" fn relay_clip_compile(
     notes: *const Note,
     count: usize,
 ) -> bool {
-    if count > isize::MAX as usize / size_of::<Note>() || (count != 0 && notes.is_null()) {
-        return false;
-    }
-    let notes = if count == 0 {
-        &[]
-    } else {
-        unsafe { std::slice::from_raw_parts(notes, count) }
-    };
-    let Ok(clip) = Clip::compile_lane(bars, looping, enabled, notes) else {
+    let Some(clip) = (unsafe { compile(bars, looping, enabled, notes, count) }) else {
         return false;
     };
     if let Some(tx) = publisher {
         tx.publish_owned(clip);
     }
     true
+}
+
+pub struct PreparedClip(Option<Clip>);
+
+/// # Safety
+/// Supply count initialized notes for this call. Release a non-null result
+/// exactly once, whether publication succeeds or is cancelled.
+#[no_mangle]
+pub unsafe extern "C" fn relay_clip_prepare(
+    bars: u32,
+    looping: bool,
+    enabled: bool,
+    notes: *const Note,
+    count: usize,
+) -> *mut PreparedClip {
+    match unsafe { compile(bars, looping, enabled, notes, count) } {
+        Some(clip) => Box::into_raw(Box::new(PreparedClip(Some(clip)))),
+        None => std::ptr::null_mut(),
+    }
+}
+
+/// Publish once per prepared handle. Keep both allocations alive until the
+/// writer exits the render gate, including any previously superseded clip.
+#[no_mangle]
+pub extern "C" fn relay_clip_publish_prepared(tx: &mut ClipPublisher, prepared: &mut PreparedClip) {
+    let next = prepared.0.take().expect("unpublished clip");
+    prepared.0 = tx.replace_owned(next);
+}
+
+/// # Safety
+/// Pass the unique handle from relay_clip_prepare once, outside the render gate.
+#[no_mangle]
+pub unsafe extern "C" fn relay_clip_release(prepared: *mut PreparedClip) {
+    drop(unsafe { Box::from_raw(prepared) });
 }
 
 type Send = extern "C" fn(*mut c_void, u8, u8, u32);

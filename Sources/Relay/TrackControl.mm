@@ -147,7 +147,7 @@ static void editTrack(NSDictionary *q,unsigned i,HistoryEdit edit={}){
  }else{
   if([op isEqual:@"track-remove"]){
    checkFields(q,@[]);
-   engine.removeTrack(i);history.reset();regionSelection=nil;clipCue={};changed(@"Track removed");
+   engine.removeTrack(i);history.reset();regionSelection=nil;clipCue={};clearRange();changed(@"Track removed");
   }else if([op isEqual:@"track-move"]){
    checkFields(q,@[@"index"]);
    require(integerIn(q[@"index"],0,engine.voices.size()-1),@"Invalid track position");

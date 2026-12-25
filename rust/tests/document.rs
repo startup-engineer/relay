@@ -96,12 +96,17 @@ fn validate_cuts_and_patterns() {
         bars: 1,
         looping: true,
         enabled: true,
-        notes: vec![note, note],
+        notes: [note, note].into(),
     });
     assert_eq!(p.append(t.clone()), Err(Error::Clip));
-    t.clip.as_mut().unwrap().notes.pop();
+    t.clip.as_mut().unwrap().notes = [note].into();
     p.append(t).unwrap();
     let notes = p.tracks()[0].clip.as_ref().unwrap().notes.as_ptr();
+    let draft = p.clone();
+    assert_eq!(
+        draft.tracks()[0].clip.as_ref().unwrap().notes.as_ptr(),
+        notes
+    );
     let mut edit = sample(1);
     edit.pan = 2.;
     assert_eq!(p.replace_settings(0, edit.clone()), Err(Error::Mix));

@@ -1,5 +1,7 @@
 //! Editable document, independent of devices, decoded media and the audio callback.
 //! Track IDs are opaque and survive reordering. Only validated edits are published.
+use std::sync::Arc;
+
 use crate::{
     clip::{Clip, Note},
     mixer::TRACKS,
@@ -22,7 +24,8 @@ pub struct Pattern {
     pub bars: u32,
     pub looping: bool,
     pub enabled: bool,
-    pub notes: Vec<Note>,
+    // Immutable snapshots share unchanged note arrays across control-thread drafts.
+    pub notes: Arc<[Note]>,
 }
 
 #[derive(Clone, Debug)]
