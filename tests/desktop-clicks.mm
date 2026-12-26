@@ -75,6 +75,13 @@ static void scrollPlayback(){
   worst=std::max(worst,1000*(CACurrentMediaTime()-start));
  }}
  for(RetinaTestLane *lane in lanes)assert(lane.paints==1);
+ // Grid changes refresh the underlay without rasterizing the audio again.
+ setArrangementGrid({120,true});
+ for(RetinaTestLane *lane in lanes){
+  [lane drawRect:lane.bounds];
+  assert(lane.paints==1);
+ }
+ setArrangementGrid({});
  assert(!scroll.hasVerticalScroller&&!scroll.hasHorizontalScroller);
  auto wheel=[](int x,int y){
   auto cg=CGEventCreateScrollWheelEvent(nullptr,kCGScrollEventUnitPixel,2,y,x);
@@ -326,8 +333,8 @@ static void checkRulerSeek(){
  assert(!engine.transport.running()&&engine.transport.position()==clock.frame(7680));
  engine.transport.play();
  assert(engine.transport.advance(512).start==clock.frame(7680));
- [ruler mouseDown:mouse(NSEventTypeLeftMouseDown,.26,NSEventModifierFlagOption)];
- [ruler mouseUp:mouse(NSEventTypeLeftMouseUp,.26,NSEventModifierFlagOption)];
+ [ruler mouseDown:mouse(NSEventTypeLeftMouseDown,.26,NSEventModifierFlagCommand)];
+ [ruler mouseUp:mouse(NSEventTypeLeftMouseUp,.26,NSEventModifierFlagCommand)];
  auto jump=engine.transport.advance(512);
  assert(jump.running&&jump.rewind&&jump.start==uint64_t(llround((3840+.26*7680)*clock.framesPerTick())));
  auto pos=engine.transport.position();
@@ -503,7 +510,7 @@ static void checkRangeGestures(){
  assert([duplicate.title isEqual:@"Duplicate Range"]&&!performEditCommand(EditCommand::Delete));
  [ruler setViewport:Timeline{2400,3840}];assert(tint.hidden);
  [ruler setViewport:Timeline{0,3840}];assert(!tint.hidden);
- drag(2,2101,0,731,NSEventModifierFlagShift|NSEventModifierFlagOption);
+ drag(2,2101,0,731,NSEventModifierFlagShift|NSEventModifierFlagCommand);
  assert([rangeSelection[@"tracks"] isEqual:ids]);
  assert([rangeSelection[@"startTick"] intValue]==731&&[rangeSelection[@"endTick"] intValue]==2101);
  drag(0,2800,0,2160,0,true);
@@ -556,7 +563,7 @@ static void checkRangeGestures(){
  [studio toggleLoop:loopKey];
  assert(activeLoop()&&loopKey.state);
  dragBrace(960,474);
- dragBrace(1920,2055,NSEventModifierFlagOption);
+ dragBrace(1920,2055,NSEventModifierFlagCommand);
  assert([loopBrace[@"startTick"] intValue]==480&&[loopBrace[@"endTick"] intValue]==2055);
  dragBrace(1200,1440,0,true);
  assert(!activeLoop()&&[loopBrace[@"endTick"] intValue]==2055);
@@ -898,7 +905,7 @@ static void checkAutomation(){
  auto before=projectRevision();
  [lane mouseDown:mouse(NSEventTypeLeftMouseDown,start)];
  assert([lane point:0]&&[[lane point:0][@"tick"] unsignedIntValue]==5760);
- [lane mouseDragged:mouse(NSEventTypeLeftMouseDragged,end,NSEventModifierFlagOption)];
+ [lane mouseDragged:mouse(NSEventTypeLeftMouseDragged,end,NSEventModifierFlagCommand)];
  assert([projectRevision() isEqual:before]&&!lane.points.count);
  [lane mouseUp:mouse(NSEventTypeLeftMouseUp,end)];
  assert(lane.points.count==1&&[lane.points[0][@"tick"] unsignedIntValue]==7718);

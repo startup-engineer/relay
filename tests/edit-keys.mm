@@ -12,10 +12,10 @@ static void checkEditKeys(){
     timestamp:0 windowNumber:mainWindow.windowNumber context:nil characters:text
     charactersIgnoringModifiers:text isARepeat:repeat keyCode:0];
  };
- auto click=[](NSView *view,CGFloat x,CGFloat y){
+ auto click=[](NSView *view,CGFloat x,CGFloat y,NSEventModifierFlags flags=0){
   auto p=[view convertPoint:NSMakePoint(x,y) toView:nil];
   auto mouse=[&](NSEventType type){
-   return [NSEvent mouseEventWithType:type location:p modifierFlags:0 timestamp:0
+   return [NSEvent mouseEventWithType:type location:p modifierFlags:flags timestamp:0
            windowNumber:mainWindow.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1];
   };
   [view mouseDown:mouse(NSEventTypeLeftMouseDown)];
@@ -40,6 +40,12 @@ static void checkEditKeys(){
  uint64_t first,last;
  assert(focusedClipTicks(first,last)&&first==480&&last==1440);
  auto version=documentRevision;
+ click(lane,NSWidth(lane.bounds)*.20,20,NSEventModifierFlagCommand);
+ assert(!currentClips().count);
+ click(lane,NSWidth(lane.bounds)*.20,20,NSEventModifierFlagCommand);
+ assert(selectedClips.count==1);
+ click(lane,NSWidth(lane.bounds)*.8,20,NSEventModifierFlagCommand);
+ assert([insertion[@"tick"] intValue]==3072);
  click(lane,NSWidth(lane.bounds)*.80,20);
  assert([insertion[@"tick"] intValue]==3120&&[insertion[@"track"] isEqual:track]&&!clipCue.frame());
  auto token=selectionToken;

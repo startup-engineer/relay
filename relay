@@ -76,8 +76,11 @@ def ui_command(args):
             raise ValueError(message)
 
     parser = Parser(prog="relay ui", allow_abbrev=False)
-    parser.add_argument("action", choices="state automation region fit reveal zoom pan follow editor waveform plugin cancel".split())
+    parser.add_argument("action", choices="state grid automation region fit reveal zoom pan follow editor waveform plugin cancel".split())
     parser.add_argument("target", nargs="?")
+    parser.add_argument("--step", type=int, help="Straight arrangement grid in ticks")
+    for name in ("snap", "triplet", "adaptive"):
+        parser.add_argument("--" + name, choices=("on", "off"))
     parser.add_argument("--align", choices=("top", "center", "bottom"))
     parser.add_argument("--track")
     parser.add_argument("--region")
@@ -91,6 +94,9 @@ def ui_command(args):
     parser.add_argument("--start", type=int)
     parser.add_argument("--count", type=int)
     q = {k: v for k, v in vars(parser.parse_args(args)).items() if v is not None}
+    for name in ("snap", "triplet", "adaptive"):
+        if name in q:
+            q[name] = q[name] == "on"
     if "target" in q:
         field = {"automation": "mode", "reveal": "track", "editor": "mode", "follow": "mode",
                  "plugin": "mode", "waveform": "mode"}.get(q["action"])

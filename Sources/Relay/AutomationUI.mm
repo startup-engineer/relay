@@ -125,7 +125,7 @@ static NSMenuItem *automationItem(NSMenu *menu,NSString *name,id target,SEL acti
  return std::clamp(value,low,high);
 }
 -(unsigned)tick:(NSEvent*)event at:(double)x{
- double grid=(event.modifierFlags&NSEventModifierFlagOption)?1:BeatClock::ppq/4;
+ double grid=std::max(1u,snapGrid(event.modifierFlags));
  return unsigned(std::clamp(round([self timeAt:x]/grid)*grid,0.,double(UINT32_MAX)));
 }
 -(void)mouseDown:(NSEvent*)event{
@@ -143,7 +143,7 @@ static NSMenuItem *automationItem(NSMenu *menu,NSString *name,id target,SEL acti
   unsigned tick=[self tick:event at:down.x];
   index=[self lower:tick];
   if(index<self.points.count&&[self.points[index][@"tick"] unsignedIntValue]==tick){
-   showIssue(@"Point already on this grid line. Drag it or hold Option for free timing.");return;
+   showIssue(@"Point already on this grid line. Drag it or hold Command for free timing.");return;
   }
   double low=[info[@"min"] doubleValue],high=[info[@"max"] doubleValue];
   double value=high-(high-low)*(down.y-6)/(NSHeight(self.bounds)-12);

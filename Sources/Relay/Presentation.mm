@@ -2,7 +2,7 @@
 // on the main thread. Revealing a strip never selects a MIDI destination.
 static NSDictionary *uiFields(){
  static NSDictionary *fields=@{
-  @"state":@[],@"automation":@[@"mode",@"track",@"target"],@"region":@[@"track",@"region"],@"cancel":@[],@"fit":@[@"duration",@"beats",@"ease"],@"follow":@[@"mode"],
+  @"state":@[],@"grid":@[@"step",@"snap",@"triplet",@"adaptive"],@"automation":@[@"mode",@"track",@"target"],@"region":@[@"track",@"region"],@"cancel":@[],@"fit":@[@"duration",@"beats",@"ease"],@"follow":@[@"mode"],
   @"reveal":@[@"track",@"align",@"duration",@"beats",@"ease"],@"zoom":@[@"tick",@"span",@"track",@"align",@"duration",@"beats",@"ease"],
   @"pan":@[@"tick",@"track",@"align",@"duration",@"beats",@"ease"],@"editor":@[@"mode"],
   @"waveform":@[@"mode",@"start",@"count",@"duration",@"beats",@"ease"],@"plugin":@[@"track",@"mode"]};
@@ -40,6 +40,8 @@ static NSDictionary *uiState(){
  return @{@"automationMode":@(automationMode),@"motions":activeMotions(),@"revision":projectRevision(),@"selected":engine.project.selected?:@"",
    @"loopBrace":loopBrace,@"auditionLoop":activeLoop()?:NSNull.null,@"rangeSelection":rangeSelection?:NSNull.null,@"regionSelection":regionSelection?:NSNull.null,@"window":uiRect(mainWindow.frame),@"arrangement":uiRect(scroll.frame),
    @"scrollY":@(visible.origin.y),@"tracks":rows,
+   @"grid":@{@"step":@(editGrid.step),@"snap":@(editGrid.snap),@"triplet":@(editGrid.triplet),
+             @"adaptive":@(editGrid.adaptive),@"gridTicks":@(arrangementGrid())},
    @"tick":@(ruler.first),@"span":@(ruler.duration),@"follow":@(ruler.following),
    @"editor":showingDevices()?@"devices":!roll.hidden?@"sequencer":!editorPanel.hidden?@"sampler":@"closed",
    @"waveform":editorPanel.hidden?@{}:@{@"start":@(wave.start),@"count":@(wave.count)}};
@@ -91,6 +93,22 @@ static NSDictionary *uiCommand(NSDictionary *q,NSString *client){
                                 [@"Unexpected UI field: " stringByAppendingString:key]);
  if(q[@"revision"])expect([q[@"revision"] isEqual:projectRevision()],@"conflict",@"Read ui state again");
  if([action isEqual:@"state"])return uiState();
+ if([action isEqual:@"grid"]){
+  auto grid=editGrid;
+  if(q[@"step"]){
+   require(integerIn(q[@"step"],grid.smallest,grid.largest),@"Grid step must be 30 to 61440 ticks");
+   unsigned step=[q[@"step"] unsignedIntValue];
+   require(grid.validStep(step),@"Use a power-of-two multiple of 30 ticks");
+   grid.step=step;grid.adaptive=false;
+  }
+  for(NSString *field in @[@"snap",@"triplet",@"adaptive"])
+   require(!q[field]||clipFlag(q[field]),@"Grid toggles require booleans");
+  if(q[@"snap"])grid.snap=[q[@"snap"] boolValue];
+  if(q[@"triplet"])grid.triplet=[q[@"triplet"] boolValue];
+  if(q[@"adaptive"])grid.adaptive=[q[@"adaptive"] boolValue];
+  setArrangementGrid(grid);
+  return uiState();
+ }
  if([action isEqual:@"automation"]){presentAutomation(q);return uiState();}
  if([action isEqual:@"region"]){
   if(!q[@"track"]&&!q[@"region"])selectRegion(nil);

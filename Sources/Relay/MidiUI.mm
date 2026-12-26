@@ -72,7 +72,7 @@ static NSDictionary *duplicateMidi(NSDictionary *part,NSArray *parts){
  ruler.following=NO;
  double start=[midiDrag[@"startTick"] doubleValue];
  double dest=start+dx*_duration/NSWidth(self.bounds)+(midiResize?midiDurationTicks(midiDrag):0);
- unsigned grid=event.modifierFlags&NSEventModifierFlagOption?1:240;
+ unsigned grid=snapGrid(event.modifierFlags);
  auto tick=BeatClock::snap(std::llround(std::max(0.,dest)),grid);
  midiDestination=midiResize?@(std::max(1.,tick-start)):@(tick);
  self.needsDisplay=YES;
@@ -121,7 +121,7 @@ static NSDictionary *duplicateMidi(NSDictionary *part,NSArray *parts){
   item(@"Delete MIDI Clip",@{@"action":@"delete",@"id":part[@"id"]});
  }else{
   double tick=[self midiTick:point];
-  item(@"New MIDI Clip Here",@{@"action":@"add",@"startTick":@(BeatClock::snap(std::llround(tick),240))});
+  item(@"New MIDI Clip Here",@{@"action":@"add",@"startTick":@(BeatClock::snap(std::llround(tick),snapGrid(0)))});
  }
 }
 -(void)midiAction:(NSMenuItem*)sender{

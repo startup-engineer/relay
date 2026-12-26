@@ -25,6 +25,7 @@ Click a track title, audio region, MIDI clip or piano-roll note. **Edit** names 
 - **⌘D** duplicates a selected clip or time range. **⌘R** renames a track or clip.
 - With a track title in focus, **0** toggles mute, **S** solo and **C** record arm. **⌘↑** and **⌘↓** move the track.
 - **+** and **−** zoom, **W** fits the arrangement, **Z** zooms to the selected clip or time range and **X** restores the view from before **Z**. **⇧⌥F** toggles playhead following. These commands are also in **View**.
+- In **View**, **⌘1** narrows and **⌘2** widens the arrangement grid from 1/128 to 16 bars. **⌘3** toggles triplets, **⌘4** toggles snap and **⌘5** toggles adaptive spacing with zoom. Narrowing or widening returns to fixed spacing. The default is a fixed sixteenth. Hold **Command** for free timing during a drag. The piano roll keeps its own grid.
 - Text fields retain their editing keys. These commands leave plug-in windows in control of their own keys.
 
 ## Record audio
@@ -85,7 +86,7 @@ Select a track and click **FX**, or choose **View → Devices** (⇧⌘D). **+ A
 
 ## Timeline and sequencer
 
-Drag a window edge or use the green window control to enlarge the workspace. The minimum content size is 992 × 543 points. The mixer stays pinned as the timeline and editors expand. The timeline starts at eight bars. **Fit** shows the authored arrangement. **−** and **+** zoom around the center. Pinch, Option-scroll, or drag down on the ruler to zoom into a particular time. Drag up to zoom out. The closest view spans one beat. Scroll horizontally over the tracks or drag the ruler to pan freely. Shift-scroll works with a mouse wheel. Select a clip to make Play and Space start at the start of the selected clip, including after Pause or Stop. Selection alone leaves the current position and playback uninterrupted. Clicking a gap clears the clip start. A ruler click or `seek` overrides the clip start until you select again. Click the ruler to cue playback on a sixteenth, or Option-click for free placement. Press Space to play from the cue. During playback a click jumps immediately. Stop returns to zero. Double-click to center the new playhead position. Playback leaves your view in place, and vertical scrolling moves the tracks without a scrollbar. Navigation preserves playback, selection and project state. Continuous lanes show the entire clip duration including rests.  An unsequenced sampler with Source off shows a single labeled source preview. Full sources show stereo audio at the decoded duration and can drift against the beat grid when tempos differ. Sequenced chops show the triggered portion of each waveform. Instrument clips show MIDI notes. If both are active, each has its own strip. Track meters show post-fader stereo peaks. M and S control mute and solo.
+Drag a window edge or use the green window control to enlarge the workspace. The minimum content size is 992 × 543 points. The mixer stays pinned as the timeline and editors expand. The timeline starts at eight bars. **Fit** shows the authored arrangement. **−** and **+** zoom around the center. Pinch, Option-scroll, or drag down on the ruler to zoom into a particular time. Drag up to zoom out. The closest view spans one beat. Scroll horizontally over the tracks or drag the ruler to pan freely. Shift-scroll works with a mouse wheel. Select a clip to make Play and Space start at the start of the selected clip, including after Pause or Stop. Selection alone leaves the current position and playback uninterrupted. Clicking a gap clears the clip start. A ruler click or `seek` overrides the clip start until you select again. Click the ruler to cue playback on the arrangement grid, or Command-click for free placement. Press Space to play from the cue. During playback a click jumps immediately. Stop returns to zero. Double-click to center the new playhead position. Playback leaves your view in place, and vertical scrolling moves the tracks without a scrollbar. Navigation preserves playback, selection and project state. Continuous lanes show the entire clip duration including rests.  An unsequenced sampler with Source off shows a single labeled source preview. Full sources show stereo audio at the decoded duration and can drift against the beat grid when tempos differ. Sequenced chops show the triggered portion of each waveform. Instrument clips show MIDI notes. If both are active, each has its own strip. Track meters show post-fader stereo peaks. M and S control mute and solo.
 
 The small cap under the ruler marks the song end. Fit, project readback and whole-song export use the same boundary. Playback and recording can continue beyond it. A longer explicit export range can include effect tails.
 
@@ -93,16 +94,16 @@ Each audio source plays once. Enable **Loop Clip** on an audio region and extend
 
 ### Select, duplicate and audition a section
 
-Drag from a gap or **Shift-drag** across clips to select time across tracks. The selection snaps to sixteenth notes. Hold **Option** during the drag for single-tick precision.
+Drag from a gap or **Shift-drag** across clips to select time across tracks. The selection follows the arrangement grid. Hold **Command** during the drag for single-tick precision.
 
 - **⌘D** copies the section immediately after itself, including rests, and selects the copy. Use **⌘Z** once to undo the whole edit. Occupied destinations are protected. Audio can be trimmed at the selection boundaries. Select entire MIDI placements.
 - **⌘L** sets the loop brace to your selection. Press **Space** to play. With the same selection or no selection, **⌘L** toggles the brace. The **Loop** button always toggles the current brace independently of selection or playback.
-- Drag the brace above the ruler numbers to move it. Drag an end to resize it, or drag across a free part of the upper edge to define a new loop. Hold **Option** to bypass sixteenth-note snap. Orange means enabled. Gray keeps the bounds ready to reuse. Click below the brace to seek.
+- Drag the brace above the ruler numbers to move it. Drag an end to resize it, or drag across a free part of the upper edge to define a new loop. Hold **Command** to bypass snap. Orange means enabled. Gray keeps the bounds ready to reuse. Click below the brace to seek.
 - **Escape** clears the range and releases audition. The Edit menu exposes all three actions. See [multitrack time ranges](CONTROL.md#multitrack-time-ranges) for agent commands.
 
 ### Edit individual clips
 
-Audio regions can be moved, trimmed and split on the timeline. Select a track to edit below it. AU instruments show the piano roll directly. For a sampler choose **Sequencer**. Right-click the timeline to add independent MIDI clips. Existing single patterns are already editable at the start of the timeline. Drag a placement to move it (Option bypasses snapping), double-click to edit it and right-click to duplicate or delete. Drag a placement’s right edge to trim or extend it. Extension repeats the source only up to that edge. Right-click **Reset MIDI Length** for a single source pass.
+Audio regions can be moved, trimmed and split on the timeline. Select a track to edit below it. AU instruments show the piano roll directly. For a sampler choose **Sequencer**. Right-click the timeline to add independent MIDI clips. Existing single patterns are already editable at the start of the timeline. Drag a placement to move it (Command bypasses snapping), double-click to edit it and right-click to duplicate or delete. Drag a placement’s right edge to trim or extend it. Extension repeats the source only up to that edge. Right-click **Reset MIDI Length** for a single source pass.
 
 In the piano roll, each placement has its own notes. Click to add a note, drag to move, drag the right edge to resize, or right-click to delete. The slider sets selected or new note velocity. Use the arrows to page by bar and − / + to shift pitch range. Follow tracks the playhead. Sampler rows show the currently mapped cut. Unmapped keys make no sound. Turn source playback off to hear just the sequenced slices.
 
@@ -115,8 +116,8 @@ In the piano roll, each placement has its own notes. Click to add a note, drag t
 
 Right-click a sample lane and choose **Convert to Audio Region**. Use **Loop Clip** on a region, then extend its right edge to repeat its source inside the clip. Use **Fit** to fit the arrangement. Click a region to
 select it without changing MIDI focus. Drag its body to move it or an edge
-to trim. Double-click inside to split. Edits snap to sixteenths unless you
-hold Option. Right-click for duplicate into the next available gap, delete,
+to trim. Double-click inside to split. Edits follow the arrangement grid.
+Hold Command to bypass snap. Right-click for duplicate into the next available gap, delete,
 place a source in a gap, or return to sampler mode. Use **Edit → Undo
 Project Edit** (⌘Z) to undo a batch. Dragging turns Follow off. Overlaps and trims
 beyond the source are rejected.
@@ -134,7 +135,7 @@ power-of-two beat length. For a known loop, use **Fit to Bars** or **Source
 BPM…**. Under **Warp Mode**, use **Beats** for drums, **Stretch** for sustained
 material or **Re-Pitch** to change speed and pitch together. On a selected
 warped clip, double-click its bottom 10 points to add or remove a marker.
-Drag a handle to retime that hit. Hold Option to bypass sixteenth-note snap.
+Drag a handle to retime that hit. Hold Command to bypass snap.
 Double-click higher in the clip to split as before.
 
 Only warped regions follow tempo. Existing clips and imported files keep

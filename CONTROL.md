@@ -284,6 +284,7 @@ Use stable track IDs or exact, unique names. Reveal scrolls without routing MIDI
 | CLI after `./relay ui` | Effect |
 |---|---|
 | `state` | Read the view, current selection, revision, waveform frame range, track bounds, visibility and AU window visibility |
+| `grid --step 240 --triplet off --snap on --adaptive off` | Configure the arrangement grid. Omitted fields retain their settings. Setting a step selects fixed spacing unless adaptive is explicitly on. |
 | `reveal TRACK --align center` | Scroll vertically. Choose top, center (default) or bottom, clamped at document edges |
 | `zoom --bars 5:9` | Show bars 5 through 8. Start is one-based and end exclusive. JSON takes zero-based tick and span in ticks |
 | `pan --tick 3840` | Put the start of bar 2 at the left edge at the current scale |
@@ -293,6 +294,8 @@ Use stable track IDs or exact, unique names. Reveal scrolls without routing MIDI
 | `waveform full`, `waveform slice`, `waveform attack` | Use the sampler’s existing zoom presets on the focused slice |
 | `waveform range --start 1200 --count 4800` | Show an explicit decoded frame range in the visible sampler |
 | `plugin open --track TRACK`, `plugin close --track TRACK` | Show or hide the instrument window without selecting its track. Third-party editor creation can block AppKit |
+
+The `grid` object in `ui state` returns `step` (fixed straight ticks), booleans `snap`, `adaptive`, `triplet` and the resolved `gridTicks` at this zoom, even if snapping is off. Use `{"op":"ui","action":"grid","step":240,"triplet":true}` for sixteenth-note triplets (160 ticks). Valid steps are 30 ticks doubled up to 61440 ticks. The piano roll keeps its own grid. Programmatic arrangement edits retain exact positions unless explicitly given `gridTicks`.
 
 Zoom and pan also accept `--track TRACK --align top` to combine horizontal and vertical navigation.
 All coordinates use AppKit points. Rectangles are [x,y,width,height]. Window uses screen coordinates

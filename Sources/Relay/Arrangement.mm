@@ -11,6 +11,8 @@ static void type(NSString *s,CGFloat x,CGFloat y,unsigned color){
 }
 }
 
+#include "ArrangementGrid.mm"
+
 // Render from immutable inputs only. A worker can prepare the first page
 // without touching an NSView, the live transport, or the active graph.
 template<class Draw>
@@ -53,15 +55,6 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
  double w=NSWidth(bounds),h=NSHeight(bounds);
  double fpt=BeatClock{sampleRate,double(tempo)}.framesPerTick();
  auto x=[&](double tick){return w*page.fraction(tick);};
- double majorStep=page.division(),step=majorStep/4;
- auto grid=ink(graphite);
- auto majorGrid=[grid colorWithAlphaComponent:.15];
- auto minorGrid=[grid colorWithAlphaComponent:.045];
- for(double t=ceil(first/step)*step;t<first+page.duration;t+=step){
-  bool major=std::fmod(t,majorStep)==0;
-  [(major?majorGrid:minorGrid) setFill];
-  NSRectFillUsingOperation(NSMakeRect(round(x(t)*scale)/scale,0,1/scale,h),NSCompositingOperationSourceOver);
- }
  unsigned base=TrackColors::base(track);
  unsigned tint=track[@"clipColor"]?TrackColors::rgb(track[@"clipColor"]):base;
  unsigned tone=quiet?muted:TrackColors::foreground(tint);
@@ -254,6 +247,7 @@ static bool interpolatingScale=false;
  NSDictionary *midiDrag;
  Playhead *rangeTint;
  NSEvent *rangeDown;
+ NSDictionary *deferredClip;
  NSString *rangeToken;
  uint64_t rangeAnchor,rangeEnd;
  unsigned rangeGrid;
@@ -354,8 +348,8 @@ static void drawRangeRuler(Timeline view,CGFloat width);
   double delta=tick-origins[i];
   if(!delta)return images[i];
   if(track.regions.active)continue;
-  // Grid-only tiles past the source can be shared. Never repeat audio.
-  if(std::fmod(delta,_duration)!=0||std::fmod(delta,Timeline{0,_duration}.division())!=0)continue;
+  // Empty tiles past the source can be shared. Never repeat audio.
+  if(std::fmod(delta,_duration)!=0)continue;
   if(imageSource){
    if(hitsSource(track,std::min(tick,origins[i])))continue;
   }
@@ -379,6 +373,7 @@ static void drawRangeRuler(Timeline view,CGFloat width);
  auto timing=uiStats.measure(DesktopStats::LanePaint);
  NSRectClip(self.bounds);
  CGFloat scale=std::max(1.,self.window.backingScaleFactor);
+ drawArrangementGrid({_first,_duration},self.bounds,scale);
  if(interpolatingScale){
   [self paintPage:scale at:_first];
   return;
@@ -631,7 +626,7 @@ static NSString *const monitorNames[]={@"Auto",@"In",@"Off"};
  auto &v=*engine.voices[_wave.index];
  auto t=engine.project.tracks[_wave.index];
  _selectKey.needsDisplay=YES;
- _wave.toolTip=v.regions.active?@"Drag to move or trim · Shift-drag to select a range · Double-click to split · Option bypasses snap":@"Shift-drag to select across tracks · Add Option for free timing · Double-click to edit notes";
+ _wave.toolTip=v.regions.active?@"Drag to move or trim · Shift-drag to select a range · Double-click to split · Command bypasses snap":@"Shift-drag to select across tracks · Add Command for free timing · Double-click to edit notes";
  [self syncSource];
  [self syncSends];
  for(int j=0;j<2;j++){
@@ -685,6 +680,9 @@ static double arrangementLength(){
 -(void)showTick:(double)now force:(BOOL)force;
 @end
 static Ruler *ruler;
+static unsigned arrangementGrid(){
+ return editGrid.ticks(ruler.duration,ruler.laneWidth);
+}
 static void seekArrangement(uint64_t frame){
  if(isRecording()){showIssue(@"Finish recording before seeking");return;}
  if(!engine.transport.seek(frame)){showIssue(@"Position outside seek range");return;}
@@ -701,6 +699,15 @@ enum class Axis { undecided, horizontal, vertical };
 -(void)sizeDocument;
 @end
 static TrackList *scroll;
+static void setArrangementGrid(ArrangementGrid next){
+ editGrid=next;
+ NSRect visible=scroll.documentVisibleRect;
+ ruler.needsDisplay=YES;
+ for(TrackStrip *row in scroll.rows){
+  if(NSIntersectsRect(visible,row.frame))row.wave.needsDisplay=YES;
+  else row.wave.pendingDisplay=YES;
+ }
+}
 static void refreshStreamDetail(){
  static uint64_t seen=0;
  auto current=StreamWaveform::revision();
@@ -862,8 +869,8 @@ static void bindSendColumns(){
  if(panned||hypot(p.x-dragX,p.y-dragY)>=3)return;
  double tick=dragStart.first+anchor*dragStart.duration;
  BeatClock clock{rate,double(engine.transport.bpm())};
- uint64_t frame=(event.modifierFlags&NSEventModifierFlagOption)
-    ?std::llround(tick*clock.framesPerTick()):clock.frame(std::llround(tick/240)*240);
+ unsigned grid=snapGrid(event.modifierFlags);
+ uint64_t frame=grid?clock.frame(std::llround(tick/grid)*grid):std::llround(tick*clock.framesPerTick());
  seekArrangement(frame);
 }
 -(void)drawRect:(NSRect)rect{
@@ -877,6 +884,7 @@ static void bindSendColumns(){
  CGFloat lane=self.laneWidth;
  NSRectClip(NSMakeRect(sidebar,0,lane,NSHeight(self.bounds)));
  Timeline view{_first,_duration};
+ drawArrangementGrid(view,NSMakeRect(sidebar,18,lane,4),std::max(1.,self.window.backingScaleFactor));
  double step=view.division();
  for(double tick=floor(_first/step)*step;tick<_first+_duration;tick+=step){
   CGFloat x=sidebar+lane*view.fraction(tick);

@@ -21,7 +21,7 @@ struct BraceDrag {
   changed=fabs(x-anchor)>=2;
   if(!changed)return;
   double scale=view.duration/lane;
-  unsigned grid=flags&NSEventModifierFlagOption?0:240;
+  unsigned grid=snapGrid(flags);
   auto snap=[&](double t){
    return unsigned(std::min<uint64_t>(UINT32_MAX,BeatClock::snap(llround(std::clamp(t,0.,double(UINT32_MAX))),grid)));
   };

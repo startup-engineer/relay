@@ -69,7 +69,7 @@ static double laneHeight(unsigned i){
   warpHandle=index;
  }
  if(event.clickCount==2){
-  unsigned at=snapFrame(frame,event.modifierFlags&NSEventModifierFlagOption?0:240,engine.project.arrangement,engine.project.bpm);
+  unsigned at=snapFrame(frame,snapGrid(event.modifierFlags),engine.project.arrangement,engine.project.bpm);
   submitRegionEdit(@{@"action":@"split",@"track":track,@"region":r[@"id"],@"atFrame":@(at)},documentRevision);
  }else{
   dragRevision=documentRevision;dragSource=r;downX=p.x;
@@ -89,7 +89,7 @@ static double laneHeight(unsigned i){
  if(warpHandle){
   WarpUI::Geometry map(dragSource);
   double tick=map.tick(warpHandle)+dx*[self framesPerPoint]*hz/rate/map.framesPerTick;
-  if(!(event.modifierFlags&NSEventModifierFlagOption))tick=std::round(tick/240)*240;
+  if(unsigned grid=snapGrid(event.modifierFlags))tick=std::round(tick/grid)*grid;
   double lo=std::max(map.tick(warpHandle-1)+1,ceil(map.offset/map.framesPerTick));
   double hi=std::min(map.tick(warpHandle+1)-1,floor((map.offset+[dragSource[@"lengthFrames"] doubleValue]-1)/map.framesPerTick));
   if(hi>=lo)warpPreview=@(std::llround(std::clamp(tick,lo,hi)));
@@ -98,7 +98,7 @@ static double laneHeight(unsigned i){
  double start=[dragSource[@"startFrame"] doubleValue],length=[dragSource[@"lengthFrames"] doubleValue];
  double end=start+length;
  double raw=(dragEdge>0?end:start)+dx*[self framesPerPoint]*hz/rate;
- unsigned grid=event.modifierFlags&NSEventModifierFlagOption?0:240;
+ unsigned grid=snapGrid(event.modifierFlags);
  auto value=snapFrame(lround(std::clamp(raw,0.,limit)),grid,header,engine.project.bpm);
  previewStart=dragEdge>0?start:value;
  previewEnd=dragEdge<0?end:dragEdge>0?value:value+length;
@@ -166,7 +166,7 @@ static double laneHeight(unsigned i){
   at=regionFrame(lround(std::max(0.,frame)),rate,[header[@"sampleRate"] doubleValue]);
  }
  unsigned rawFrame=at;
- at=snapFrame(at,event.modifierFlags&NSEventModifierFlagOption?0:240,header,engine.project.bpm);
+ at=snapFrame(at,snapGrid(event.modifierFlags),header,engine.project.bpm);
  selectRegion(r?@{@"track":track,@"region":r[@"id"]}:nil);
  if(r)focusEdit(EditFocus::Audio,_index,r[@"id"]);
  NSMenu *menu=colorMenu(track,r[@"id"],!r&&!t[@"regions"]);
