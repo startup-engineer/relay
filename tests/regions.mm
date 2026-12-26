@@ -33,12 +33,12 @@ static void streamedRegionTest(){
  plan.read(nullptr,0,left,right,540);
  assert(!asset->reader->misses()&&!asset->reader->failed());
  for(unsigned j=0;j<540;j++){
-  auto t=j%270;
+  auto t=j;
   float expected=t>=7&&t<263?float(offset+t-7)/total:0;
   assert(left[j]==expected&&right[j]==-expected);
  }
  assert([NSFileManager.defaultManager removeItemAtPath:path error:nil]);
- puts("PASS: stereo stream across page boundaries, trimmed offsets, silence and repeated wraps");
+ puts("PASS: stereo stream across page boundaries, trimmed offsets, silence and explicit transport wrap prefetch");
 }
 
 static void audioPlacementTests(){
@@ -77,11 +77,11 @@ static void audioPlacementTests(){
  placeAudioTake(destinations,assets,4,32,44100,0,0,@"test.capture");
  auto first=engine.project.document;
  assert([history.undo.lastObject.client isEqual:@"test.capture"]);
- assert([engine.project.arrangement[@"loopFrames"] unsignedIntValue]==44100*3600);
+ assert(!engine.project.arrangement[@"loopFrames"]);
  assert(arrangementLength()==BeatClock::ppq);
  assert([[RelayProject read:first].document isEqual:first]);
  replayEdit(false);assert([engine.project.document isEqual:original]);
- assert(!engine.voices[0]->regions.loop&&!engine.voices[1]->regions.loop);
+ assert(!engine.voices[0]->regions.active&&!engine.voices[1]->regions.active);
  replayEdit(true);assert([engine.project.document isEqual:first]);
  auto loop=@[@{@"track":a,@"path":@"/loop.wav"}];
  // Starts halfway into [10,20), completes two wraps and stops at 18.
@@ -116,17 +116,13 @@ static void audioPlacementTests(){
  assert(spans[1].start==18&&spans[1].end==20&&spans[1].offset==0);
  auto converted=AudioPlacement::spans(48000,12000,48000,44100,0,0);
  assert(converted.size()==1&&converted[0].start==44100&&converted[0].end==55125);
- // Explicit arrangement periods retain their length until exceeded.
- editRegions(@{@"loopFrames":@64});
+ // Extending one lane cannot change another lane's timing.
  auto previous=engine.project.document;
- placeAudioTake(loop,@{@"/loop.wav":recorded},40,23,44100,0,0,nil);
- assert(engine.voices[0]->regions.loop==64);
- replayEdit(false);
  placeAudioTake(loop,@{@"/loop.wav":recorded},50,23,44100,0,0,nil);
- assert(engine.voices[0]->regions.loop==73&&engine.voices[1]->regions.loop==73);
+ assert(engine.voices[0]->regions.spans.back().end==73);
+ assert([engine.project.tracks[1] isEqual:previous[@"tracks"][1]]);
  replayEdit(false);
  assert([engine.project.document isEqual:previous]);
- assert(engine.voices[0]->regions.loop==64&&engine.voices[1]->regions.loop==64);
  history.reset();engine.shutdown();
  puts("PASS: multitrack audio placement, silent gaps, loop passes, split offsets, atomic rejection, undo and redo");
 }
@@ -140,7 +136,7 @@ static void scheduleTests(){
  float want[]={0,3,4,5,6,1,2,3,0,0,0};
  for(unsigned start:{0,1,3,5,8,10,11,100000}){
   float l[37],r[37];plan.read(pcm,start,l,r,37);
-  for(unsigned j=0;j<37;j++)assert(l[j]==want[(start+j)%11]&&r[j]==-l[j]);
+  for(unsigned j=0;j<37;j++)assert(l[j]==(start+j<11?want[start+j]:0)&&r[j]==-l[j]);
  }
  RegionSchedule mixed;
  @autoreleasepool{
@@ -153,7 +149,7 @@ static void scheduleTests(){
  }
  float left[11],right[11];
  mixed.read(pcm,3,left,right,11);
- float expected[]={5,6,9,8,7,0,0,0,0,3,4};
+ float expected[]={5,6,9,8,7,0,0,0,0,0,0};
  for(int j=0;j<11;++j)assert(left[j]==expected[j]&&right[j]==-left[j]);
  // A 44.1 kHz source can decode one device frame short at 48 kHz.
  auto eof=compileRegions(@[rows[0]],h,48000,6);
@@ -167,18 +163,18 @@ static void scheduleTests(){
   @try{compileRegions(bad,h,44100,6);assert(false);}@catch(NSException *e){}
  }
  @try{compileRegions(rows,h,44100,5);assert(false);}@catch(NSException *e){}
- puts("PASS: offsets, mid-region starts, gaps, adjacency, repeated wraps, rate conversion and bounds");
+ puts("PASS: offsets, mid-region starts, gaps, adjacency, silence beyond end, rate conversion and bounds");
 }
 
 static void verify(NSDictionary *fixture,NSString *directory){
  unsigned loop=[fixture[@"loopFrames"] unsignedIntValue];
  assert(engine.voices.size()==13&&loop==1556471);
  unsigned total=0;
- std::vector<double> sum(loop*2);
+ std::vector<double> sum(loop*4);
  for(unsigned i=0;i<engine.voices.size();i++){
   auto &v=*engine.voices[i];
   NSDictionary *t=fixture[@"tracks"][i];
-  assert(v.regions.loop==loop&&!v.playing&&v.length()==loop);
+  assert(v.regions.active&&!v.playing&&v.length()==loop);
   std::vector<float> slices(2*loop);
   for(NSDictionary *r in t[@"regions"]){
    NSString *file=r[@"file"];
@@ -198,7 +194,8 @@ static void verify(NSDictionary *fixture,NSString *directory){
   for(unsigned f=0;f<loop*2;){
    auto n=std::min(513u,loop*2-f);v.regions.read(v.sample.pcm.data(),f,a,b,n);
    for(unsigned j=0;j<n;j++){
-    auto src=&slices[2*((j+f)%loop)];
+    if(j+f>=loop){assert(a[j]==0&&b[j]==0);continue;}
+    auto src=&slices[2*(j+f)];
     assert(!memcmp(a+j,src,4)&&!memcmp(b+j,src+1,4));
    }
    f+=n;
@@ -213,7 +210,7 @@ static void verify(NSDictionary *fixture,NSString *directory){
   auto n=std::min(512u,loop*2-f);
   assert(!engine.mixTracks(nullptr,nullptr,n,(AudioBufferList*)&io));
   for(unsigned j=0;j<n;j++){
-   auto src=&sum[2*((j+f)%loop)];
+   auto src=&sum[2*(j+f)];
    peak=std::max({peak,std::abs(src[0]),std::abs(src[1])});
    err=std::max({err,std::abs(src[0]-l[j]),std::abs(src[1]-r[j])});
   }
@@ -225,7 +222,7 @@ static void verify(NSDictionary *fixture,NSString *directory){
   assert(engine.transport.seek(frame));
   assert(!engine.mixTracks(nullptr,nullptr,512,(AudioBufferList*)&io));
   for(unsigned j=0;j<512;++j){
-   auto src=&sum[2*((frame+j)%loop)];
+   auto src=&sum[2*(frame+j)];
    assert(std::abs(src[0]-l[j])<=2e-7&&std::abs(src[1]-r[j])<=2e-7);
   }
  }
@@ -257,7 +254,7 @@ int main(){@autoreleasepool{
    engine.replaceProject(reopened,&converted);
    for(unsigned i=0;i<13;i++){
     auto &v=*engine.voices[i];
-    assert(v.regions.loop==regionFrame(1556471,44100,48000));
+    assert(v.regions.active);
     for(auto span:v.regions.spans)assert(span.source+span.end-span.start<=v.length());
    }
    puts("PASS: real project reload and all source bounds at 48 kHz");

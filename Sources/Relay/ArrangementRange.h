@@ -1,6 +1,7 @@
 #pragma once
 #import <Foundation/Foundation.h>
 #include "BeatClock.h"
+#include "MediaLimits.h"
 #include <algorithm>
 
 // Pure preview over a committed, immutable RelayProject document. The caller
@@ -104,7 +105,7 @@ inline Plan duplicate(NSDictionary *document,NSArray<NSString*> *trackIDs,Range 
  for(NSDictionary *row in document[@"tracks"])tracks[row[@"id"]]=row;
  NSDictionary *header=document[@"arrangement"];
  BeatClock clock{[header[@"sampleRate"] doubleValue],[document[@"bpm"] doubleValue]};
- uint64_t loop=[header[@"loopFrames"] unsignedLongLongValue];
+ uint64_t limit=[header[@"sampleRate"] unsignedLongLongValue]*MediaLimits::arrangementSeconds;
  NSMutableDictionary *changes=[NSMutableDictionary dictionary],*copies=[NSMutableDictionary dictionary];
  // Key order makes IDs and the first failure independent of UI row order.
  unsigned ordinal=0;
@@ -117,10 +118,10 @@ inline Plan duplicate(NSDictionary *document,NSArray<NSString*> *trackIDs,Range 
   NSMutableDictionary *patch=[NSMutableDictionary dictionary];
   NSArray *regions=row[@"regions"];
   if(regions.count){
-   if(!loop||clock.rate<=0||clock.bpm<=0)return fail(@"invalid_clock",key);
+   if(!limit||clock.rate<=0||clock.bpm<=0)return fail(@"invalid_clock",key);
    Detail::Bounds frames{clock.frame(ticks.start),clock.frame(ticks.end),
                          clock.frame(ticks.destination),clock.frame(ticks.destinationEnd())};
-   if(frames.end>loop||frames.destinationEnd>loop)return fail(@"audio_loop_crossing",key);
+   if(frames.end>limit||frames.destinationEnd>limit)return fail(@"audio_range_limit",key);
    NSString *error=Detail::copyLane(regions,frames,[prefix stringByAppendingString:@"-a"],patch,ids);
    if(error)return fail(error,key);
   }

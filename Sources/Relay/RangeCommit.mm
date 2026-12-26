@@ -39,7 +39,7 @@ static void commitRange(NSDictionary *changes,HistoryEdit edit={},bool take=fals
    lane.audio=compileRegions(row[@"regions"],next.arrangement,rate,lane.track->length(),current.sources);
    // Duplication cannot add or orphan a file. The live schedule pins every
    // referenced asset in either direction, so history only stores metadata.
-   require(lane.audio.loop&&lane.audio.loop==current.loop&&lane.audio.sources.count==current.sources.count,
+   require(lane.audio.active&&current.active&&lane.audio.sources.count==current.sources.count,
            @"Range edits cannot change the loop or source set");
   }
   if(patch[@"clip"]){
@@ -53,7 +53,7 @@ static void commitRange(NSDictionary *changes,HistoryEdit edit={},bool take=fals
  // Both sets of retired schedules remain owned by lanes until after release.
  publishArrangement([&]() noexcept {
   for(auto &lane:lanes){
-   if(lane.audio.loop)lane.track->regions.spans.swap(lane.audio.spans);
+   if(lane.audio.active)lane.track->regions.spans.swap(lane.audio.spans);
    if(lane.midi)lane.track->player.publishPrepared(lane.midi);
   }
  });
@@ -68,7 +68,7 @@ static void commitRange(NSDictionary *changes,HistoryEdit edit={},bool take=fals
     track.editingClip=nil;
    if(engine.current()==&track)[roll bind];
   }
-  if(lane.audio.loop&&[regionSelection[@"track"] isEqual:row[@"id"]]&&
+  if(lane.audio.active&&[regionSelection[@"track"] isEqual:row[@"id"]]&&
      ![[row[@"regions"] valueForKey:@"id"] containsObject:regionSelection[@"region"]])regionSelection=nil;
   [scroll.rows[lane.index] wave].needsDisplay=YES;
  }

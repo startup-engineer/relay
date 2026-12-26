@@ -80,12 +80,7 @@ static NSMutableArray *replace(NSDictionary *track,NSString *path,const std::vec
  NSDictionary *header=engine.project.arrangement;
  unsigned hz=header?[header[@"sampleRate"] unsignedIntValue]:deviceRate;
  auto spans=AudioPlacement::spans(startFrame,frames,deviceRate,hz,loopStart,loopEnd);
- unsigned extent=loopEnd?regionFrame(unsigned(loopEnd),deviceRate,hz):spans.back().end;
- // A fresh arrangement must not immediately repeat the take when Record
- // is released but transport keeps running. Fit uses actual clip ends.
  if(!header)header=linearArrangement(hz);
- else if([header[@"loopFrames"] unsignedIntValue]<extent)
-  header=@{@"sampleRate":@(hz),@"loopFrames":@(extent)};
  NSMutableDictionary *changes=[NSMutableDictionary dictionary];
  for(NSDictionary *destination in destinations){
   unsigned i=trackIndex(destination);

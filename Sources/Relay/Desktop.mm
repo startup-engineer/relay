@@ -323,7 +323,7 @@ static void redrawTheme(NSView *view){
   @try{showPlugin(v,true);}
   @catch(NSException *e){alert(e.reason);}
  }else{
-  if(v.isReturn||v.regions.loop)return;
+  if(v.isReturn||v.regions.active)return;
   applyMix(unsigned(b.tag),@{@"loopEnabled":@(!v.playing)},{});
   [scroll.rows[b.tag] syncMix];
   activity.stringValue=v.playing?@"Full loop enabled":@"Full loop disabled   /   Keyboard chops remain active";

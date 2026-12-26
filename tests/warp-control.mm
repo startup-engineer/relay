@@ -14,7 +14,7 @@ static void checkWarp(NSString *dir,NSString *sample){
  auto original=row();
  run(warp(@{@"bars":@1}));
  assert([row()[@"lengthFrames"] unsignedIntValue]==hz*2&&[row()[@"warp"][@"mode"] isEqual:@"beats"]);
- assert([engine.project.formatVersion intValue]==7);
+ assert([engine.project.formatVersion intValue]==8);
  auto before=revision();
  rejected(warp(@{@"markers":@[@{@"sourceFrame":@0,@"tick":@0},@{@"sourceFrame":@(hz),@"tick":@0}]}));
  assert([revision() isEqual:before]);
@@ -63,16 +63,16 @@ static void checkWarp(NSString *dir,NSString *sample){
  success(@{@"op":@"regions-edit",@"revision":revision(),@"loopFrames":@(hz),@"edits":@[
   @{@"action":@"add",@"track":track,@"id":@"loop",@"lengthFrames":@(hz),@"startFrame":@0}]});
  run(warp(@{@"bars":@1}));
- assert(engine.current()->regions.loop==2*hz&&engine.current()->length()==hz);
+ assert(engine.current()->regions.spans.back().end==2*hz&&engine.current()->length()==hz);
  run(@{@"op":@"tempo",@"bpm":@80});
- assert(engine.current()->regions.loop==3*hz);
+ assert(engine.current()->regions.spans.back().end==3*hz);
  success(@{@"op":@"project-undo",@"revision":revision()});
- assert(engine.current()->regions.loop==2*hz);
+ assert(engine.current()->regions.spans.back().end==2*hz);
  run(warp(@{@"enabled":@NO}));
- assert(engine.current()->regions.loop==hz);
+ assert(engine.current()->regions.spans.back().end==hz);
  success(@{@"op":@"audio-add",@"revision":revision()});
  run(@{@"op":@"regions-place",@"revision":revision(),@"track":engine.project.selected,@"path":sample,@"startFrame":@0});
- rejected(warp(@{@"bars":@1}));
- assert([engine.project.arrangement[@"loopFrames"] unsignedIntValue]==hz);
+ run(warp(@{@"bars":@1}));
+ assert(!engine.project.arrangement[@"loopFrames"]&&[row()[@"lengthFrames"] unsignedIntValue]==2*hz);
  puts("PASS: warp, conflict, split sharing, tempo follow, undo, redo, reopen and original source recovery");
 }

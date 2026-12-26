@@ -50,9 +50,9 @@ static void refreshRangeUI(){
   NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
   auto &voice=*engine.voices[_index];
   NSDictionary *clip=engine.project.tracks[_index][@"clip"];
-  if((voice.regions.loop||voice.playing)&&p.y<laneHeight(_index)){
-   unsigned frame;int edge;uint64_t repeat;
-   if(voice.playing||[self hitRegion:p frame:&frame edge:&edge repeat:&repeat])return NO;
+  if((voice.regions.active||voice.playing)&&p.y<laneHeight(_index)){
+   unsigned frame;int edge;
+   if(voice.playing||[self hitRegion:p frame:&frame edge:&edge])return NO;
   }else if([self midiPart:p]||(!clip[@"placements"]&&[clip[@"notes"] count]&&
      ([clip[@"loop"] boolValue]||_first+p.x*_duration/Layout::lane<[clip[@"bars"] doubleValue]*BeatClock::bar)))return NO;
  }
