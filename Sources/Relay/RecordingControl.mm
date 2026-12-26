@@ -17,7 +17,7 @@ static void startRecording(NSDictionary *q,NSString *client){
  NSMutableDictionary *destinations=[NSMutableDictionary dictionary];
  for(unsigned i=0;i<engine.voices.size();++i)if(trackArmed(i))
   destinations[engine.project.tracks[i][@"id"]]=engine.voices[i]->revision;
- require(destinations.count,@"Arm a MIDI instrument or sampler first");
+ require(destinations.count,@"Arm a MIDI track, instrument or sampler first");
  expect(engine.audio.retry(),@"audio_unavailable",@"Could not restart audio");
  auto next=std::make_unique<Recording>();
  next->destinations=[destinations copy];next->client=client;

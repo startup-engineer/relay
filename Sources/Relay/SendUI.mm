@@ -83,7 +83,7 @@ static NSMenu *audioInputMenu(NSString *key){
  NSUInteger i=[[engine.project.tracks valueForKey:@"id"] indexOfObject:key];
  if(i==NSNotFound)return nil;
  auto &v=*engine.voices[i];
- if(v.isReturn||v.instrument.unit)return nil;
+ if(!v.sampler)return nil;
  auto revision=projectRevision();
  NSMenu *menu=[NSMenu new];
  menu.autoenablesItems=NO;

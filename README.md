@@ -12,9 +12,15 @@ Rust is the only engine. The desktop bundle and CLI host commands use the same e
 
 Use **⌘Z** and **⇧⌘Z** for [project undo and redo](CONTROL.md#arrangement-history), including track creation and removal, tempo and agent parameter changes. Restoring an instrument loads a fresh instance in the background. Keep the session open to retain its history. Changes made inside the native plug-in editor do not create undo steps.
 
+## Create tracks
+
+Use **Create**, right-click the empty space below the tracks or use the buttons in an empty project. **⌘T** creates an audio track, **⇧⌘T** creates a MIDI track and **⌥⌘T** creates a return. **Add Instrument…** opens an AU chooser. **Add Sample…** loads a file into a sampler.
+
+An empty MIDI track can record and edit notes without a device. It is silent. To hear an AU, create an instrument track. Assigning an AU to an existing empty MIDI track is not supported yet. Projects containing empty MIDI tracks require format version 10.
+
 ## Record audio
 
-1. Press **⌘T** or choose **File → Insert Audio Track**. Click **In** on its strip or right-click the track name and open **Audio Input**.
+1. Press **⌘T** or choose **Create → Insert Audio Track**. Click **In** on its strip or right-click the track name and open **Audio Input**.
 2. Choose **External Stereo**, **Input 1** or **Input 2**. With headphones connected, choose **Enable Audio Input** and allow macOS microphone access. The Mac’s default input and output must have the same sample rate. To capture the stereo mix instead, choose **Resampling** (Σ). This works with the microphone disabled.
 3. Choose **Monitor Auto** to listen while armed, **In** to listen continuously, or **Off** for hardware monitoring. Arm the track. Command-click additional audio arms to record together.
 4. Set the playhead, or select a time range and press **⌘L** for a loop. Press **F9** to record. Press it again to finish while playing, or stop transport. After finalization the waveform is an editable region. **⌘Z** undoes the entire take.
@@ -94,7 +100,7 @@ In the piano roll, each placement has its own notes. Click to add a note, drag t
 - Set 30–300 integer BPM in 4/4. A tempo change stops and rewinds the shared transport. The editor snaps to eighths, sixteenths or thirty-seconds. Clip storage uses 960 ticks per quarter. Bars and beats display from 1, ticks from 0.
 - A clip has 1–16 bars and up to 256 notes. Enabled controls clip playback separately from source playback. The bars selector sets the source length. A placement can be shorter or longer than that source. A legacy clip starts at transport zero. Pause, replacement and stop release sequenced notes. Resume waits for the next onset. A sequenced sampler note ends at its gate or the slice end, whichever comes first. Choke still applies across the track. Live keyboard hits retain one-shot behavior.
 - Sequenced AU input uses MIDI channel 16. Use an omni or channel 16 patch and avoid live input on that channel. Plugin handling of channels, pedals and release tails varies. The host schedules sample offsets but does not provide plugin tempo sync.
-- Save As writes version 9 for explicit MIDI placement durations or repeating audio and at least version 8 for linear audio arrangements. Keep a separate copy for older builds. Earlier projects open with one authored pass of previously infinite material. Relay reads version 1 as 120 BPM with empty clips, since legacy projects have no stored tempo. Set the correct tempo before adding notes. Keep a version 1 copy for older builds.
+- Save As writes version 10 for instrument-free MIDI tracks, version 9 for explicit MIDI placement durations or repeating audio and at least version 8 for linear audio arrangements. Keep a separate copy for older builds. Earlier projects open with one authored pass of previously infinite material. Relay reads version 1 as 120 BPM with empty clips, since legacy projects have no stored tempo. Set the correct tempo before adding notes. Keep a version 1 copy for older builds.
 
 ### Audio regions
 

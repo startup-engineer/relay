@@ -82,6 +82,7 @@ with tempfile.TemporaryDirectory() as tmp:
     project = {**rev, "path": str(home / "One.relayproject")}
     check(["ui", "automation", "on", "--track", "abc", "--parameter", '{"kind":"pan"}'],
           [({"op": "ui", "action": "automation", "mode": "on", "track": "abc", "target": {"kind": "pan"}}, rev)])
+    check(["midi-add", "0001"], [({"op":"midi-add", **rev}, project)])
     check(["audio-add", "0001"], [({"op":"audio-add", **rev}, project)])
     check(["audio-input", "0001", '{"enabled":false}'], [({"op":"audio-input", **rev, "enabled":False}, project)])
     check(["audio-route", "abc", "0001", '{"source":"resample","monitor":"off"}'],

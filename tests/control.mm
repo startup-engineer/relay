@@ -863,6 +863,36 @@ static void checkRangeCommit(NSString *dir,NSString *sample){
 #include "automation-control.mm"
 #include "recording-control.mm"
 
+static void checkMidiOnly(){
+ finishOperation(beginOperation(@{@"op":@"project-new",@"revision":revision(),@"discard":@YES}));
+ auto cmd=[](NSString *op){return @{@"op":op,@"revision":revision()};};
+ success(cmd(@"midi-add"));
+ NSString *key=engine.project.selected;
+ assert(engine.current()->midiOnly&&[trackState(key)[@"kind"] isEqual:@"midi"]);
+ success(cmd(@"project-undo"));assert(!engine.voices.size());
+ success(cmd(@"project-redo"));assert(engine.current()->midiOnly);
+ success(@{@"op":@"track-arm",@"track":key,@"revision":revision(),@"armed":@YES});
+ success(cmd(@"record-start"));
+ rejected(cmd(@"midi-add"),@"busy");
+ for(unsigned word:{0x20903c64u,0x20803c00u}){
+  input.receive(word,0,input.sourceToken(0));
+  float l[512],r[512];
+  struct {UInt32 count;AudioBuffer ch[2];} out={2,{{1,sizeof(l),l},{1,sizeof(r),r}}};
+  assert(!engine.mixTracks(nullptr,nullptr,512,(AudioBufferList*)&out));
+  for(unsigned j=0;j<512;j++)assert(l[j]==0&&r[j]==0);
+ }
+ success(cmd(@"record-stop"));
+ assert(!engine.current()->port.failures);
+ NSArray *notes=trackState(key)[@"clip"][@"placements"][0][@"notes"];
+ assert(notes.count==1&&[notes[0][@"key"] intValue]==60);
+ NSDictionary *file=[NSPropertyListSerialization propertyListWithData:engine.projectData() options:0 format:nil error:nil];
+ assert([file[@"version"] intValue]==10&&[[RelayProject read:file].document isEqual:engine.project.document]);
+ success(@{@"op":@"track-remove",@"revision":revision(),@"track":key});
+ success(cmd(@"project-undo"));
+ assert(engine.current()->midiOnly&&[engine.project.document isEqual:file]);
+ puts("PASS: empty MIDI track creation, silent input, recording, project round trip and undo");
+}
+
 static void checkMediaResources(NSString *dir){
  auto reset=[](){
   finishOperation(beginOperation(@{@"op":@"project-new",@"revision":revision(),@"discard":@YES}));
@@ -1371,7 +1401,7 @@ int main(){@autoreleasepool{
   checkMissingInstrument();
   checkMediaBudget();checkMediaResources(dir);
   checkAutomation(dir,sample);
-  checkArm(sample);checkRecording(dir,sample);checkTakeSegments();checkAudioRecording(dir,sample);checkWarp(dir,sample);
+  checkMidiOnly();checkArm(sample);checkRecording(dir,sample);checkTakeSegments();checkAudioRecording(dir,sample);checkWarp(dir,sample);
   checkSendControl(dir,sample);
   checkParameterHistory();
   checkInstrumentLatency();

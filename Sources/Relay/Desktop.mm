@@ -70,10 +70,6 @@ static void updateDeviceControls();
 static bool canStartImport(){
  return !startingDevices&&!fileChooser&&!loadingSamples&&!agentSaving;
 }
-static void updateDeviceControls(){
- sampleButton.enabled=canStartImport();
- instrumentButton.enabled=picker.enabled=!startingDevices&&picker.numberOfItems>0;
-}
 #include "StereoPath.mm"
 #include "ClipCue.mm"
 #include "RangeState.mm"
@@ -242,6 +238,7 @@ static void presentAutomation(NSDictionary *q);
 #include "AutomationUI.mm"
 #include "ColorUI.mm"
 #include "SendUI.mm"
+#include "CreateUI.mm"
 #include "RegionUI.mm"
 #include "MidiUI.mm"
 #include "RangeUI.mm"
@@ -280,11 +277,8 @@ static void redrawTheme(NSView *view){
  [editorPanel bindSelection];presentEditor(false,false,showingDevices());
  using namespace Layout;
  CGFloat available=NSHeight(scroll.frame);
- Canvas *list=[[Canvas alloc]initWithFrame:NSMakeRect(0,0,width,std::max(available,engine.project.tracks.count*double(row)))];
- if(!engine.project.tracks.count){
-  label(list,@"Start with a sound",NSMakeRect(30,64,500,36),24,graphite);
-  label(list,@"Add an instrument or load a sample. Select its track to play from your keyboard.",NSMakeRect(30,110,760,25),14,muted);
- }
+ Canvas *list=[[ArrangementSurface alloc]initWithFrame:NSMakeRect(0,0,width,std::max(available,engine.project.tracks.count*double(row)))];
+ if(!engine.project.tracks.count)showCreateActions(list);
  NSInteger selected=engine.selected();
  bool solo=anySolo(engine.voices);
  NSMutableArray<TrackStrip*> *rows=[NSMutableArray arrayWithCapacity:engine.voices.size()];
@@ -297,6 +291,7 @@ static void redrawTheme(NSView *view){
   [rows addObject:strip];
  }
  scroll.documentView=list;
+ updateDeviceControls();
  if(selected!=NSNotFound)[list scrollRectToVisible:rows[selected].frame];
  scroll.rows=rows;
  [scroll prepareVisibleRows:nil];
@@ -389,6 +384,7 @@ static void redrawTheme(NSView *view){
  },done);
 }
 -(void)addSample:(id)sender{
+ if(!canCreateTrack(_cmd))return;
  chooseFile(@"sample",^(NSString *path){[self importSample:path client:nil completion:nil];});
 }
 -(void)importInstrument:(NSString*)source client:(NSString*)client completion:(MediaCompletion)done{
@@ -404,6 +400,7 @@ static void redrawTheme(NSView *view){
  },done);
 }
 -(void)addInstrument:(id)sender{
+ if(!canCreateTrack(_cmd))return;
  NSString *source=picker.titleOfSelectedItem;
  if(!source)return;
  @try{[self importInstrument:source client:nil completion:nil];}
@@ -491,7 +488,9 @@ static void redrawTheme(NSView *view){
   auto stack=item.action==@selector(undoArrangement:)?history.undo:history.redo;
   return stack.count&&!fileOperationPending()&&![mainWindow.firstResponder isKindOfClass:NSText.class];
  }
- if(item.action==@selector(insertAudioTrack:))return !recording&&canStartImport();
+ if(isCreateAction(item.action)||(item.action==@selector(promptSendItem:)&&
+    [item.representedObject[@"op"] isEqual:@"return-add"]))
+  return !mainWindow.attachedSheet&&(!NSApp.keyWindow||NSApp.keyWindow==mainWindow)&&canCreateTrack(item.action);
  if(item.action==@selector(newProject:)||item.action==@selector(openProject:))return canStartImport();
  if(item.action==@selector(save:)||item.action==@selector(saveAs:))return !agentSaving;
  return YES;
@@ -773,8 +772,6 @@ static NSMenu *projectMenu(Studio *target){
  [file addItemWithTitle:@"New" action:@selector(newProject:) keyEquivalent:@"n"];
  [file addItemWithTitle:@"Open…" action:@selector(openProject:) keyEquivalent:@"o"];
  [file addItem:NSMenuItem.separatorItem];
- [file addItemWithTitle:@"Insert Audio Track" action:@selector(insertAudioTrack:) keyEquivalent:@"t"];
- [file addItem:NSMenuItem.separatorItem];
  [file addItemWithTitle:@"Save" action:@selector(save:) keyEquivalent:@"s"];
  auto saveAs=[file addItemWithTitle:@"Save As…" action:@selector(saveAs:) keyEquivalent:@"s"];
  saveAs.keyEquivalentModifierMask=NSEventModifierFlagCommand|NSEventModifierFlagShift;
@@ -822,6 +819,7 @@ static int desktopMain(){
  [edit.submenu addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
  [edit.submenu addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
  [edit.submenu addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
+ [menu addItemWithTitle:@"Create" action:NULL keyEquivalent:@""].submenu=createMenu();
  NSMenu *view=[[NSMenu alloc]initWithTitle:@"View"];
  [menu addItemWithTitle:@"View" action:NULL keyEquivalent:@""].submenu=view;
  [view addItemWithTitle:@"Automation Mode" action:@selector(toggleAutomation:) keyEquivalent:@""].target=studio;

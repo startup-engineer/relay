@@ -67,7 +67,10 @@ static bool validRow(NSDictionary *t,Clip &schedule,bool keepClip=false,bool kee
  for(NSString *key in @[@"color",@"clipColor"])if(t[key]&&!TrackColors::valid(t[key]))return false;
  bool sample=[t[@"kind"] isEqual:@"sample"];
  bool bus=[t[@"kind"] isEqual:@"return"];
- if(!sample&&!bus&&![t[@"kind"] isEqual:@"instrument"])return false;
+ bool midi=[t[@"kind"] isEqual:@"midi"];
+ if(midi&&(![t[@"source"] isEqual:@"relay:midi"]||t[@"state"]||t[@"overrides"]||
+           t[@"loopEnabled"]||t[@"cuts"]||t[@"choke"]||t[@"rootKey"]))return false;
+ if(!sample&&!bus&&!midi&&![t[@"kind"] isEqual:@"instrument"])return false;
  if(bus&&(t[@"clip"]||t[@"cuts"]||t[@"loopEnabled"]||t[@"state"]||t[@"overrides"]))return false;
  NSDictionary *sends=t[@"sends"];
  if(sends&&(![sends isKindOfClass:NSDictionary.class]||sends.count>32))return false;
@@ -203,6 +206,7 @@ static bool validRow(NSDictionary *t,Clip &schedule,bool keepClip=false,bool kee
  _tracks=[next copy];
 }
 -(NSNumber *)minimumVersion{
+ for(NSDictionary *track in _tracks)if([track[@"kind"] isEqual:@"midi"])return @10;
  for(NSDictionary *track in _tracks){
   for(NSDictionary *part in track[@"clip"][@"placements"])if(part[@"durationTicks"])return @9;
   for(NSDictionary *region in track[@"regions"])if(region[@"repeatFrames"])return @9;
@@ -223,7 +227,7 @@ static bool validRow(NSDictionary *t,Clip &schedule,bool keepClip=false,bool kee
  return [doc copy];
 }
 +(instancetype)read:(NSDictionary *)doc {
- if(![doc isKindOfClass:NSDictionary.class]||!integerIn(doc[@"version"],1,9)||
+ if(![doc isKindOfClass:NSDictionary.class]||!integerIn(doc[@"version"],1,10)||
     ![doc[@"tracks"] isKindOfClass:NSArray.class]||[doc[@"tracks"] count]>32)return nil;
  RelayProject *p=[self new];
  if([doc[@"version"] intValue]==3||([doc[@"version"] intValue]>=4&&doc[@"arrangement"])){

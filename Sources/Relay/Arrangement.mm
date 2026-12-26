@@ -589,7 +589,7 @@ static NSString *const monitorNames[]={@"Auto",@"In",@"Off"};
 -(void)syncSource{
  auto &v=*engine.voices[_wave.index];
  bool audio=v.route.feed!=AudioFeed::Midi;
- bool hidden=v.isReturn||(!audio&&v.regions.active!=0);
+ bool hidden=v.isReturn||v.midiOnly||(!audio&&v.regions.active!=0);
  if(_source.hidden!=hidden){
   _source.hidden=hidden;
   _selectKey.frame=NSInsetRect(trackNameFace(hidden),-2,-4);

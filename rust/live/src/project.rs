@@ -47,6 +47,7 @@ pub struct Row {
     looping: bool,
     enabled: bool,
     is_return: bool,
+    midi: bool,
 }
 
 impl Row {
@@ -73,6 +74,8 @@ impl Row {
                 }
             } else if self.is_return {
                 Device::Return
+            } else if self.midi {
+                Device::Midi
             } else {
                 Device::Instrument
             },

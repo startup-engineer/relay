@@ -16,7 +16,7 @@ static void insertProjectTrack(NSDictionary *row,std::unique_ptr<Track> track,Hi
 static void restoreSource(HistoryEdit edit){
  NSDictionary *row=edit.entry[@"row"];
  RegionAsset *primary=edit.entry[@"primary"];
- require(primary!=nil||[row[@"kind"] isEqual:@"return"],@"Missing track audio");
+ require(primary!=nil||![row[@"kind"] isEqual:@"sample"],@"Missing track audio");
  auto track=engine.prepareTrack(row,nullptr,rate,primary);
  if(primary)track->regions=compileRegions(row[@"regions"],engine.project.arrangement,rate,track->length(),edit.entry[@"sources"]);
  insertProjectTrack(row,std::move(track),edit);
@@ -51,8 +51,9 @@ static void removeProjectTrack(unsigned index,HistoryEdit edit){
  NSMutableDictionary *inverse=[@{@"index":@(index),@"selected":engine.project.selected} mutableCopy];
  NSData *archive=nil;
  NSMutableArray *assets=[NSMutableArray array];
+ bool instrument=[row[@"kind"] isEqual:@"instrument"];
  HistoryReplay replay=restoreInstrument;
- if(voice.sampler||voice.isReturn){
+ if(!instrument){
   replay=restoreSource;
   inverse[@"row"]=row;
  }
@@ -64,11 +65,11 @@ static void removeProjectTrack(unsigned index,HistoryEdit edit){
    [assets addObjectsFromArray:voice.regions.sources.allValues];
   }
  }
- if(row[@"inserts"]||(!voice.sampler&&!voice.isReturn)){
+ if(row[@"inserts"]||instrument){
   replay=restoreInstrument;[inverse removeObjectForKey:@"row"];
   // Serialize once before removal. A component may return mutable ClassInfo.
   // Charge the actual retained size and release all live plug-in objects.
-  require(voice.sampler||voice.isReturn||[row[@"state"] isKindOfClass:NSDictionary.class],@"Invalid instrument snapshot");
+  require(!instrument||[row[@"state"] isKindOfClass:NSDictionary.class],@"Invalid instrument snapshot");
   archive=[NSPropertyListSerialization dataWithPropertyList:row format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
   require(archive.length,@"Cannot retain instrument snapshot");
   inverse[@"archive"]=archive;

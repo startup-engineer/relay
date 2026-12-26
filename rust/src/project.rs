@@ -30,6 +30,7 @@ pub struct Pattern {
 
 #[derive(Clone, Debug)]
 pub enum Device {
+    Midi,
     Return,
     Instrument,
     Sample {

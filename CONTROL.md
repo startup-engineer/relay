@@ -587,6 +587,7 @@ Audio uses the same revision checks, track arms, transport, audition loop and ta
 
 | CLI | Behavior |
 | --- | --- |
+| `midi-add REV` | Insert and select a silent MIDI track with no plug-in. Arm, record, edit or remove it like an instrument track. The project uses version 10 while these tracks exist. |
 | `audio-add REV` | Insert a region-only audio lane, initially External with Auto monitoring. Read the new selected ID. The document uses kind `sample`, source `relay:audio` and explicit region sources. |
 | `audio-input REV '{"enabled":true}'` | Explicitly enable the default input, requesting macOS permission if needed. Use false to close it. When an operation token is returned, wait for completion. |
 | `audio-route TRACK REV '{"source":"external","monitor":"auto"}'` | Route a sampler or audio lane. Sources are `external` (first pair), `left`, `right`, `resample` (master) or `midi` (sampler only). Monitor is `in`, `auto` or `off`. Resample requires Off. MIDI requires Auto. Read back `input`, `monitor` and `audioLane` on the track. |
