@@ -401,7 +401,7 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
  }
  NSArray *files=@[@"region-warp",@"regions-place",@"regions-import",@"project-new",@"project-open",@"project-save",@"project-save-as",@"track-add"];
  if(headless)files=[files arrayByAddingObject:@"render"];
- NSArray *edits=@[@"midi-add",@"audio-add",@"audio-route",@"audio-input",@"record-mode",@"record-start",@"record-stop",@"record-cancel",@"record-commit",@"track-arm",@"automation-edit",@"automation-reset",@"return-add",@"device-edit",@"range-select",@"range-clear",@"range-preview",@"range-duplicate",@"loop-set",@"range-loop",@"project-undo",@"project-redo",@"midi-edit",@"midi-undo",@"colors-set",@"colors-undo",@"regions-edit",@"regions-undo",@"track-rename",@"track-remove",@"track-move",@"track-mix",@"send-set",@"sampler-set",@"sampler-preview"];
+ NSArray *edits=@[@"midi-add",@"audio-add",@"audio-route",@"audio-input",@"record-mode",@"record-start",@"record-stop",@"record-cancel",@"record-commit",@"track-arm",@"automation-edit",@"automation-reset",@"return-add",@"device-edit",@"selection-set",@"range-select",@"range-clear",@"range-preview",@"range-duplicate",@"loop-set",@"range-loop",@"project-undo",@"project-redo",@"midi-edit",@"midi-undo",@"colors-set",@"colors-undo",@"regions-edit",@"regions-undo",@"track-rename",@"track-remove",@"track-move",@"track-mix",@"send-set",@"sampler-set",@"sampler-preview"];
  NSArray *legacy=@[@"status",@"tracks",@"seek",@"play",@"pause",@"stop",@"tempo",@"panic",@"select",@"clip",@"clip-set",@"clip-double",
                    @"list",@"get",@"set",@"save",@"restore",@"capture",@"quit"];
  if([op isEqual:@"commands"]){
@@ -424,7 +424,7 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
              @"device-edit":@[@"track",@"action",@"device?",@"name?",@"type?",@"subtype?",@"manufacturer?",@"index?",@"bypass?",@"id?",@"value?"],
              @"control-state":@[],@"resources":@[],@"region-warp":@[@"track",@"region",@"enabled?",@"bars?",@"bpm?",@"mode?",@"markers?"],
              @"regions-place":@[@"track",@"path",@"startFrame",@"sourceOffsetFrames?",@"lengthFrames?",@"id?",@"name?"],
-             @"range-state":@[],@"range-select":@[@"tracks",@"startTick",@"endTick",@"gridTicks?"],
+             @"selection-set":@[@"selectionId",@"track?",@"tick?",@"clips?",@"all?"],@"range-state":@[],@"range-select":@[@"tracks",@"startTick",@"endTick",@"gridTicks?"],
              @"loop-set":@[@"loopId",@"enabled",@"startTick?",@"endTick?"],
              @"range-loop":@[@"selectionId",@"enabled"],@"range-duplicate":@[@"selectionId",@"destinationTick?"],@"range-preview":@[@"selectionId",@"destinationTick?"],@"range-clear":@[@"selectionId"],
              @"project-undo":@[],@"project-redo":@[],
@@ -524,6 +524,7 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
  }
  if([op isEqual:@"device-edit"])return deviceCommand(q,client);
  if([files containsObject:op])return fileCommand(q,client);
+ if([op isEqual:@"selection-set"]){setSelection(q);return rangeState();}
  if([op hasPrefix:@"range-"]||[op isEqual:@"loop-set"])return rangeCommand(q,client);
  if([op hasSuffix:@"-undo"]||[op isEqual:@"project-redo"]){
   checkFields(q,@[]);

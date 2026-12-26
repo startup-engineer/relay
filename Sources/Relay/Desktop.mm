@@ -261,6 +261,7 @@ static void presentAutomation(NSDictionary *q);
 #include "DeviceUI.mm"
 #include "EditCommands.mm"
 #include "Navigation.mm"
+#include "SelectionKeys.mm"
 static void redrawTheme(NSView *view){
  if([view isKindOfClass:RelayLabel.class]){
   RelayLabel *field=(RelayLabel*)view;
@@ -568,7 +569,7 @@ static void redrawTheme(NSView *view){
 // The window can receive Escape before the Edit menu. Reserve the button's
 // Panic shortcut for the case where there is no range or loop to dismiss.
 -(BOOL)performKeyEquivalent:(NSEvent*)event{
- if((rangeSelection||activeLoop()||rangePreview)&&[event.charactersIgnoringModifiers isEqual:@"\033"]&&
+ if((hasSelection()||activeLoop()||rangePreview)&&[event.charactersIgnoringModifiers isEqual:@"\033"]&&
     !(event.modifierFlags&(NSEventModifierFlagCommand|NSEventModifierFlagOption|NSEventModifierFlagControl|NSEventModifierFlagShift))){
   if(self.attachedSheet||[self.firstResponder isKindOfClass:NSText.class])return NO;
   if(!event.isARepeat)performRangeAction(@"clear");
@@ -578,7 +579,7 @@ static void redrawTheme(NSView *view){
 }
 -(void)sendEvent:(NSEvent*)event{
  if(event.type==NSEventTypeLeftMouseDown||event.type==NSEventTypeRightMouseDown)editFocus={};
- if(event.type==NSEventTypeKeyDown&&(handleEditKey(event)||handleNavigationKey(event)))return;
+ if(event.type==NSEventTypeKeyDown&&(handleSelectionKey(event)||handleEditKey(event)||handleNavigationKey(event)))return;
  if(!motions.empty()&&(event.type==NSEventTypeLeftMouseDown||event.type==NSEventTypeLeftMouseDragged||
                        event.type==NSEventTypeScrollWheel||event.type==NSEventTypeMagnify)){
   auto point=[self.contentView convertPoint:event.locationInWindow fromView:nil];

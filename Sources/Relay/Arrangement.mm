@@ -277,6 +277,7 @@ static bool interpolatingScale=false;
 -(void)dragRange:(NSEvent*)event;
 -(void)finishRange:(NSEvent*)event;
 -(void)syncRange;
+-(void)drawClipSet;
 -(void)cancelRange;
 @end
 static void drawRangeRuler(Timeline view,CGFloat width);
@@ -412,8 +413,8 @@ static void drawRangeRuler(Timeline view,CGFloat width);
    [self paintPage:scale at:tick];CGContextRestoreGState(ctx);
   }
  }
- [self drawRegionSelection];
- [self drawMidiSelection];
+ if(selectedClips.count)[self drawClipSet];
+ else{[self drawRegionSelection];[self drawMidiSelection];}
 }
 -(void)paintPage:(CGFloat)scale at:(double)tick{
  auto &v=*engine.voices[_index];

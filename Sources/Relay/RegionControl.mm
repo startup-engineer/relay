@@ -68,7 +68,7 @@ static void applyRegionEdit(NSMutableArray *rows,NSDictionary *edit,NSDictionary
  [rows addObject:r];
 }
 static void selectRegion(NSDictionary *selection){
- clearRange();
+ clearRange();selectionToken=NSUUID.UUID.UUIDString;
  clipCue=selection?ClipCue{ClipCue::Region,selection[@"track"],selection[@"region"]}:ClipCue{};
  if(regionSelection==selection||[regionSelection isEqual:selection])return;
  for(TrackStrip *strip in scroll.rows){
@@ -185,6 +185,7 @@ static void commitRegions(NSDictionary *header,NSDictionary *changes,HistoryEdit
  }
  NSMutableArray *assets=[NSMutableArray array];
  for(RegionSources *sources in inverseSources.allValues)[assets addObjectsFromArray:sources.allValues];
+ if(selectedClips.count)clearRange();
  history.commit(context,tempo?@"tempo":@"regions",entry,tempo?@"Updated tempo and warped audio":@"Updated audio regions",[](HistoryEdit e){editRegions(nil,e);},assets);
 }
 

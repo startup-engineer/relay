@@ -185,6 +185,7 @@ Use stable track IDs from `project` and absolute integer ticks (960 per quarter 
 | CLI | Behavior |
 | --- | --- |
 | `range-state` | Read revision and rangeSelection (null when absent). Also available from project and ui state. |
+| `selection-set REV PATCH` | Read `range-state.selection` and include its `selectionId`. Set `track` and `tick` for insertion, `all:true` for all placed clips, or `clips:[{"track":"…","lane":"audio","id":"…"}]` for a set of audio and/or midi placements. An empty array clears it. |
 | `range-select REV PATCH` | Supply `{"tracks":["track-id"],"startTick":0,"endTick":3840,"gridTicks":240}`. Both ends snap to the optional grid, default 0 for exact timing. |
 | `range-preview REV PATCH` | Supply `{"selectionId":"…","destinationTick":3840}`. Destination defaults to the selection end. Returns destination bounds and proposed copy IDs keyed by track. |
 | `range-duplicate REV PATCH` | Same patch as preview. Commit all selected lanes together, return the copy IDs and select the destination with a fresh token. |

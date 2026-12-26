@@ -244,3 +244,8 @@ Projects store normalized boundaries, first key and the Source switch. Older sam
 See the [test bench](tests/README.md) for regression coverage, repeatable before/after benchmarks and hardware checks. Click the small MIDI input square beside the tempo or use **View → Diagnostics** (⌘I) to see connected MIDI inputs, selected track note counts, audio settings, DSP and overruns. The square flashes for incoming MIDI channel messages. The DSP indicator shows callback work divided by available buffer time, averaged over about 250 ms. The overrun counter counts callbacks whose measured work exceeded their buffer duration since launch. Device underruns and scheduling delays can occur independently. The render object in `./relay status` also includes the lifetime peak percentage, recent buffer size and callback errors.
 
 Desktop sample import and project sample decoding run in the background. A project installs only after every sample is ready. Editing or saving the previous session during a pending project load invalidates that load. Individual AU imports use the same worker and revision guard. Graph publication and plug-in editors stay on the main thread.
+
+Click a gap to set an insertion point without seeking or changing the MIDI input destination.
+Arrows move by track or grid step. Shift-click or Shift-arrows extend a time selection.
+Drag from a gap or Shift-drag across occupied tracks. Command-click toggles individual clips.
+Command-A selects all placed clips. Space starts at the point or earliest selected clip.

@@ -21,25 +21,59 @@ static void refreshRangeUI(){
  auto range=rangePreview?:rangeSelection;
  rangeTracks=range?[NSSet setWithArray:range[@"tracks"]]:nil;
  ruler.needsDisplay=YES;
- for(TrackStrip *strip in scroll.rows)[strip.wave syncRange];
+ static NSDictionary *previous;
+ for(TrackStrip *strip in scroll.rows){
+  auto wave=strip.wave;
+  [wave syncRange];
+  if(previous!=selectedLanes&&wave.index<engine.voices.size()){
+   NSString *key=engine.project.tracks[wave.index][@"id"];
+   if(previous[key]||selectedLanes[key])wave.needsDisplay=YES;
+  }
+ }
+ previous=selectedLanes;
 }
 
 @implementation ClipLane (RangeEditing)
+-(void)drawClipSet{
+ auto row=engine.project.tracks[_index];
+ NSDictionary *lanes=selectedLanes[row[@"id"]];
+ BeatClock clock{[engine.project.arrangement[@"sampleRate"] doubleValue],double(engine.project.bpm)};
+ double scale=NSWidth(self.bounds)/_duration;
+ [ink(RelayStyle::Accent)setFill];
+ for(NSString *lane in lanes){
+  bool audio=[lane isEqual:@"audio"];
+  NSRect rect=audio?NSMakeRect(0,0,0,laneHeight(_index)):[self midiBand];
+  for(NSDictionary *part in laneParts(row,lane)){
+   if(![lanes[lane] containsObject:part[@"id"]])continue;
+   double start=audio?clock.tick([part[@"startFrame"] unsignedLongLongValue]):[part[@"startTick"] doubleValue];
+   if(start>=_first+_duration)break;
+   double length=audio?clock.tick([part[@"lengthFrames"] unsignedLongLongValue]):midiDurationTicks(part);
+   if(start+length<=_first)continue;
+   rect.origin.x=(start-_first)*scale;rect.size.width=length*scale;
+   NSFrameRectWithWidth(rect,1);
+  }
+ }
+}
 -(void)cancelRange{rangeDown=nil;}
 -(void)syncRange{
  NSDictionary *range=rangePreview?:rangeSelection;
- if(!range&&!rangeTint)return;
+ if(!range&&!rangeTint&&!insertion)return;
  NSRect box=NSZeroRect;
  if(range&&_index<engine.voices.size()&&[rangeTracks containsObject:engine.project.tracks[_index][@"id"]])
   box=rangeBox(range,{_first,_duration},NSWidth(self.bounds));
+ if(!range&&insertion&&_index<engine.voices.size()&&[insertion[@"track"] isEqual:engine.project.tracks[_index][@"id"]]){
+  double x=([insertion[@"tick"] doubleValue]-_first)/_duration;
+  if(x>=0&&x<=1)box=NSMakeRect(floor(x*NSWidth(self.bounds)),0,1,Layout::row);
+ }
  if(NSIsEmptyRect(box)){if(rangeTint&&!rangeTint.hidden)rangeTint.hidden=YES;return;}
  // A non-interactive layer above the cached tiles moves without repainting PCM.
  if(!rangeTint){
   rangeTint=[[Playhead alloc]initWithFrame:box];
   rangeTint.wantsLayer=YES;
-  rangeTint.layer.backgroundColor=[ink(RelayStyle::Accent) colorWithAlphaComponent:.21].CGColor;
+  rangeTint.layer.backgroundColor=ink(RelayStyle::Accent).CGColor;
   [self addSubview:rangeTint];
  }
+ rangeTint.alphaValue=range?.21:1;
  if(!NSEqualRects(rangeTint.frame,box))rangeTint.frame=box;
  if(rangeTint.hidden)rangeTint.hidden=NO;
 }
@@ -49,19 +83,30 @@ static void refreshRangeUI(){
   // Only defer a plain click in empty space. Existing clip drags and edge
   // trims retain their original mouse-down behavior.
   NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
+  if(event.modifierFlags&NSEventModifierFlagCommand){
+   unsigned frame;int edge;
+   auto midi=[self midiPart:p],audio=[self hitRegion:p frame:&frame edge:&edge];
+   if(midi||audio){
+    auto ref=clipRef(engine.project.tracks[_index][@"id"],midi?@"midi":@"audio",(midi?:audio)[@"id"]);
+    NSMutableArray *refs=[currentClips() mutableCopy];
+    if([refs containsObject:ref])[refs removeObject:ref];else [refs addObject:ref];
+    @try{selectClips(refs);}@catch(NSException *e){showIssue(e.reason);}
+    return YES;
+   }
+  }
   auto &voice=*engine.voices[_index];
   if((voice.regions.active||voice.playing)&&p.y<laneHeight(_index)){
    unsigned frame;int edge;
    if(hitsSource(voice,_first+p.x*_duration/NSWidth(self.bounds))||[self hitRegion:p frame:&frame edge:&edge])return NO;
   }else if([self midiPart:p])return NO;
  }
- rangeDown=event;dragRevision=documentRevision;rangeToken=rangeSelection[@"selectionId"];
+ rangeDown=event;dragRevision=documentRevision;rangeToken=selectionToken;
  auto x=[self convertPoint:event.locationInWindow fromView:nil].x;
  rangeAnchor=uint64_t(llround(_first+std::clamp(x/NSWidth(self.bounds),0.,1.)*_duration));
  return YES;
 }
 -(void)dragRange:(NSEvent*)event{
- if(dragRevision!=documentRevision||rangeToken!=rangeSelection[@"selectionId"]||
+ if(dragRevision!=documentRevision||rangeToken!=selectionToken||
     _index>=scroll.rows.count||scroll.rows[_index].wave!=self){
   rangeDown=nil;rangePreview=nil;refreshRangeUI();
   showIssue(@"Arrangement changed. Select the range again.");return;
@@ -87,7 +132,12 @@ static void refreshRangeUI(){
  NSEvent *click=rangeDown;rangeDown=nil;
  NSDictionary *draft=rangePreview;rangePreview=nil;
  if(!draft){
-  if(!(click.modifierFlags&NSEventModifierFlagShift))[self selectAt:click];
+  @try{
+   unsigned grid=click.modifierFlags&NSEventModifierFlagCommand?0:240;
+   auto point=pointAt(engine.project.tracks[_index][@"id"],BeatClock::snap(rangeAnchor,grid));
+   if(click.modifierFlags&NSEventModifierFlagShift)extendTo(point);
+   else selectPoint(point);
+  }@catch(NSException *e){showIssue(e.reason);}
   return;
  }
  @try{
@@ -116,7 +166,7 @@ static bool validateRangeItem(NSMenuItem *item){
  if(rangePreview)return [item.representedObject isEqual:@"clear"];
  if(fileOperationPending())return false;
  if(loop)return !isRecording();
- return rangeSelection||activeLoop();
+ return hasSelection()||activeLoop();
 }
 static void performRangeAction(NSString *action){
  if(rangePreview&&[action isEqual:@"clear"]){

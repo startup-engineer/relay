@@ -68,6 +68,7 @@ static void commitRange(NSDictionary *changes,HistoryEdit edit={},bool take=fals
   [scroll.rows[lane.index] wave].needsDisplay=YES;
  }
  if(clipCue.track&&changes[clipCue.track]&&!clipCue.frame())clipCue={};
+ if(selectedClips.count)clearRange();
  if(take){
   size_t bytes=0;
   for(NSDictionary *patch in inverse.allValues){
