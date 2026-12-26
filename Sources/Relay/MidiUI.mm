@@ -53,7 +53,7 @@ static NSDictionary *duplicateMidi(NSDictionary *part,NSArray *parts){
  focusEdit(EditFocus::Midi,_index,part[@"id"]);
 }
 -(BOOL)beginMidi:(NSEvent*)event{
- midiDrag=nil;midiDestination=nil;
+ midiDrag=nil;midiDestination=nil;copyDrag=NO;
  NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
  NSDictionary *part=[self midiPart:p];
  if(!part)return NO;
@@ -69,6 +69,7 @@ static NSDictionary *duplicateMidi(NSDictionary *part,NSArray *parts){
 -(void)dragMidi:(NSEvent*)event{
  double dx=[self convertPoint:event.locationInWindow fromView:nil].x-midiDown;
  if(!midiDestination&&fabs(dx)<2)return;
+ copyDrag=!midiResize&&(event.modifierFlags&NSEventModifierFlagOption);
  ruler.following=NO;
  double start=[midiDrag[@"startTick"] doubleValue];
  double dest=start+dx*_duration/NSWidth(self.bounds)+(midiResize?midiDurationTicks(midiDrag):0);
@@ -80,7 +81,10 @@ static NSDictionary *duplicateMidi(NSDictionary *part,NSArray *parts){
 -(void)finishMidi{
  if(midiDestination&&_index<engine.voices.size()){
   NSString *track=engine.project.tracks[_index][@"id"];
-  if(midiResize){
+  if(copyDrag){
+   @try{transferClip(track,midiDestination.unsignedLongLongValue,false,true,dragRevision);}
+   @catch(NSException *e){showIssue(e.reason);}
+  }else if(midiResize){
    if(midiDestination.unsignedLongLongValue!=midiDurationTicks(midiDrag))
     submitMidiEdit(@{@"track":track,@"action":@"update",@"id":midiDrag[@"id"],@"durationTicks":midiDestination},dragRevision);
   }else if(![midiDestination isEqual:midiDrag[@"startTick"]])

@@ -856,6 +856,51 @@ static void checkRangeCommit(NSString *dir,NSString *sample){
   if(i<2||i==5){checkPlayer(first,redo);checkPlayer(second,redo);}
  }
  assert(first.regions.spans[1].asset==asset);
+ // Exercise clipboard operations after the original external file disappeared.
+ auto action=[](NSString *name){
+  return [@{@"op":@"arrangement-edit",@"revision":projectRevision(),@"selectionId":selectionToken,@"action":name} mutableCopy];
+ };
+ rangeGesture(@[@"x",@"y"],0,7680,0);
+ auto copied=success(action(@"copy"));
+ assert(documentRevision==rev);
+ auto cut=success(action(@"cut"));
+ assert(!first.regions.sources&&![engine.project.tracks[0][@"regions"] count]&&!engine.project.tracks[1][@"clip"]);
+ assert([engine.project.tracks[2] isEqual:current.tracks[2]]&&documentRevision==rev+1);
+ NSMutableDictionary *paste=action(@"paste");
+ paste[@"clipboardId"]=copied[@"clipboardId"];
+ rejected(paste,@"conflict");
+ paste[@"clipboardId"]=cut[@"clipboardId"];
+ NSMutableDictionary *impossible=[paste mutableCopy];
+ [impossible addEntriesFromDictionary:@{@"track":@"untouched",@"tick":@0}];
+ auto empty=engine.project.document;
+ rejected(impossible,@"invalid_request");
+ assert([empty isEqual:engine.project.document]&&documentRevision==rev+1);
+ success(paste);
+ assert(first.regions.spans[0].asset==asset&&second.regions.spans[0].asset==asset);
+ assert(selectedClips.count==8&&history.undo.count==3);
+ replayEdit(false);replayEdit(false);
+ assert([engine.project.document isEqual:after]);
+ selectPoint(pointAt(@"x",10));
+ success(action(@"split"));
+ NSArray *pieces=engine.project.tracks[0][@"regions"];
+ assert(pieces.count==3&&[pieces[1][@"sourceOffsetFrames"] intValue]==242);
+ assert([engine.project.tracks[0][@"clip"][@"placements"] count]==3);
+ replayEdit(false);assert([engine.project.document isEqual:after]);
+ rangeGesture(@[@"x",@"y"],4,10,0);
+ success(action(@"delete"));
+ assert([engine.project.tracks[0][@"regions"][1][@"startFrame"] intValue]==250);
+ replayEdit(false);assert([engine.project.document isEqual:after]);
+ selectPoint(pointAt(@"x",7680));
+ success(action(@"new-midi"));
+ assert([engine.project.tracks[0][@"clip"][@"placements"] count]==3);
+ replayEdit(false);assert([engine.project.document isEqual:after]);
+ auto gate=@{@"tick":@40,@"duration":@90,@"key":@60,@"velocity":@100};
+ auto mid=@{@"startTick":@0,@"bars":@1,@"notes":@[gate]};
+ auto right=ArrangementEdit::slice(mid,false,80,160,true);
+ assert([right[@"notes"][0][@"tick"] intValue]==0&&[right[@"notes"][0][@"duration"] intValue]==50);
+ auto repeated=@{@"startFrame":@50,@"lengthFrames":@900,@"repeatFrames":@120,@"phaseFrames":@95};
+ assert([ArrangementEdit::slice(repeated,true,105,200,true)[@"phaseFrames"] intValue]==30);
+ puts("PASS: guarded clipboard, multi-lane cut + paste, audio source recovery, slice phase, MIDI gates and undo");
  puts("PASS: atomic mixed range, late failure, busy rollback, immutable history, superseded MIDI and shared audio");
 }
 

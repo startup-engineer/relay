@@ -62,6 +62,16 @@ static void checkEditKeys(){
  assert([result[@"selection"][@"clips"] isEqual:q[@"clips"]]&&clipCue.frame()==12000);
  assert([desktopCommand(q)[@"code"] isEqual:@"conflict"]&&documentRevision==version&&[engine.project.selected isEqual:route]);
  click(lane,NSWidth(lane.bounds)*.20,20);
+ auto previous=history.undo.count;
+ [(RelayProjectWindow*)mainWindow copy:nil];
+ assert(ArrangementEdit::clipboard.items.size()==1&&history.undo.count==previous);
+ selectPoint(pointAt(track,1920));
+ [(RelayProjectWindow*)mainWindow paste:nil];
+ assert([engine.project.tracks[0][@"regions"] count]==2&&history.undo.count==previous+1);
+ [mainWindow sendEvent:key(@"\uf703")];
+ assert([engine.project.tracks[0][@"regions"][1][@"startFrame"] intValue]==54000);
+ [studio undoArrangement:nil];[studio undoArrangement:nil];
+ click(lane,NSWidth(lane.bounds)*.20,20);
  auto audioCue=clipCue.frame();
  [mainWindow sendEvent:key(@"z")];
  assert(ruler.first==480&&ruler.duration==960&&clipCue.frame()==audioCue);
