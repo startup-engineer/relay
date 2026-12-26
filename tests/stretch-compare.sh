@@ -1,8 +1,8 @@
 #!/bin/bash
 # Optional local bench. External stretch engines never enter the desktop build.
 set -euo pipefail
-if [ "$#" -ne 4 ]; then
-  echo "usage: SIGNALSMITH_STRETCH=DIR SIGNALSMITH_LINEAR=DIR $0 NEW_OUTPUT_DIR DRUMS CHORDS VOCAL" >&2
+if [ "$#" -ne 4 ] && ! { [ "$#" -eq 5 ] && [ "$5" = --extreme ]; }; then
+  echo "usage: SIGNALSMITH_STRETCH=DIR SIGNALSMITH_LINEAR=DIR $0 NEW_OUTPUT_DIR {DRUMS CHORDS VOCAL | VOCAL CHORDS STRINGS --extreme}" >&2
   exit 2
 fi
 : "${SIGNALSMITH_STRETCH:?Specify the Signalsmith Stretch checkout}"

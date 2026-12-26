@@ -122,7 +122,8 @@ void measure(FILE *report,NSString *name,unsigned bpm,NSString *engine,const PCM
   for(unsigned i=0;i<16;++i){
    unsigned at=std::lround(double(std::lround((i+.5)*n/16))*m/n);
    unsigned maxAt=at;
-   for(unsigned j=at-hz/12;j<=at+hz/12;j++)
+   unsigned radius=std::min(hz/12,m/34);
+   for(unsigned j=at-radius;j<=at+radius;j++)
     if(std::abs(audio[2*j])>std::abs(audio[2*maxAt]))maxAt=j;
    require(std::abs(audio[2*maxAt])>1e-4,@"Missing attack");
    jitter+=std::abs(double(maxAt)-at);
@@ -133,13 +134,22 @@ void measure(FILE *report,NSString *name,unsigned bpm,NSString *engine,const PCM
  }else fprintf(report,",,\n");
 }
 
-void compare(NSString *path,NSString *name,NSString *mode,unsigned beats,NSString *dir,FILE *report,bool probe=false){
+void compare(NSString *path,NSString *name,NSString *mode,unsigned beats,NSString *dir,FILE *report,bool probe=false,unsigned originalBpm=0){
  auto source=decodeSample(path,hz);
  unsigned n=source.frames();
  require(n>hz&&n<30*hz,@"Expected a short test loop");
  if(!probe)save([dir stringByAppendingPathComponent:[name stringByAppendingString:@"-original.wav"]],source.pcm);
- unsigned ticks=beats*BeatClock::ppq;
- for(unsigned bpm:{120,145}){
+ // A duration multiple changes the marker tick span while keeping the
+ // project BPM integral, including for e.g. 134 BPM at quarter speed.
+ std::vector<unsigned> targets=originalBpm?std::vector<unsigned>{50,200,400}:std::vector<unsigned>{120,145};
+ unsigned originalTicks=beats*BeatClock::ppq;
+ if(originalBpm){
+  auto expected=BeatClock{hz,double(originalBpm)}.frame(originalTicks);
+  require(std::abs(double(n)-expected)<=2,@"Expected exactly eight beats for the extreme fixture");
+ }
+ for(unsigned target:targets){
+  unsigned bpm=originalBpm?:target;
+  unsigned ticks=originalBpm?originalTicks*target/100:originalTicks;
   unsigned m=BeatClock{hz,double(bpm)}.frame(ticks);
   auto spec=@{@"id":NSUUID.UUID.UUIDString,@"sourceFrames":@(n),@"sourceOffsetFrames":@0,
               @"mode":mode,@"renderFrames":@(m),@"ticks":@(ticks),
@@ -155,8 +165,8 @@ void compare(NSString *path,NSString *name,NSString *mode,unsigned beats,NSStrin
    require(pcm.size()==2*m&&std::all_of(pcm.begin(),pcm.end(),[](float x){return std::isfinite(x);}),@"Invalid render");
    if(pass)times[which].push_back(ms);
    else{
-    auto key=[NSString stringWithFormat:@"%@-%u-%@.wav",name,bpm,engines[which]];
-    measure(report,name,bpm,engines[which],pcm,n);
+    auto key=[NSString stringWithFormat:@"%@-%u-%@.wav",name,target,engines[which]];
+    measure(report,name,target,engines[which],pcm,n);
     if(!probe)save([dir stringByAppendingPathComponent:key],pcm);
    }
   }}
@@ -165,7 +175,7 @@ void compare(NSString *path,NSString *name,NSString *mode,unsigned beats,NSStrin
    auto &v=times[e];
    std::sort(v.begin(),v.end());
    double median=(v[2]+v[3])/2;
-   printf("%s,%u,%s,%u,%u,%.3f,%.3f,%.3f,%.1f\n",name.UTF8String,bpm,[engines[e] UTF8String],n,m,v.front(),median,v.back(),1000.*m/hz/median);
+   printf("%s,%u,%s,%u,%u,%.3f,%.3f,%.3f,%.1f\n",name.UTF8String,target,[engines[e] UTF8String],n,m,v.front(),median,v.back(),1000.*m/hz/median);
   }
   fflush(stdout);
  }
@@ -173,15 +183,23 @@ void compare(NSString *path,NSString *name,NSString *mode,unsigned beats,NSStrin
 }
 
 int main(int argc,char **argv){@autoreleasepool{
- if(argc!=5){fprintf(stderr,"Usage: stretch-compare OUTPUT_DIR DRUMS CHORDS VOCAL\n");return 2;}
+ bool extreme=argc==6&&!strcmp(argv[5],"--extreme");
+ if(!extreme&&argc!=5){fprintf(stderr,"Usage: stretch-compare OUTPUT_DIR DRUMS CHORDS VOCAL or VOCAL CHORDS STRINGS --extreme\n");return 2;}
  FILE *report=fopen([@(argv[1]) stringByAppendingPathComponent:@"quality.csv"].fileSystemRepresentation,"wx");
  if(!report){perror("Create quality.csv in fresh destination");return 1;}
  @try{
-  fprintf(report,"fixture,bpm,engine,peak_dbfs,rms_dbfs,tone_hz,mean_abs_peak_error_ms,energy_within_2ms_of_peak_pct\n");
-  puts("fixture,bpm,engine,in_frames,out_frames,min_ms,median_ms,max_ms,realtime_x");
-  compare(@(argv[2]),@"drums",@"beats",16,@(argv[1]),report);
-  compare(@(argv[3]),@"chords",@"stretch",8,@(argv[1]),report);
-  compare(@(argv[4]),@"vocal",@"stretch",32,@(argv[1]),report);
+  const char *axis=extreme?"duration_percent":"bpm";
+  fprintf(report,"fixture,%s,engine,peak_dbfs,rms_dbfs,tone_hz,mean_abs_peak_error_ms,energy_within_2ms_of_peak_pct\n",axis);
+  printf("fixture,%s,engine,in_frames,out_frames,min_ms,median_ms,max_ms,realtime_x\n",axis);
+  if(extreme){
+   compare(@(argv[2]),@"vocal",@"stretch",8,@(argv[1]),report,false,134);
+   compare(@(argv[3]),@"chords",@"stretch",8,@(argv[1]),report,false,130);
+   compare(@(argv[4]),@"strings",@"stretch",8,@(argv[1]),report,false,120);
+  }else{
+   compare(@(argv[2]),@"drums",@"beats",16,@(argv[1]),report);
+   compare(@(argv[3]),@"chords",@"stretch",8,@(argv[1]),report);
+   compare(@(argv[4]),@"vocal",@"stretch",32,@(argv[1]),report);
+  }
   unsigned n=std::lround(8.*60*hz/134);
   for(NSString *name in @[@"tone",@"impulse"]){
    PCM probe(2*n);
@@ -194,7 +212,7 @@ int main(int argc,char **argv){@autoreleasepool{
    }
    auto path=[@(argv[1]) stringByAppendingPathComponent:[name stringByAppendingString:@"-probe.wav"]];
    save(path,probe);
-   compare(path,name,tone?@"stretch":@"beats",8,@(argv[1]),report,true);
+   compare(path,name,tone?@"stretch":@"beats",8,@(argv[1]),report,true,extreme?134:0);
   }
   require(!fclose(report),@"Complete quality report");
  }@catch(NSException *e){fprintf(stderr,"%s\n",e.reason.UTF8String);return 1;}
