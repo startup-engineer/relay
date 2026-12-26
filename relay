@@ -20,6 +20,7 @@ session = "default"
 arguments = {
     "commands": "", "resources": "", "control-state": "", "project": "", "track": "track", "operation": "operation",
     "return-add": "revision name", "render": "path startTick endTick revision",
+    "render-check": "startTick endTick",
     "effects": "", "device": "track device patch", "device-edit": "track revision patch",
     "range-state": "", "range-select": "revision patch",
     "loop-set": "revision patch", "range-loop": "revision patch", "range-duplicate": "revision patch", "range-preview": "revision patch", "range-clear": "revision selectionId",
@@ -129,6 +130,8 @@ def command(op, args):
     if (op in ("record-start", "record-commit") and len(args) == 1) or (op == "device" and len(args) == 2) or (op == "automation-targets" and len(args) == 1):
         args = [*args, "{}"]
     fields = ["path", "revision"] if op == "render" and len(args) == 2 else arguments[op].split()
+    if op == "render-check" and not args:
+        fields = []
     if len(args) != len(fields):
         raise ValueError(f"Usage: relay {op} {arguments[op].upper()}".rstrip())
     q = dict(zip(fields, args), op=op)
@@ -262,6 +265,7 @@ def run(op, args, client=None):
         print("relay [--session NAME] [--client ID] COMMAND ...  (defaults to RELAY_SESSION and RELAY_CLIENT)")
         print("relay sessions / session-create NAME [--desktop] / --session NAME session-close")
         print("relay open|offline|probe PLUGIN / plugins / list [filter] / request JSON / wait ID")
+        print("relay render-check   (entire song)")
         print("relay render PATH REVISION   (entire song)")
         for name, fields in arguments.items():
             option = " [--discard]" if name in ("project-new", "project-open", "regions-import") else ""

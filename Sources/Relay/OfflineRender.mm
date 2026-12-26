@@ -5,6 +5,43 @@
 // for every pass, sharing the session's immutable media and compiled edits.
 // No device callback runs here. The MIDI router is idle and has no sources.
 namespace Offline {
+// The graph runs from zero even for a late range. Only the requested
+// frames consume WAV bytes. Keep 4 KiB clear for the RIFF header.
+constexpr unsigned frameBytes=2*sizeof(float);
+constexpr uint64_t maxWavFrames=(UINT32_MAX-4096ull-1)/frameBytes;
+static NSDictionary *limits(){
+ return @{@"maxEndSeconds":@(MediaLimits::arrangementSeconds),@"maxWavFrames":@(maxWavFrames),
+          @"bytesPerFrame":@(frameBytes),@"requiresHeadless":@YES};
+}
+
+// Resolve the exact range once on the control thread. A song can end
+// between two ticks. Only explicit tick ranges round the end to the grid.
+struct Range {
+ BeatClock clock;
+ uint64_t startTick,endTick,begin,end,maxEnd;
+ bool wavLimited;
+ Range(BeatClock c,uint64_t start,SongEnd stop):
+  clock(c),startTick(start),endTick(stop.tick),begin(c.frame(start)),end(stop.frame){
+  auto horizon=c.frame(uint64_t(c.bpm)*BeatClock::ppq*MediaLimits::arrangementSeconds/60);
+  wavLimited=begin+maxWavFrames<horizon;
+  maxEnd=std::min(horizon,begin+maxWavFrames);
+ }
+ uint64_t maxEndTick()const{return clock.lower(maxEnd+1)-1;}
+ NSString *limit()const{return wavLimited?@"wav_capacity":@"render_horizon";}
+ NSString *failure()const{
+  if(!end)return @"empty_song";
+  if(end<=begin||clock.lower(end)!=endTick)return @"invalid_range";
+  return end>maxEnd?limit():nil;
+ }
+ NSDictionary *describe(NSString *revision)const{
+  auto code=failure();
+  return @{@"revision":revision,@"sampleRate":@(clock.rate),@"bpm":@(clock.bpm),
+           @"startTick":@(startTick),@"endTick":@(endTick),@"startFrame":@(begin),@"endFrame":@(end),
+           @"maxEndFrame":@(maxEnd),@"maxEndTick":@(maxEndTick()),@"limit":limit(),
+           @"fits":@(!code),@"reason":code?:NSNull.null};
+ }
+};
+
 // AU preset restoration can finish asynchronously. Observe the staged units together
 // before computing compensation. Require a quiet interval after the last
 // latency notification. A later change during the pass invalidates the file.
@@ -118,7 +155,7 @@ static float write(Engine &mix,AudioFileID file,uint64_t begin,uint64_t end){
    interleaved[samples++]=ch[i];
   }
   UInt32 bytes=samples*sizeof(float);
-  check(AudioFileWriteBytes(file,false,(frame+first-begin)*8,&bytes,interleaved),@"Write WAV");
+  check(AudioFileWriteBytes(file,false,(frame+first-begin)*frameBytes,&bytes,interleaved),@"Write WAV");
   require(bytes==samples*sizeof(float),@"Short WAV write");
  }
  streams.verify();
@@ -126,24 +163,19 @@ static float write(Engine &mix,AudioFileID file,uint64_t begin,uint64_t end){
 }
 }
 
-static NSDictionary *offlineRender(NSString *path,int64_t startTick,int64_t endTick,uint64_t exactEndFrame=0){
+static NSDictionary *offlineRender(NSString *path,Offline::Range range){
+ require(!range.failure(),@"Invalid render range");
+ auto begin=range.begin,end=range.end;
  require(!output&&!engine.transport.running()&&!engine.capture&&!engine.audioPass,@"Render requires an idle headless session");
  require(path.isAbsolutePath&&[path.pathExtension.lowercaseString isEqual:@"wav"]&&
          [path rangeOfString:@"\0"].location==NSNotFound,@"Expected an absolute WAV path");
  require(![NSFileManager.defaultManager fileExistsAtPath:path],@"Render destination already exists");
- BeatClock clock{rate,double(engine.project.bpm)};
- require(startTick>=0&&startTick<endTick&&endTick<=clock.bpm*BeatClock::ppq*MediaLimits::arrangementSeconds/60,
-         @"Render range must be inside the first hour");
- // The full song may end between ticks, especially on a trimmed audio clip.
- auto begin=clock.frame(startTick),end=exactEndFrame?:clock.frame(endTick);
- require(end>begin&&clock.lower(end)==uint64_t(endTick),@"Inconsistent render end");
- require((end-begin)*8<UINT32_MAX-4096,@"Render exceeds WAV capacity");
  auto mix=Offline::stage();
  // A previous panic must not suppress notes at the first sample.
  input.clear();
  NSString *temp=[path.stringByDeletingLastPathComponent stringByAppendingPathComponent:
                  [NSString stringWithFormat:@".relay-%@.wav",NSUUID.UUID.UUIDString]];
- AudioStreamBasicDescription fmt={rate,kAudioFormatLinearPCM,kAudioFormatFlagsNativeFloatPacked,8,1,8,2,32,0};
+ AudioStreamBasicDescription fmt={rate,kAudioFormatLinearPCM,kAudioFormatFlagsNativeFloatPacked,Offline::frameBytes,1,Offline::frameBytes,2,32,0};
  AudioFileID file=nullptr;
  check(AudioFileCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:temp],kAudioFileWAVEType,&fmt,0,&file),@"Create WAV");
  float peak=0;
@@ -159,5 +191,5 @@ static NSDictionary *offlineRender(NSString *path,int64_t startTick,int64_t endT
   @throw;
  }
  return @{@"path":path,@"frames":@(end-begin),@"channels":@2,@"sampleRate":@(rate),@"peak":@(peak),
-          @"startTick":@(startTick),@"endTick":@(endTick)};
+          @"startTick":@(range.startTick),@"endTick":@(range.endTick)};
 }

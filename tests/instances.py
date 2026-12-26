@@ -62,6 +62,17 @@ with tempfile.TemporaryDirectory() as folder:
         edit("beta", "project-open", project)
         assert len(command("beta", "status")["tracks"]) == 1
         assert command("alpha", "status")["path"] != command("beta", "status")["path"]
+        schema = command("alpha", "commands")
+        assert "render-check" in schema["commands"]
+        assert schema["renderLimits"]["maxEndSeconds"] == 3600
+        check = command("alpha", "render-check")
+        assert not check["fits"] and check["reason"] == "empty_song"
+        limit = check["maxEndTick"]
+        assert command("alpha", "render-check", 0, limit)["fits"]
+        over = command("alpha", "render-check", 0, limit + 1)
+        assert not over["fits"] and over["reason"] == "render_horizon"
+        command("alpha", "render", root / "long.wav", 0, limit + 1, check["revision"], error=over["reason"])
+        assert not (root / "long.wav").exists()
         command("alpha", "render", root / "empty.wav", revision("alpha"), error="empty_song")
         # Put a short pulse on one lane. Render both projects independently.
         source = root / "source.wav"
@@ -72,7 +83,10 @@ with tempfile.TemporaryDirectory() as folder:
         placement = command("alpha", "regions-place", track, revision("alpha"), source, '{"startFrame":0}')
         command("alpha", "wait", placement["operation"])
         rev = revision("alpha")
-        end = command("alpha", "project")["songEnd"]
+        info = command("alpha", "project")
+        end = info["songEnd"]
+        preview = command("alpha", "render-check")
+        assert preview == info["renderCheck"] and preview["fits"] and preview["endFrame"] == end["frame"]
         assert end["frame"] == 2401 and end["seconds"] == 2401 / 48000
         job = command("alpha", "render", root / "song.wav", rev)["operation"]
         song = command("alpha", "wait", job)["result"]

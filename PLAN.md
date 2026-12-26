@@ -6,6 +6,10 @@
 
 Keep three responsibilities separate. The arrangement owns finite placements. A clip maps its local time to its source. The transport can wrap playback and recording over an independent range. Derive song end from the compiled audio edges, enabled source passes, MIDI placements and automation endpoints. Never infer it from a viewport, loop or mute state. Use the exact frame for full export and the enclosing tick for display. See [control reference](CONTROL.md).
 
+Keep repeat boundaries in project frames and round each absolute edge at the device rate. Compare split and unsplit audio at different rates in the region tests. Run `build/benchmark --repeats` for the 32-track short-repeat stress test. MIDI edits share a placement view, including legacy patterns at zero. The project test times both compact and repeated MIDI edits through publication.
+
+Performance checkpoint against `0f97596`. In 12 alternating pairs, 40 edits of a 32,768-note projection took 31.73 → 25.91 ms median. Eight short-repeat pairs at 128 frames on 32 tracks held at 3.46 µs median for matching rates. Correct cross-rate boundaries cost 3.50 → 4.46 µs with 17-frame windows. The standard six-pair benchmark had no misses. For the 32-track, 61-send graph we also extended the timing loop from 500 to 5,000 blocks per case. Across 12 pairs at 64, 128 and 256 frames with and without automation, median p99 times changed by −2.9% to +2.4%. The candidate missed two of 360,000 deadlines, both with automation in the first six pairs. The baseline missed none. The reverse-order rerun had no misses. Track these outliers in future runs. Offline timings cannot verify live device deadlines.
+
 Relay includes the [device chain](docs/device-chains.md) and all four [automation phases](docs/automation.md). Rust is the sole engine. AppKit, Core Audio, Core MIDI and AUv2 integration remain in the macOS host. Keep producer and agent workflows on the same project, revision and undo path.
 
 Switchback verification covered six lanes across two tracks, seek, playback, save and reopen. Gain, pan and send ran at sample resolution. ValhallaVintageVerb accepted scheduled ramps. AULowpass and Decapitator updated per block. Master output was nonzero with no reported render errors or overruns. This check did not evaluate sound quality or physical MIDI input.
@@ -40,7 +44,7 @@ Preview from the original notes and commit each gesture as one undoable edit. Pr
 
 ### 3. Render mixes and stems, then freeze
 
-For [#31](https://github.com/startup-engineer/relay/issues/31), the [named worker](CONTROL.md#named-sessions) now renders tick ranges through the playback graph to a new stereo WAV. Each session owns its project file. Use a separate project copy for parallel edits. Specify how return signals and tails appear in stems. Test alignment, cancellation, existing-file protection and plug-ins that cannot render offline. Bounce a selected range to a new editable audio region. Add freeze only once unfreeze can restore the editable chain, source, routing and lanes.
+For [#31](https://github.com/startup-engineer/relay/issues/31), the [named worker](CONTROL.md#named-sessions) renders the whole song or a tick range through the playback graph to a new stereo WAV. [Check export limits](CONTROL.md#headless-mix-render) before starting work. Editing can extend beyond the first hour. Rendering currently starts the graph at zero and requires an end within the first hour. High sample rates can reach the WAV size limit earlier. Each session owns its project file. Use a separate project copy for parallel edits. Specify how return signals and tails appear in stems. Test alignment, cancellation, existing-file protection and plug-ins that cannot render offline. Bounce a selected range to a new editable audio region. Add freeze only once unfreeze can restore the editable chain, source, routing and lanes.
 
 #### Multi-instance verification
 

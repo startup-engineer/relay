@@ -3,8 +3,30 @@
 #undef main
 #include <cassert>
 
+static NSDictionary *renderTicks(NSString *path,int64_t first,int64_t last){
+ return offlineRender(path,renderRange(@{@"startTick":@(first),@"endTick":@(last)}));
+}
+static void checkLimits(){
+ for(double bpm:{30.,120.,137.,300.}){
+  BeatClock clock{48000,bpm};
+  uint64_t hour=uint64_t(bpm)*60*BeatClock::ppq;
+  Offline::Range exact(clock,0,{clock.frame(hour),hour});
+  assert(!exact.failure()&&exact.maxEndTick()==hour);
+  Offline::Range over(clock,0,{clock.frame(hour+1),hour+1});
+  assert([over.failure() isEqual:@"render_horizon"]&&over.end>over.maxEnd);
+ }
+ BeatClock high{192000,137};
+ uint64_t last=Offline::maxWavFrames;
+ Offline::Range exact(high,0,{last,high.lower(last)});
+ assert(!exact.failure()&&exact.maxEnd==last&&exact.wavLimited);
+ assert(high.frame(exact.maxEndTick())<=last&&high.frame(exact.maxEndTick()+1)>last);
+ Offline::Range over(high,0,{last+1,high.lower(last+1)});
+ assert([over.failure() isEqual:@"wav_capacity"]);
+ Offline::Range trimmed(high,1,{last+1,high.lower(last+1)});
+ assert(!trimmed.failure()&&trimmed.maxEnd==last+high.frame(1));
+}
 static bool rejects(NSString *path,int64_t start,int64_t end){
- @try{offlineRender(path,start,end);}
+ @try{renderTicks(path,start,end);}
  @catch(NSException *){return true;}
  return false;
 }
@@ -14,6 +36,7 @@ int main(){@autoreleasepool{
  auto fs=NSFileManager.defaultManager;
  assert([fs createDirectoryAtPath:dir withIntermediateDirectories:NO attributes:nil error:nil]);
  @try{
+  checkLimits();
   engine.project=[RelayProject new];
   engine.setBpm(137);
   // A two-bar source can repeat into a partial final pass. A later disabled
@@ -37,10 +60,10 @@ int main(){@autoreleasepool{
   NSString *part=[dir stringByAppendingPathComponent:@"part.wav"];
   assert(rejects(all,-1,10)&&rejects(all,1,1)&&rejects(all,0,INT64_MAX));
   assert(![fs fileExistsAtPath:all]);
-  auto metadata=offlineRender(all,0,947);
+  auto metadata=renderTicks(all,0,947);
   assert([metadata[@"peak"] floatValue]>0);
   assert(rejects(all,0,100));
-  offlineRender(part,313,947);
+  renderTicks(part,313,947);
   auto full=decodeSample(all,rate),slice=decodeSample(part,rate);
   BeatClock clock{rate,137};
   assert(full.frames()==clock.frame(947));
@@ -51,7 +74,7 @@ int main(){@autoreleasepool{
   assert([fs contentsOfDirectoryAtPath:dir error:nil].count==2);
   auto end=songEnd();
   NSString *autoPath=[dir stringByAppendingPathComponent:@"song.wav"];
-  auto song=offlineRender(autoPath,0,end.tick,end.frame);
+  auto song=offlineRender(autoPath,{renderClock(),0,end});
   assert([song[@"frames"] unsignedIntValue]==173&&decodeSample(autoPath,rate).frames()==173);
   // Reimport a streamed source. Start far inside it so the renderer
   // needs disk pages beyond the startup cache, then verify every frame.
@@ -62,7 +85,7 @@ int main(){@autoreleasepool{
   engine.project.arrangement=linearArrangement(rate);
   engine.updateTrack(0,@{@"regions":@[repeat]});
   engine.voices[0]->regions=compileRegions(@[repeat],engine.project.arrangement,rate,173);
-  offlineRender(longPath,0,BeatClock::bar*20);
+  renderTicks(longPath,0,BeatClock::bar*20);
   auto *source=decodeRegionSource(longPath,rate);
   assert(source->reader);
   auto header=linearArrangement(rate);
@@ -74,7 +97,7 @@ int main(){@autoreleasepool{
   engine.voices[0]->regions=compileRegions(@[region],header,rate,173,@{longPath:source});
   assert(songEnd().frame==full.frames()&&songEnd().tick==947);
   NSString *stream=[dir stringByAppendingPathComponent:@"stream.wav"];
-  offlineRender(stream,0,947);
+  renderTicks(stream,0,947);
   auto rendered=decodeSample(stream,rate);
   assert(rendered.frames()==full.frames());
   for(unsigned i=0;i<rendered.frames();i++){
@@ -91,11 +114,21 @@ int main(){@autoreleasepool{
    auto &voice=*engine.voices[0];
    voice.rack.load(@[fx],rate,voice.chain);
    engine.updateTrack(0,@{@"inserts":@[fx]});
-   auto delayed=offlineRender([dir stringByAppendingPathComponent:@"delay.wav"],0,3840);
+   auto delayed=renderTicks([dir stringByAppendingPathComponent:@"delay.wav"],0,3840);
    assert([delayed[@"peak"] doubleValue]>0);
    puts("Offline AU insert passed");
    break;
   }
+  // A valid placement need not fit the export window. Tempo changes
+  // eligibility without truncating the placement or changing its ticks.
+  auto ticks=1801*BeatClock::bar;
+  auto partDoc=@{@"id":@"late",@"name":@"Late",@"enabled":@YES,@"bars":@1,
+                 @"startTick":@0,@"durationTicks":@(ticks),@"notes":@[]};
+  engine.setBpm(120);
+  engine.setClip(0,@{@"enabled":@YES,@"loop":@NO,@"bars":@1801,@"placements":@[partDoc]});
+  assert(songEnd().tick==ticks&&[renderRange(@{}).failure() isEqual:@"render_horizon"]);
+  engine.setBpm(121);
+  assert(songEnd().tick==ticks&&!renderRange(@{}).failure());
   engine.shutdown();
  }@finally{[fs removeItemAtPath:dir error:nil];}
  puts("Offline WAV range, isolation and overwrite safety passed");

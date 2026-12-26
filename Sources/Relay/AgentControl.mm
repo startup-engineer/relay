@@ -135,12 +135,22 @@ static NSDictionary *readTrack(unsigned i,bool includeParameters){
  }
  return r;
 }
+static BeatClock renderClock(){return {rate,double(engine.project.bpm)};}
+static Offline::Range renderRange(NSDictionary *q){
+ auto clock=renderClock();
+ if(!q[@"startTick"]&&!q[@"endTick"])return {clock,0,songEnd()};
+ require(integerIn(q[@"startTick"],0,UINT32_MAX)&&integerIn(q[@"endTick"],1,UINT32_MAX),
+         @"Supply both startTick and endTick, or omit both to render the song");
+ unsigned first=[q[@"startTick"] unsignedIntValue],last=[q[@"endTick"] unsignedIntValue];
+ return {clock,first,{clock.frame(last),last}};
+}
 static NSDictionary *readProject(){
  NSMutableArray *rows=[NSMutableArray array];
  for(unsigned i=0;i<engine.voices.size();i++)[rows addObject:readTrack(i,false)];
  NSDictionary *status=legacyCommand(@{@"op":@"status"});
  auto end=songEnd();
- return @{@"songEnd":@{@"frame":@(end.frame),@"tick":@(end.tick),@"seconds":@(end.frame/rate)},
+ return @{@"renderCheck":Offline::Range(renderClock(),0,end).describe(projectRevision()),
+          @"songEnd":@{@"frame":@(end.frame),@"tick":@(end.tick),@"seconds":@(end.frame/rate)},
           @"audioInput":inputState(),@"recording":status[@"recording"],@"audio":status[@"audio"],@"audioRestartError":status[@"audioRestartError"],
           @"transport":[status dictionaryWithValuesForKeys:@[@"transportMode",@"transportFrame",@"bar",@"beat",@"tick",@"running"]],
           @"revision":projectRevision(),@"path":currentPath?:@"",@"selected":engine.project.selected,
@@ -240,18 +250,20 @@ static void saveFromAgent(NSString *path,bool create,MediaCompletion finish){
 static NSDictionary *renderCommand(NSDictionary *q,NSString *client){
  checkFields(q,@[@"path",@"startTick",@"endTick"]);
  NSString *path=textField(q,@"path");
- bool full=!q[@"startTick"]&&!q[@"endTick"];
- require(full||(integerIn(q[@"startTick"],0,UINT32_MAX)&&integerIn(q[@"endTick"],1,UINT32_MAX)),
-         @"Supply both startTick and endTick, or omit both to render the song");
- auto end=full?songEnd():SongEnd{0,[q[@"endTick"] unsignedIntValue]};
- expect(!full||end.frame,@"empty_song",@"The arrangement has no content to render");
- auto first=[q[@"startTick"] unsignedIntValue];
+ auto range=renderRange(q);
+ if(auto code=range.failure()){
+  NSString *reason=!range.end?@"The arrangement has no content to render":
+    range.end<=range.begin?@"Render end must follow start":
+    [NSString stringWithFormat:@"Render exceeds %@. Maximum end tick is %llu",code,
+      (unsigned long long)range.maxEndTick()];
+  expect(false,code,reason);
+ }
  __block NSDictionary *result=nil;
  return scheduleOperation(@"render",client,^(MediaCompletion done){
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{
    @autoreleasepool{
     NSException *error=nil;
-    @try{result=offlineRender(path,first,end.tick,end.frame);}
+    @try{result=offlineRender(path,range);}
     @catch(NSException *e){error=e;}
     dispatch_async(dispatch_get_main_queue(),^{done(error);});
    }
@@ -392,7 +404,7 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
  NSArray *legacy=@[@"status",@"tracks",@"seek",@"play",@"pause",@"stop",@"tempo",@"panic",@"select",@"clip",@"clip-set",@"clip-double",
                    @"list",@"get",@"set",@"save",@"restore",@"capture",@"quit"];
  if([op isEqual:@"commands"]){
-  NSMutableArray *names=[@[@"commands",@"resources",@"record-take",@"record-state",@"automation-targets",@"effects",@"device",@"range-state",@"control-state",@"colors",@"project",@"track",@"operation",@"ui"] mutableCopy];
+  NSMutableArray *names=[@[@"commands",@"render-check",@"resources",@"record-take",@"record-state",@"automation-targets",@"effects",@"device",@"range-state",@"control-state",@"colors",@"project",@"track",@"operation",@"ui"] mutableCopy];
   [names addObjectsFromArray:files];[names addObjectsFromArray:edits];[names addObjectsFromArray:legacy];
   NSArray *conditional=@[@"audio-input",@"record-start",@"record-stop",@"device-edit",@"project-undo",@"project-redo"];
   if(headless){
@@ -404,7 +416,8 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
   return @{@"instance":instanceInfo(),@"commands":names,@"async":files,@"conditionalAsync":conditional,@"requiresRevision":[files arrayByAddingObjectsFromArray:edits],
            @"clipRevision":@[@"clip-set",@"clip-double"],@"version":@1,
            @"client":@{@"optional":@YES,@"pattern":clientPattern},
-           @"uiActions":headless?@{}:uiFields(),@"fields":@{@"render":@[@"path",@"startTick?",@"endTick?"],@"automation-targets":@[@"track",@"target?"],
+           @"renderLimits":Offline::limits(),@"uiActions":headless?@{}:uiFields(),
+           @"fields":@{@"render-check":@[@"startTick?",@"endTick?"],@"render":@[@"path",@"startTick?",@"endTick?"],@"automation-targets":@[@"track",@"target?"],
              @"automation-edit":@[@"track",@"action?",@"target?",@"points?",@"enabled?",@"edits?"],
              @"automation-reset":@[@"track"],@"return-add":@[@"name"],@"effects":@[],@"device":@[@"track",@"device",@"id?"],
              @"device-edit":@[@"track",@"action",@"device?",@"name?",@"type?",@"subtype?",@"manufacturer?",@"index?",@"bypass?",@"id?",@"value?"],
@@ -425,6 +438,10 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
              @"track-arm":@[@"track",@"armed",@"additive?"],
              @"track-mix":@[@"track",@"gain?",@"pan?",@"mute?",@"solo?",@"loop?",@"duration?",@"beats?",@"ease?"],
              @"sampler-set":@[@"track",@"cuts?",@"divisions?",@"rootKey?",@"choke?"],@"operation":@[@"operation"]}};
+ }
+ if([op isEqual:@"render-check"]){
+  checkFields(q,@[@"startTick",@"endTick"]);
+  return renderRange(q).describe(projectRevision());
  }
  if([op isEqual:@"automation-targets"])return automationTargets(q);
  if([op isEqual:@"effects"]){checkFields(q,@[]);return @{@"effects":effectCatalog()};}
