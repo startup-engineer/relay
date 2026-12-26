@@ -716,7 +716,7 @@ static void discoverInstruments(NSPopUpButton *menu){
  ruler.autoresizingMask=NSViewWidthSizable;
  nextSends=keyFace(ruler,RelayKey::Action,@"›",NSMakeRect(193,2,18,20),@selector(pageSends:));
  nextSends.toolTip=@"Next pair of send destinations";nextSends.accessibilityLabel=nextSends.toolTip;
- ruler.toolTip=@"Drag the top edge to set, move or resize the loop · Option bypasses snap · Click below to seek or drag to pan and zoom";
+ ruler.toolTip=@"Drag the top edge to set, move or resize the loop · Command bypasses snap · Click below to seek or drag to pan and zoom";
  for(int i=0;i<3;i++){
   auto key=cap(v,(@[@"−",@"Fit",@"+"])[i],NSMakeRect(953+29*i+(i==2?8:0),69,i==1?37:29,31),@selector(zoomControl:),i-1);
   key.target=ruler;key.autoresizingMask=NSViewMinXMargin;

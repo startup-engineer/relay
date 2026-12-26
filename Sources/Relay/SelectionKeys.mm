@@ -14,7 +14,7 @@ static bool handleSelectionKey(NSEvent *event){
   if(!head)return false;
   int row=trackIndex(head);
   int64_t tick=[head[@"tick"] unsignedIntValue];
-  int step=240;
+  int step=arrangementGrid();
   if(arrow==NSLeftArrowFunctionKey)tick-=step;
   if(arrow==NSRightArrowFunctionKey)tick+=step;
   if(arrow==NSUpArrowFunctionKey)--row;

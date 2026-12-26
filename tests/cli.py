@@ -134,6 +134,8 @@ with tempfile.TemporaryDirectory() as tmp:
          {"action": "pan", "tick": 960, "duration": 400, "ease": "linear"}),
         (["ui", "fit", "--beats", "2"], {"action": "fit", "beats": 2}),
         (["ui", "region", "--track", "abc", "--region", "r"], {"action": "region", "track": "abc", "region": "r"}),
+        (["ui", "grid", "--step", "240", "--snap", "off", "--triplet", "on", "--adaptive", "off"],
+         {"action": "grid", "step": 240, "snap": False, "triplet": True, "adaptive": False}),
         (["ui", "state"], {"action": "state"}),
         (["ui", "reveal", "Two Step", "--align", "top"], {"action": "reveal", "track": "Two Step", "align": "top"}),
         (["ui", "zoom", "--bars", "5:9"], {"action": "zoom", "tick": 15360, "span": 15360}),

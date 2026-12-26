@@ -78,19 +78,18 @@ static void refreshRangeUI(){
  if(rangeTint.hidden)rangeTint.hidden=NO;
 }
 -(BOOL)beginRange:(NSEvent*)event{
+ deferredClip=nil;
  if(event.clickCount!=1)return NO;
  if(!(event.modifierFlags&NSEventModifierFlagShift)){
-  // Only defer a plain click in empty space. Existing clip drags and edge
-  // trims retain their original mouse-down behavior.
+  // Command-click toggles membership on release. Once dragged, the same
+  // gesture becomes a free clip move or trim using the original mouse-down.
   NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
   if(event.modifierFlags&NSEventModifierFlagCommand){
    unsigned frame;int edge;
    auto midi=[self midiPart:p],audio=[self hitRegion:p frame:&frame edge:&edge];
    if(midi||audio){
-    auto ref=clipRef(engine.project.tracks[_index][@"id"],midi?@"midi":@"audio",(midi?:audio)[@"id"]);
-    NSMutableArray *refs=[currentClips() mutableCopy];
-    if([refs containsObject:ref])[refs removeObject:ref];else [refs addObject:ref];
-    @try{selectClips(refs);}@catch(NSException *e){showIssue(e.reason);}
+    deferredClip=clipRef(engine.project.tracks[_index][@"id"],midi?@"midi":@"audio",(midi?:audio)[@"id"]);
+    rangeDown=event;dragRevision=documentRevision;rangeToken=selectionToken;
     return YES;
    }
   }
@@ -113,10 +112,16 @@ static void refreshRangeUI(){
  }
  auto point=[self convertPoint:event.locationInWindow fromView:nil];
  auto anchor=[self convertPoint:rangeDown.locationInWindow fromView:nil];
- if(!rangePreview&&fabs(point.x-anchor.x)<2)return;
+ if(!rangePreview&&fabs(point.x-anchor.x)<2&&(!deferredClip||fabs(point.y-anchor.y)<2))return;
+ if(deferredClip){
+  auto click=rangeDown;rangeDown=nil;deferredClip=nil;
+  [self selectAt:click];[self mouseDragged:event];
+  if(event.type==NSEventTypeLeftMouseUp)[self mouseUp:event];
+  return;
+ }
  ruler.following=NO;
  rangeEnd=uint64_t(llround(_first+std::clamp(point.x/NSWidth(self.bounds),0.,1.)*_duration));
- rangeGrid=event.modifierFlags&NSEventModifierFlagOption?0:240;
+ rangeGrid=snapGrid(event.modifierFlags);
  auto a=BeatClock::snap(rangeAnchor,rangeGrid),b=BeatClock::snap(rangeEnd,rangeGrid);
  auto y=[scroll.documentView convertPoint:event.locationInWindow fromView:nil].y;
  unsigned row=std::clamp(int(floor(y/Layout::row)),0,int(scroll.rows.count)-1);
@@ -130,10 +135,17 @@ static void refreshRangeUI(){
  [self dragRange:event];
  if(!rangeDown)return;
  NSEvent *click=rangeDown;rangeDown=nil;
+ if(deferredClip){
+  NSMutableArray *refs=[currentClips() mutableCopy];
+  if([refs containsObject:deferredClip])[refs removeObject:deferredClip];else [refs addObject:deferredClip];
+  deferredClip=nil;
+  @try{selectClips(refs);}@catch(NSException *e){showIssue(e.reason);}
+  return;
+ }
  NSDictionary *draft=rangePreview;rangePreview=nil;
  if(!draft){
   @try{
-   unsigned grid=click.modifierFlags&NSEventModifierFlagCommand?0:240;
+   unsigned grid=snapGrid(click.modifierFlags);
    auto point=pointAt(engine.project.tracks[_index][@"id"],BeatClock::snap(rangeAnchor,grid));
    if(click.modifierFlags&NSEventModifierFlagShift)extendTo(point);
    else selectPoint(point);

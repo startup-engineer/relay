@@ -2,7 +2,7 @@
 
 Press **A** or choose **View → Automation Mode**. Right-click gain, pan, mute or a send and choose **Show Automation**. Each track displays one parameter at a time. Its chooser lists mixer controls, instrument parameters and each insert separately. All enabled lanes play together.
 
-- Click to add a breakpoint or drag an existing point. Timing snaps to sixteenths. Hold Option for free timing or Shift for finer values.
+- Click to add a breakpoint or drag an existing point. Timing follows the arrangement grid. Hold Command for free timing or Shift for finer values.
 - Double-click a breakpoint to remove it. Right-click to type a value, choose linear or hold, disable or re-enable the lane, or delete it.
 - A manual mix gesture disables the corresponding lane and preserves the points. Undo restores both. Re-enable from the chooser or use the [control API](../CONTROL.md#arrangement-automation).
 - Disable an automated AU parameter before a direct parameter edit. Native plug-in gestures do not write breakpoints and playback may overwrite them.
