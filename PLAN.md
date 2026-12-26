@@ -2,7 +2,7 @@
 
 [Product roadmap](ROADMAP.md) · [Control API](CONTROL.md) · [Arrangement edit contract](docs/arrangement-edits.md)
 
-## Checkpoint after audio recording
+## Production checkpoint
 
 Relay includes the [device chain](docs/device-chains.md) and all four [automation phases](docs/automation.md). Rust is the sole engine. AppKit, Core Audio, Core MIDI and AUv2 integration remain in the macOS host. Keep producer and agent workflows on the same project, revision and undo path.
 
@@ -19,17 +19,22 @@ Keep these measurements as comparison points. Rerun the same fixtures on the sam
 
 Six alternating runs informed the comparisons. The candidate missed no deadlines in the audio benchmarks. Cold project opening and uncached waveform rendering remain [separate investigations](https://github.com/startup-engineer/relay/issues/7).
 
-## Production priorities
+## Engineering backlog during production
 
 ### 1. Warp and stretch arrangement audio
 
 [Warp timing](rust/src/warp.rs), [stereo rendering](rust/live/src/stretch.rs), version 7 persistence, tempo follow and native marker gestures are implemented. The [control contract](CONTROL.md#audio-warping) covers the three modes and original source references. Worker-prepared renders share audio and waveform storage with standard regions. Resource accounting includes their temporary backing.
 
-Remaining work includes automatic tempo and downbeat detection, comparing difficult vocals and polyphonic material at extreme ratios, and measuring the cost of rebuilding derived media on reopen. Keep unwarped sources sample-accurate. Use the same prepared schedules for bounce and export.
+The [listening bench](tests/listen/README.md) now covers ordinary and extreme ratios. Keep external algorithms out of the shipping build pending a production use case. Automatic tempo and downbeat detection and measuring the cost of rebuilding derived media on reopen remain open. Keep unwarped sources sample-accurate. Use the same prepared schedules for bounce and export.
 
 ### 2. Advanced MIDI editing
 
-Start with multi-note selection and velocity editing. Add quantize strength, swing, note-end handling and seeded timing and velocity variation. Preview from the original notes and commit each gesture as one undoable edit. Preserve note identities and test chords, overlaps, clip boundaries and UI/API parity.
+1. Marquee selection and group move, resize, duplicate and delete.
+2. Velocity lane, single-note adjustments and ramps.
+3. Quantization strength, swing and note-end handling.
+4. Repeatable humanization with seeded timing and velocity variation.
+
+Preview from the original notes and commit each gesture as one undoable edit. Preserve note identities and test chords, overlaps, clip boundaries and UI/API parity.
 
 ### 3. Render mixes and stems, then freeze
 

@@ -6,13 +6,24 @@ The [milestones](https://github.com/startup-engineer/relay/milestones) track del
 
 ## Current position
 
-Relay can arrange, mix, automate and record audio and MIDI. Long arrangement sources stream from disk. The [implementation plan](PLAN.md) prioritizes the following production workflows.
+**Current focus — produce a track in Relay.** Build a contrasting second phrase, arrange it into sections, automate the transitions and capture a stereo reference. Log where the workflow gets in the way before committing to the next engineering milestone.
 
-1. **Audio warping and time stretching** shipped for placed regions. [Fit loops, move markers and follow tempo](CONTROL.md#audio-warping). Further work includes automatic tempo analysis and listening tests at extreme ratios.
-2. **Advanced MIDI editing.** Edit velocity and timing across selections, quantize with strength and swing, then add repeatable humanization.
-3. **Bounce, export and freeze.** Render a range, mix or stems, bounce to audio and preserve editable originals for unfreeze.
+| Workflow | Available on main | Remaining work |
+|---|---|---|
+| Write and arrange | Sampler chops, AU instruments, piano roll, audio and MIDI clips, ranges, duplication and loop audition | Advanced note editing below |
+| Warp | [Warp markers, tempo follow, Beats, Stretch and Re-Pitch](CONTROL.md#audio-warping) | Automatic tempo and downbeat detection. Revisit stretch quality later |
+| Mix | Inserts, sends, returns, delay compensation and editable automation | Record gestures, curves, clip envelopes and more targets |
+| Record | Audio and MIDI recording, loop passes, MIDI overdub, resampling | Hardware latency verification. Take lanes and comping deferred |
+| Finish | Recent stereo capture and real-time internal recording | Offline export, bounce and reversible freeze |
+| Collaborate and scale | Shared undo, revision-checked CLI and JSON, UI control, disk streaming and [resource accounting](docs/media-resources.md) | Native plug-in history, typed SDK, optional MCP, resource enforcement and profiling |
 
-[Project-wide media accounting](docs/media-resources.md) is available through `./relay resources`. Budget enforcement is still open. Take lanes and comping are deferred.
+### Engineering backlog
+
+Keep these milestones in the [implementation plan](PLAN.md) while production takes priority.
+
+1. **Advanced MIDI editing** in four stages. Add marquee and group editing, a velocity lane with ramps, quantization with strength, swing and note-end options, then seeded timing and velocity humanization. Preview from the original notes and commit one undoable action through either the UI or API.
+2. **Bounce, export and freeze.** Render a range, mix or stems, bounce to an editable audio track, then freeze and restore the original chain.
+3. **Stretch quality follow-up.** The [comparison bench](tests/listen/README.md) covers ordinary tempo changes and 0.5×, 2× and 4× durations. Keep Signalsmith and Rubber Band as offline references. Revisit adoption after listening in real productions.
 
 ## Baseline
 
