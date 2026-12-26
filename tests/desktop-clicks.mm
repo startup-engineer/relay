@@ -78,6 +78,7 @@ static void scrollPlayback(){
  assert(!scroll.hasVerticalScroller&&!scroll.hasHorizontalScroller);
  auto wheel=[](int x,int y){
   auto cg=CGEventCreateScrollWheelEvent(nullptr,kCGScrollEventUnitPixel,2,y,x);
+  CGEventSetFlags(cg,0); // Isolate the synthetic wheel from held Shift or Option.
   [scroll scrollWheel:[NSEvent eventWithCGEvent:cg]];
   CFRelease(cg);
  };
@@ -518,6 +519,55 @@ static void checkRangeGestures(){
  puts("PASS: cross-track snap, reverse free timing, gap drag, zoom, stale selection, text focus, loop toggle, Escape and duplicate/undo");
 }
 
+static void checkWarpGestures(ClipLane *lane,NSString *track){
+ auto initial=engine.project.document;
+ NSUInteger undo=history.undo.count;
+ auto wait=[](){
+  double deadline=CACurrentMediaTime()+4;
+  while(loadingSamples){
+   assert(CACurrentMediaTime()<deadline);
+   [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.005]];
+  }
+ };
+ auto mouse=[&](NSEventType type,double frame,int clicks=1){
+  NSPoint p=[lane convertPoint:NSMakePoint(frame*Layout::lane/96000.,55) toView:nil];
+  return [NSEvent mouseEventWithType:type location:p modifierFlags:0 timestamp:0 windowNumber:mainWindow.windowNumber
+           context:nil eventNumber:0 clickCount:clicks pressure:1];
+ };
+ auto row=[]()->NSDictionary*{return [engine.project.tracks[0][@"regions"] lastObject];};
+ auto toggle=[&](){
+  NSMenuItem *item=[[lane menuForEvent:mouse(NSEventTypeRightMouseDown,60000)] itemWithTitle:@"Warp"];
+  assert(item&&[NSApp sendAction:item.action to:item.target from:item]);wait();
+ };
+ NSString *path=[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+ AudioWriter writer;
+ assert(writer.start(path.fileSystemRepresentation,48000));
+ float samples[1000]={.5f};
+ for(unsigned i=0;i<24;++i)assert(writer.push(samples,samples,1000));
+ assert(writer.finish());
+ placeRegion(@{@"track":track,@"path":path,@"startFrame":@48000},^(NSException *e){assert(!e);});
+ wait();
+ assert([row()[@"source"] isEqual:path]);
+ toggle();
+ assert([row()[@"warp"][@"markers"] count]==2);
+ [lane mouseDown:mouse(NSEventTypeLeftMouseDown,60000,2)];wait();
+ assert([row()[@"warp"][@"markers"] count]==3);
+ auto revision=documentRevision;
+ [lane mouseDown:mouse(NSEventTypeLeftMouseDown,60000)];
+ [lane mouseDragged:mouse(NSEventTypeLeftMouseDragged,65600)];
+ assert(revision==documentRevision);
+ [lane mouseUp:mouse(NSEventTypeLeftMouseUp,65600)];wait();
+ assert(revision+1==documentRevision&&[row()[@"warp"][@"markers"][1][@"tick"] intValue]==720);
+ [lane mouseDown:mouse(NSEventTypeLeftMouseDown,66000,2)];wait();
+ assert([row()[@"warp"][@"markers"] count]==2);
+ toggle();
+ assert(!row()[@"warp"]&&[row()[@"lengthFrames"] intValue]==24000);
+ while(history.undo.count>undo)[studio undoArrangement:nil];
+ assert([engine.project.document isEqual:initial]);
+ assert([NSFileManager.defaultManager removeItemAtPath:path error:nil]);
+ puts("PASS: Warp menu, insert, snap and commit once on mouse-up, remove marker, disable and undo");
+}
+
 static void checkRegionGestures(){
  NSString *route=engine.project.selected;
  NSString *track=engine.project.tracks[0][@"id"];
@@ -635,6 +685,28 @@ static void checkRegionGestures(){
  assert([placement[@"edit"][@"startFrame"] unsignedIntValue]==60000);
  auto menu=[lane menuForEvent:mouse(NSEventTypeRightMouseDown,36000)];
  assert(![menu itemWithTitle:@"Place Audio File Here…"]);
+ // Warp starts from the same stable region ID and revision as other menu edits.
+ NSMenuItem *warp=[menu itemWithTitle:@"Warp"];
+ assert(warp.target==lane&&warp.state==NSControlStateValueOff);
+ assert([warp.representedObject[@"revision"] unsignedLongLongValue]==documentRevision);
+ NSDictionary *fit=[[menu itemWithTitle:@"Fit to Bars"].submenu itemWithTitle:@"4 Bars"].representedObject[@"command"];
+ assert([fit[@"op"] isEqual:@"region-warp"]&&[fit[@"track"] isEqual:track]&&
+        [fit[@"region"] isEqual:@"a"]&&[fit[@"bars"] unsignedIntValue]==4);
+ assert([menu itemWithTitle:@"Source BPM…"]&&[menu itemWithTitle:@"Warp Mode"].submenu.numberOfItems==3);
+ assert(![gapMenu itemWithTitle:@"Warp"]);
+ // An offset view after trimming still uses original source anchors.
+ NSDictionary *row=@{@"sourceOffsetFrames":@400,@"lengthFrames":@3600,@"warp":@{@"renderFrames":@4000,@"ticks":@2000,
+   @"markers":@[@{@"sourceFrame":@0,@"tick":@0},@{@"sourceFrame":@750,@"tick":@1000},@{@"sourceFrame":@3000,@"tick":@2000}]}};
+ WarpUI::Geometry map(row);
+ assert(map.hit(1598,3)==1&&map.hit(1596,3)==0&&map.hit(-400,3)==0&&map.hit(3600,3)==0);
+ assert([map.toggle(1600,1) count]==2);
+ WarpUI::Geometry hidden(@{@"sourceOffsetFrames":@2010,@"lengthFrames":@100,@"warp":row[@"warp"]});
+ assert(!hidden.hit(0,30)&&!hidden.toggle(101,0));
+ NSArray *added=map.toggle(600,0);
+ assert([added[1][@"sourceFrame"] intValue]==375&&[added[1][@"tick"] intValue]==500);
+ assert(!map.toggle(1600,0)&&!map.toggle(3600,0));
+ checkWarpGestures(lane,track);
+ menu=[lane menuForEvent:mouse(NSEventTypeRightMouseDown,36000)];
  [lane regionAction:[menu itemWithTitle:@"Duplicate into Next Gap"]];
  assert(rows().count==2);
  [lane regionAction:[[lane menuForEvent:mouse(NSEventTypeRightMouseDown,36000)] itemWithTitle:@"Delete Region"]];

@@ -89,7 +89,7 @@ In the piano roll, each placement has its own notes. Click to add a note, drag t
 - Set 30–300 integer BPM in 4/4. A tempo change stops and rewinds the shared transport. The editor snaps to eighths, sixteenths or thirty-seconds. Clip storage uses 960 ticks per quarter. Bars and beats display from 1, ticks from 0.
 - A clip has 1–16 bars and up to 256 notes. Enabled controls clip playback separately from full audio loops. With Loop off, each clip plays once at its placement. A legacy clip starts at transport zero. Pause, replacement and stop release sequenced notes. Resume waits for the next onset. A sequenced sampler note ends at its gate or the slice end, whichever comes first. Choke still applies across the track. Live keyboard hits retain one-shot behavior.
 - Sequenced AU input uses MIDI channel 16. Use an omni or channel 16 patch and avoid live input on that channel. Plugin handling of channels, pedals and release tails varies. The host schedules sample offsets but does not provide plugin tempo sync.
-- Save As writes version 5 for insert effects or returns, version 4 for MIDI placements or regions referencing additional files, version 3 for other arrangements with a shared audio loop and version 2 otherwise. Relay reads version 1 as 120 BPM with empty clips, since legacy projects have no stored tempo. Set the correct tempo before adding notes. Keep a version 1 copy for older builds.
+- Save As writes version 7 for warped regions, version 6 for automation, version 5 for insert effects or returns, version 4 for MIDI placements or regions referencing additional files, version 3 for other arrangements with a shared audio loop and version 2 otherwise. Relay reads version 1 as 120 BPM with empty clips, since legacy projects have no stored tempo. Set the correct tempo before adding notes. Keep a version 1 copy for older builds.
 
 ### Audio regions
 
@@ -111,9 +111,21 @@ sample. The new audio uses the same track mix and can be split or trimmed
 independently. Projects reference files by absolute path. Keep every source
 available. Version 4 requires a build supporting MIDI placements and multiple sources.
 
-The arrangement repeats in elapsed time,
-independent of the 16-bar note limit. Tempo changes move the beat grid
-without stretching the audio. See [region control](CONTROL.md#audio-regions)
+Right-click a placed region and choose **Warp** to estimate the nearest
+power-of-two beat length. For a known loop, use **Fit to Bars** or **Source
+BPM…**. Under **Warp Mode**, use **Beats** for drums, **Stretch** for sustained
+material or **Re-Pitch** to change speed and pitch together. On a selected
+warped clip, double-click its bottom 10 points to add or remove a marker.
+Drag a handle to retime that hit. Hold Option to bypass sixteenth-note snap.
+Double-click higher in the clip to split as before.
+
+Only warped regions follow tempo. Existing clips and imported files keep
+their original timing until enabled. Warp prepares a new waveform and
+playback source in the background. Keep the original file available for
+reopening. Leave room for expansion as clips cannot overlap. See the
+[warp controls](CONTROL.md#audio-warping) for exact marker and tempo semantics.
+
+The arrangement repeats in elapsed time, independent of the 16-bar note limit. See [region control](CONTROL.md#audio-regions)
 for import, exact frame edits, loop length, selection and readback.
 
 Rebuild with `make app` after closing the old desktop, then reopen Relay.
