@@ -62,6 +62,8 @@ tests/stretch-compare.sh .local/stretch-test drums.wav chords.wav vocal.wav
   the same start time to switch between engines, with no peak limiting or
   per-engine processing. The two probe WAVs are test inputs, not audition clips.
 
+See the [matched listening bench](listen/README.md) for blind switching, looping and stereo comparison reels from the same renders.
+
 ## Before changing the renderer
 
 Build the benchmark once on the original revision. Preserve that executable throughout the change.
