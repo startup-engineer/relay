@@ -449,7 +449,7 @@ static void checkRangeGestures(){
  NSMenuItem *duplicate=menu.itemArray[0],*loop=menu.itemArray[1],*clear=menu.itemArray[2];
  assert([duplicate.keyEquivalent isEqual:@"d"]&&[loop.keyEquivalent isEqual:@"l"]);
  assert([clear.keyEquivalent isEqual:@"\033"]&&!clear.keyEquivalentModifierMask);
- assert(![studio validateMenuItem:duplicate]&&![studio validateMenuItem:loop]);
+ assert(![studio validateMenuItem:duplicate]&&[studio validateMenuItem:loop]);
  auto drag=[](unsigned from,int a,unsigned to,int b,NSEventModifierFlags flags,bool interrupt=false){
   auto source=scroll.rows[from].wave;
   auto event=[&](NSEventType type,unsigned i,int tick){
@@ -492,21 +492,52 @@ static void checkRangeGestures(){
   auto event=[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:item.keyEquivalentModifierMask
     timestamp:0 windowNumber:mainWindow.windowNumber context:nil characters:item.keyEquivalent
     charactersIgnoringModifiers:item.keyEquivalent isARepeat:NO keyCode:key];
-  if(item==clear&&auditionLoop)assert([mainWindow performKeyEquivalent:event]);
+  if(item==clear&&activeLoop())assert([mainWindow performKeyEquivalent:event]);
   else assert([menu performKeyEquivalent:event]);
  };
  pressItem(clear,53);
- assert(!rangeSelection&&!auditionLoop&&![studio validateMenuItem:clear]);
+ assert(!rangeSelection&&!activeLoop()&&![studio validateMenuItem:clear]);
  assert(documentRevision==revision&&[engine.project.document isEqual:before]);
  assert(history.undo.count==undo&&history.redo.count==redo);
  drag(0,480,0,1440,NSEventModifierFlagShift);
  pressItem(loop,37);
- assert(auditionLoop&&engine.transport.running()&&engine.transport.advance(128).start==12000);
+ assert(activeLoop()&&!engine.transport.running()&&loopKey.state);
+ requestTransport(RelayKey::Play);
+ assert(engine.transport.running()&&engine.transport.advance(128).start==12000&&loopKey.state);
  assert([studio validateMenuItem:loop]&&loop.state==NSControlStateValueOn);
  pressItem(loop,37);
- assert(!auditionLoop&&rangeSelection);
+ assert(!activeLoop()&&rangeSelection);
  pressItem(loop,37);pressItem(clear,53);
- assert(!auditionLoop&&!rangeSelection&&documentRevision==revision);
+ assert(!activeLoop()&&!rangeSelection&&documentRevision==revision);
+ auto dragBrace=[](int a,int b,NSEventModifierFlags flags=0,bool interrupt=false){
+  auto event=[&](NSEventType type,int tick){
+   auto p=[ruler convertPoint:NSMakePoint(Layout::sidebar+Layout::lane*tick/3840.,3) toView:nil];
+   return [NSEvent mouseEventWithType:type location:p modifierFlags:flags timestamp:0
+      windowNumber:mainWindow.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1];
+  };
+  auto old=loopBrace;
+  [ruler mouseDown:event(NSEventTypeLeftMouseDown,a)];
+  [ruler mouseDragged:event(NSEventTypeLeftMouseDragged,b)];
+  assert(old==loopBrace);
+  if(interrupt)useBrace(loopBrace,false);
+  [ruler mouseUp:event(NSEventTypeLeftMouseUp,b)];
+ };
+ auto pos=engine.transport.position();
+ dragBrace(960,1432); // Disabled brace retains width and state.
+ assert(!activeLoop()&&[loopBrace[@"startTick"] intValue]==960&&[loopBrace[@"endTick"] intValue]==1920);
+ [studio toggleLoop:loopKey];
+ assert(activeLoop()&&loopKey.state);
+ dragBrace(960,474);
+ dragBrace(1920,2055,NSEventModifierFlagOption);
+ assert([loopBrace[@"startTick"] intValue]==480&&[loopBrace[@"endTick"] intValue]==2055);
+ dragBrace(1200,1440,0,true);
+ assert(!activeLoop()&&[loopBrace[@"endTick"] intValue]==2055);
+ dragBrace(3340,2410);
+ assert(activeLoop()&&[loopBrace[@"startTick"] intValue]==2400&&[loopBrace[@"endTick"] intValue]==3360);
+ assert(engine.transport.position()==pos&&documentRevision==revision&&engine.transport.running());
+ [studio toggleLoop:loopKey];
+ assert(!loopKey.state&&!activeLoop());
+ puts("PASS: loop brace toggle, move, both edges, free timing, creation and stale drag");
  requestTransport(RelayKey::Stop);engine.transport.advance(128);
  drag(0,480,0,1440,NSEventModifierFlagShift);
  pressItem(duplicate,2);

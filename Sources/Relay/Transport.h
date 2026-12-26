@@ -36,6 +36,7 @@ extern "C" {
  bool relay_transport_set_tempo(RustController *,unsigned);
  void relay_transport_play(RustController *);
  bool relay_transport_play_from(RustController *,uint64_t);
+ bool relay_transport_valid_loop(uint64_t,uint64_t);
  bool relay_transport_set_loop(RustController *,uint64_t,uint64_t);
  bool relay_transport_play_loop(RustController *,uint64_t,uint64_t);
  void relay_transport_clear_loop(RustController *);
@@ -64,6 +65,7 @@ public:
     bool running() const {return mode()==Mode::Playing;}
     void play(){relay_transport_play(endpoints.control);}
     bool playFrom(uint64_t frame){return relay_transport_play_from(endpoints.control,frame);}
+    static bool validLoop(uint64_t start,uint64_t end){return relay_transport_valid_loop(start,end);}
     bool setLoop(uint64_t start,uint64_t end){return relay_transport_set_loop(endpoints.control,start,end);}
     bool playLoop(uint64_t start,uint64_t end){return relay_transport_play_loop(endpoints.control,start,end);}
     void clearLoop(){relay_transport_clear_loop(endpoints.control);}

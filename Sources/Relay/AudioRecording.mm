@@ -15,7 +15,7 @@ static void audioReady(MediaCompletion done,NSException *error){
 
 static void startAudio(NSDictionary *q,NSString *client,MediaCompletion done){
  expect(!recording&&canStartImport()&&!mainWindow.attachedSheet,@"busy",@"Finish the current operation first");
- if(q[@"loopId"])expect([q[@"loopId"] isEqual:auditionLoop[@"selectionId"]],@"conflict",@"Read range-state again");
+ if(q[@"loopId"])expect(matchesLoop(q[@"loopId"]),@"conflict",@"Read range-state again");
  require(!q[@"mode"],@"Audio recording replaces covered audio. MIDI overdub modes require MIDI tracks.");
  require(engine.audio.retry(),@"Audio output unavailable");
  auto take=std::make_unique<Recording>();
@@ -25,9 +25,9 @@ static void startAudio(NSDictionary *q,NSString *client,MediaCompletion done){
  take->hz=unsigned(lround(rate));
  auto pass=take->audio=std::make_shared<AudioPass>();
  BeatClock clock{rate,double(engine.transport.bpm())};
- if(auditionLoop){
-  pass->loopStart=clock.frame([auditionLoop[@"startTick"] unsignedIntValue]);
-  pass->loopEnd=clock.frame([auditionLoop[@"endTick"] unsignedIntValue]);
+ if(auto loop=activeLoop()){
+  pass->loopStart=clock.frame([loop[@"startTick"] unsignedIntValue]);
+  pass->loopEnd=clock.frame([loop[@"endTick"] unsignedIntValue]);
   require(pass->loopEnd<=rate*MediaLimits::arrangementSeconds,@"Loop exceeds the audio arrangement");
  }else require(engine.transport.position()<rate*MediaLimits::arrangementSeconds,@"Move the playhead inside the first hour");
  NSString *folder=currentPath.length?[currentPath.stringByDeletingPathExtension stringByAppendingString:@" Media"]:
@@ -63,9 +63,10 @@ static void startAudio(NSDictionary *q,NSString *client,MediaCompletion done){
    @try{
     expect(ok,@"media_error",error.localizedDescription?:@"Cannot create audio recording");
     checkRevision(revision);
-    expect(!q[@"loopId"]||[q[@"loopId"] isEqual:auditionLoop[@"selectionId"]],@"conflict",@"Loop changed during setup");
-    require(pass->loopStart==clock.frame([auditionLoop[@"startTick"] unsignedIntValue])&&
-            pass->loopEnd==clock.frame([auditionLoop[@"endTick"] unsignedIntValue]),@"Loop changed during setup");
+    expect(!q[@"loopId"]||matchesLoop(q[@"loopId"]),@"conflict",@"Loop changed during setup");
+    auto loop=activeLoop();
+    require(pass->loopStart==clock.frame([loop[@"startTick"] unsignedIntValue])&&
+            pass->loopEnd==clock.frame([loop[@"endTick"] unsignedIntValue]),@"Loop changed during setup");
     publishArrangement([&]() noexcept {
      engine.audioPass=pass.get();
      auto pos=engine.transport.position();

@@ -159,7 +159,7 @@ static id legacyCommand(NSDictionary *q,NSString *client=nil){
   NSDictionary *render=@{@"loadPercent":@(renderStats.loadPermille.load()/10.),
    @"peakPercent":@(renderStats.peakPermille.load()/10.),@"bufferFrames":@(renderStats.blockSize.load()),
    @"overruns":@(renderStats.overruns.load()),@"errors":@(renderStats.failures.load())};
-  return @{@"instance":instanceInfo(),@"streamPrimingBlocks":@(engine.delayedBlocks.load()),@"audioInput":inputState(),@"recording":recordingState(),@"backend":renderBackend,@"revision":projectRevision(),@"path":currentPath?:@"",@"recentTimelineGaps":uiStats.recent?:@[],@"startingDevices":@(startingDevices),
+  return @{@"instance":instanceInfo(),@"loopBrace":loopBrace,@"streamPrimingBlocks":@(engine.delayedBlocks.load()),@"audioInput":inputState(),@"recording":recordingState(),@"backend":renderBackend,@"revision":projectRevision(),@"path":currentPath?:@"",@"recentTimelineGaps":uiStats.recent?:@[],@"startingDevices":@(startingDevices),
    @"loadMs":uiStats.timings(),@"uiStages":uiStats.stageStats(),@"workerStages":workerStages?:@{},@"timelineGapsOver50ms":@(uiStats.gaps),@"lastTimelineGapMs":@(uiStats.lastGap),
    @"choosingFile":@(fileChooser!=nil),@"loadingSamples":@(loadingSamples),@"render":render,@"rollRefreshHz":@(roll.refreshHz),@"bpm":@(engine.transport.bpm()),@"bar":@(p.bar),@"beat":@(p.beat),@"tick":@(p.tick),@"sampler":sampler,@"transportMode":state,@"running":@(mode==Transport::Mode::Playing),@"transportFrame":@(frame),@"midiOn":@(box?box->on.load():0),@"midiOff":@(box?box->off.load():0),
    @"midiDrops":@(input.drops.load()),@"held":@(input.held.load()),@"unmatched":@(input.unmatched.load()),@"resets":@(input.resets.load()),@"midiErrors":@(box?box->failures.load():0),@"peak":@(engine.masterPeak.load()),@"tracks":rows,@"selected":engine.project.selected,@"plugin":au&&au->plugin?au->plugin:@"",@"parameters":@(au?au->params.count:0),@"audio":@(engine.audio.available()),@"audioRestartError":@(engine.audio.restartError),@"rate":@(rate),@"frames":@(frames.load()),@"midiSources":@(sources),@"pid":@(getpid()),@"dirty":@(dirty)};
@@ -215,7 +215,7 @@ static void installProject(PreparedProject &media,uint64_t expectedRevision){
  require(expectedRevision==documentRevision,@"The session changed during loading. Open the project again to continue.");
  engine.installGraph(media.project,media.staged);
  engine.deviceInput.close();
- auditionLoop=nil;lastRecording.reset();
+ loopBrace=braceState(0,BeatClock::bar,false);refreshBrace();lastRecording.reset();
  history.reset();regionSelection=nil;clipCue={};clearRange();
  ++documentRevision;
 }
@@ -359,6 +359,7 @@ static void redrawTheme(NSView *view){
  }
  redrawTheme(mainWindow.contentView);
 }
+-(void)toggleLoop:(id)sender{performRangeAction(@"toggle");refreshBrace();}
 -(void)loops:(RelayButton*)key{requestTransport(key.role);}
 -(void)pageSends:(id)sender{
  firstSend+=2;
@@ -525,7 +526,7 @@ static void redrawTheme(NSView *view){
 // The window can receive Escape before the Edit menu. Reserve the button's
 // Panic shortcut for the case where there is no range or loop to dismiss.
 -(BOOL)performKeyEquivalent:(NSEvent*)event{
- if((rangeSelection||auditionLoop||rangePreview)&&[event.charactersIgnoringModifiers isEqual:@"\033"]&&
+ if((rangeSelection||activeLoop()||rangePreview)&&[event.charactersIgnoringModifiers isEqual:@"\033"]&&
     !(event.modifierFlags&(NSEventModifierFlagCommand|NSEventModifierFlagOption|NSEventModifierFlagControl|NSEventModifierFlagShift))){
   if(self.attachedSheet||[self.firstResponder isKindOfClass:NSText.class])return NO;
   if(!event.isARepeat)performRangeAction(@"clear");
@@ -619,7 +620,11 @@ static void discoverInstruments(NSPopUpButton *menu){
   b.toolTip=b.title;
  }
  buildRecordingUI();
- speed=label(header,@"",NSMakeRect(732,24,92,22),13,graphite);
+ loopKey=keyFace(header,RelayKey::Mode,@"Loop",NSMakeRect(713,19,46,26),@selector(toggleLoop:));
+ loopKey.toolTip=@"Toggle arrangement loop · ⌘L sets the brace to a time selection";
+ loopKey.accessibilityLabel=@"Arrangement loop";
+ refreshBrace();
+ speed=label(header,@"",NSMakeRect(766,24,64,22),13,graphite);
  masterLabel=label(header,@"Master",NSMakeRect(830,24,210,20),12,graphite);
  masterLabel.alignment=NSTextAlignmentLeft;
  masterMeter=[[Monitor alloc]initWithFrame:NSMakeRect(888,26,152,12)];
@@ -645,7 +650,7 @@ static void discoverInstruments(NSPopUpButton *menu){
  ruler=[[Ruler alloc]initWithFrame:NSMakeRect(0,top-25,width,24)];[v addSubview:ruler];
  nextSends=keyFace(ruler,RelayKey::Action,@"›",NSMakeRect(193,2,18,20),@selector(pageSends:));
  nextSends.toolTip=@"Next pair of send destinations";nextSends.accessibilityLabel=nextSends.toolTip;
- ruler.toolTip=@"Click to seek · Option-click for free placement · Drag to pan or zoom";
+ ruler.toolTip=@"Drag the top edge to set, move or resize the loop · Option bypasses snap · Click below to seek or drag to pan and zoom";
  for(int i=0;i<3;i++){
   auto key=cap(v,(@[@"−",@"Fit",@"+"])[i],NSMakeRect(953+29*i+(i==2?8:0),69,i==1?37:29,31),@selector(zoomControl:),i-1);
   key.target=ruler;

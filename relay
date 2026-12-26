@@ -22,7 +22,7 @@ arguments = {
     "return-add": "revision name", "render": "path startTick endTick revision",
     "effects": "", "device": "track device patch", "device-edit": "track revision patch",
     "range-state": "", "range-select": "revision patch",
-    "range-loop": "revision patch", "range-duplicate": "revision patch", "range-preview": "revision patch", "range-clear": "revision selectionId",
+    "loop-set": "revision patch", "range-loop": "revision patch", "range-duplicate": "revision patch", "range-preview": "revision patch", "range-clear": "revision selectionId",
     "project-undo": "revision", "project-redo": "revision",
     "midi-edit": "track revision patch", "midi-undo": "revision",
     "colors": "", "colors-set": "revision patch", "colors-undo": "revision",

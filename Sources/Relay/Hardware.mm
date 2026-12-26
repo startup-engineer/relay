@@ -25,6 +25,7 @@ static double mixerValue(bool pan,double position){
 -(void)syncMode;
 @end
 static TransportPanel *header;
+static RelayButton *loopKey;
 static RelayKey selectedTransportKey(Transport::Mode mode){
  switch(mode){
   case Transport::Mode::Stopped:return RelayKey::Stop;
@@ -60,6 +61,7 @@ static void requestTransport(RelayKey key,PlayFrom from=PlayFrom::Selection){
  for(NSView *v in self.subviews){
   if(![v isKindOfClass:RelayButton.class])continue;
   RelayButton *key=(RelayButton*)v;
+  if(key==loopKey)continue;
   if(key.role==RelayKey::Record||key.role==RelayKey::Overdub)continue; // Recording and playback can both be active.
   if(key.role==RelayKey::Play)key.hidden=selected==RelayKey::Play;
   if(key.role==RelayKey::Pause)key.hidden=selected!=RelayKey::Play;

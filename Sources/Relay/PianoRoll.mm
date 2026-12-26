@@ -55,7 +55,7 @@ static void changeTempo(unsigned bpm,HistoryEdit edit={}){
   return;
  }
  engine.setBpm(bpm);
- clearAudition();
+ rebindLoopTempo();
  [header syncMode];
  [roll bind];
  history.commit(edit,@"tempo",@{@"bpm":@(previous)},@"Tempo updated   /   Audio loops retain their recorded speed",

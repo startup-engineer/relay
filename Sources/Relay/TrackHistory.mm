@@ -74,7 +74,6 @@ static void removeProjectTrack(unsigned index,HistoryEdit edit){
   inverse[@"archive"]=archive;
  }
  engine.removeTrack(index,edit.entry[@"selected"]);
- if(!isRecording())clearAudition();
  regionSelection=nil;clipCue={};clearRange();
  history.commit(edit,@"track",inverse,@"Removed track",replay,assets,archive.length);
  [studio refresh];

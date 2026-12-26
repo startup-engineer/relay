@@ -23,7 +23,7 @@ pub struct Window {
 }
 
 impl Window {
-    pub(crate) fn valid(self) -> bool {
+    pub fn valid(self) -> bool {
         self.end <= MAX_FRAME && self.end.saturating_sub(self.start) >= MIN_LOOP
     }
 

@@ -55,8 +55,9 @@ static void checkRecording(NSString *dir,NSString *sample){
  rejected(@{@"op":@"record-start",@"loopId":@"stale",@"revision":revision()},@"conflict");
  success(@{@"op":@"record-mode",@"mode":@"overdub",@"revision":revision()});
  success(@{@"op":@"seek",@"tick":@3600});
- success(cmd(@"record-start"));
+ success(@{@"op":@"record-start",@"loopId":loopBrace[@"id"],@"revision":revision()});
  rejected(@{@"op":@"record-mode",@"mode":@"replace",@"revision":revision()},@"busy");
+ rejected(@{@"op":@"loop-set",@"revision":revision(),@"loopId":loopBrace[@"id"],@"enabled":@NO},@"busy");
  rejected(@{@"op":@"range-loop",@"revision":revision(),@"selectionId":token,@"enabled":@NO},@"busy");
  block(0x20903452);block(0x20803400);
  for(unsigned n=0;n<100&&engine.transport.position()>BeatClock{rate,double(engine.transport.bpm())}.frame(3000);++n)block();

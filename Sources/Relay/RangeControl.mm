@@ -1,7 +1,7 @@
 #include "ArrangementRange.h"
 
 static NSDictionary *rangeState(){
- return @{@"revision":projectRevision(),@"auditionLoop":auditionLoop?:NSNull.null,@"rangeSelection":rangeSelection?:NSNull.null};
+ return @{@"revision":projectRevision(),@"loopBrace":loopBrace,@"auditionLoop":activeLoop()?:NSNull.null,@"rangeSelection":rangeSelection?:NSNull.null};
 }
 
 static void rangeGesture(NSArray *tracks,uint64_t start,uint64_t end,unsigned gridTicks){
@@ -51,27 +51,36 @@ static void duplicateRange(const ArrangementRange::Plan &plan,NSString *client){
  rangeGesture(rangeSelection[@"tracks"],plan.ticks.destination,plan.ticks.destinationEnd(),0);
 }
 
-static void startAudition(){
- require(!isRecording(),@"Finish recording before looping");
- require(rangeSelection!=nil,@"Select a time range first");
+// Editing or toggling a brace does not move the playhead. Only the original
+// explicit audition command also starts playback from the selection.
+static void setBrace(unsigned first,unsigned end,bool enabled,NSString *selection,bool audition){
+ expect(!isRecording()&&!fileOperationPending(),@"busy",@"Finish recording or wait for the active operation");
  BeatClock clock{rate,double(engine.transport.bpm())};
- auto start=clock.frame([rangeSelection[@"startTick"] unsignedLongLongValue]);
- auto end=clock.frame([rangeSelection[@"endTick"] unsignedLongLongValue]);
- expect(engine.audio.retry(),@"audio_unavailable",@"Could not restart audio");
- require(engine.transport.playLoop(start,end),@"Choose a loop of at least 4096 frames within the transport timeline");
- auditionLoop=@{@"selectionId":rangeSelection[@"selectionId"],@"startTick":rangeSelection[@"startTick"],
-                @"endTick":rangeSelection[@"endTick"]};
- [header syncMode];
- refreshRangeUI();
+ auto a=clock.frame(first),b=clock.frame(end);
+ require(Transport::validLoop(a,b),@"Choose a loop of at least 4096 frames within the transport timeline");
+ if(audition)expect(engine.audio.retry(),@"audio_unavailable",@"Could not restart audio");
+ if(enabled){
+  require(audition?engine.transport.playLoop(a,b):engine.transport.setLoop(a,b),@"Invalid transport loop");
+ }else engine.transport.clearLoop();
+ loopBrace=braceState(first,end,enabled,selection);
+ if(audition)[header syncMode];
+ refreshBrace();
+}
+static void useBrace(NSDictionary *bounds,bool enabled,bool audition=false){
+ setBrace([bounds[@"startTick"] unsignedIntValue],[bounds[@"endTick"] unsignedIntValue],
+          enabled,bounds==rangeSelection?bounds[@"selectionId"]:nil,audition);
 }
 
 static void rangeAction(NSString *action){
- if(isRecording()&&([action isEqual:@"loop"]||([action isEqual:@"clear"]&&auditionLoop)))
-  expect(false,@"busy",@"Finish recording before changing the loop");
  expect(!fileOperationPending(),@"busy",@"Wait for the active file operation");
- if([action isEqual:@"clear"]){clearAudition();clearRange();return;}
- if([action isEqual:@"loop"]){
-  if(auditionLoop)clearAudition();else startAudition();
+ if([action isEqual:@"clear"]){
+  if(activeLoop())useBrace(loopBrace,false);
+  clearRange();return;
+ }
+ if([action isEqual:@"toggle"]||[action isEqual:@"loop"]){
+  auto bounds=[action isEqual:@"loop"]&&rangeSelection?rangeSelection:loopBrace;
+  bool same=[bounds[@"startTick"] isEqual:loopBrace[@"startTick"]]&&[bounds[@"endTick"] isEqual:loopBrace[@"endTick"]];
+  useBrace(bounds,!same||!activeLoop());
   return;
  }
  require([action isEqual:@"duplicate"]&&rangeSelection,@"Select a time range first");
@@ -89,14 +98,24 @@ static NSDictionary *rangeCommand(NSDictionary *q,NSString *client){
                [q[@"gridTicks"] unsignedIntValue]);
   return rangeState();
  }
+ if([op isEqual:@"loop-set"]){
+  checkFields(q,@[@"enabled",@"loopId",@"startTick",@"endTick"]);
+  expect([loopBrace[@"id"] isEqual:q[@"loopId"]],@"conflict",@"Read the loop brace again");
+  require(clipFlag(q[@"enabled"]),@"Expected boolean enabled");
+  if(q[@"startTick"]||q[@"endTick"]){
+   require(integerIn(q[@"startTick"],0,UINT32_MAX)&&integerIn(q[@"endTick"],1,UINT32_MAX),@"Expected both loop bounds");
+   setBrace([q[@"startTick"] unsignedIntValue],[q[@"endTick"] unsignedIntValue],[q[@"enabled"] boolValue],nil,false);
+  }else useBrace(loopBrace,[q[@"enabled"] boolValue]);
+  return rangeState();
+ }
  if([op isEqual:@"range-loop"]){
   expect(!isRecording(),@"busy",@"Finish recording before changing the loop");
   checkFields(q,@[@"enabled",@"selectionId"]);
   require(clipFlag(q[@"enabled"]),@"Expected boolean enabled");
   bool enable=[q[@"enabled"] boolValue];
-  NSDictionary *target=enable?rangeSelection:auditionLoop;
+  NSDictionary *target=enable?rangeSelection:activeLoop();
   expect([target[@"selectionId"] isEqual:q[@"selectionId"]],@"conflict",@"Read the range and loop again");
-  if(enable)startAudition();else clearAudition();
+  useBrace(target,enable,enable);
   return rangeState();
  }
  expect([rangeSelection[@"selectionId"] isEqual:q[@"selectionId"]],@"conflict",@"Read the current range selection again");

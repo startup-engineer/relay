@@ -47,6 +47,10 @@ pub extern "C" fn relay_transport_play_from(c: &mut Controller, frame: u64) -> b
     c.play_from(frame)
 }
 #[no_mangle]
+pub extern "C" fn relay_transport_valid_loop(start: u64, end: u64) -> bool {
+    relay_engine::Window { start, end }.valid()
+}
+#[no_mangle]
 pub extern "C" fn relay_transport_set_loop(c: &mut Controller, start: u64, end: u64) -> bool {
     c.set_loop(start, end)
 }
