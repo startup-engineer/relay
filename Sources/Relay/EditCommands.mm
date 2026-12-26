@@ -5,7 +5,7 @@ static bool projectKeysAllowed(){
         !mainWindow.attachedSheet&&![mainWindow.firstResponder isKindOfClass:NSText.class];
 }
 
-enum class EditCommand {Delete,Duplicate,Rename,Mute,Solo,Arm,Up,Down};
+enum class EditCommand {Delete,Duplicate,Rename,Mute,Solo,Arm,Up,Down,Split,NewMidi};
 template<class Command> struct Shortcut {
  Command command;
  NSString *title,*key;
@@ -36,7 +36,9 @@ static const Shortcut<EditCommand> editBindings[]={
  {EditCommand::Solo,@"Solo Track",@"s",0},
  {EditCommand::Arm,@"Arm Track",@"c",0},
  {EditCommand::Up,@"Move Track Up",@"\uf700",NSEventModifierFlagCommand},
- {EditCommand::Down,@"Move Track Down",@"\uf701",NSEventModifierFlagCommand}
+ {EditCommand::Down,@"Move Track Down",@"\uf701",NSEventModifierFlagCommand},
+ {EditCommand::Split,@"Split",@"e",NSEventModifierFlagCommand},
+ {EditCommand::NewMidi,@"Insert MIDI Clip",@"m",NSEventModifierFlagCommand|NSEventModifierFlagShift}
 };
 static void addEditItems(NSMenu *menu){
  for(auto &binding:editBindings){
@@ -61,7 +63,8 @@ struct EditTarget {
  }
  bool accepts(EditCommand command)const{
   if(rangePreview||fileOperationPending()||!projectKeysAllowed())return false;
-  if(command==EditCommand::Duplicate&&rangeSelection)return true;
+  if(command==EditCommand::Split||command==EditCommand::NewMidi)return !isRecording()&&(insertion||rangeSelection);
+  if((command==EditCommand::Delete||command==EditCommand::Duplicate)&&(rangeSelection||selectedClips.count))return !isRecording();
   if(kind==EditFocus::None)return false;
   if(command==EditCommand::Delete)return kind!=EditFocus::Title||!recording;
   if(kind==EditFocus::Note)return false;
@@ -114,7 +117,8 @@ static bool validateEditItem(NSMenuItem *item){
  NSString *name=editBindings[item.tag].title;
  bool enabled=t.accepts(command);
  if(enabled){
-  if(command==EditCommand::Duplicate&&rangeSelection)name=@"Duplicate Range";
+  if((command==EditCommand::Delete||command==EditCommand::Duplicate)&&(rangeSelection||selectedClips.count))
+   name=[name stringByAppendingString:rangeSelection?@" Range":@" Clips"];
   else if(command<=EditCommand::Rename)name=[name stringByAppendingFormat:@" %@",t.label()];
   else if(command==EditCommand::Mute&&[t.row[@"mute"] boolValue])name=@"Unmute Track";
   else if(command==EditCommand::Solo&&[t.row[@"solo"] boolValue])name=@"Unsolo Track";
@@ -155,7 +159,12 @@ static bool performEditCommand(EditCommand command){
  if(!t.accepts(command))return false;
  @try{
   if(command==EditCommand::Rename){promptRename(t);return true;}
-  if(command==EditCommand::Duplicate&&rangeSelection){rangeAction(@"duplicate");return true;}
+  if(command==EditCommand::Split||command==EditCommand::NewMidi){
+   ArrangementEdit::execute(command==EditCommand::Split?@"split":@"new-midi");return true;
+  }
+  if(rangeSelection||selectedClips.count){
+   ArrangementEdit::execute(command==EditCommand::Delete?@"delete":@"duplicate");return true;
+  }
   auto i=t.index;
   NSString *key=t.row[@"id"];
   bool copy=command==EditCommand::Duplicate;

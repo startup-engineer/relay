@@ -252,7 +252,7 @@ static bool interpolatingScale=false;
  uint64_t rangeAnchor,rangeEnd;
  unsigned rangeGrid;
  double midiDown;
- BOOL midiResize;
+ BOOL midiResize,copyDrag;
  NSNumber *midiDestination;
  double downX,previewStart,previewEnd;
  int dragEdge;

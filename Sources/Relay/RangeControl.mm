@@ -2,8 +2,10 @@
 static void rangeGesture(NSArray *,uint64_t,uint64_t,unsigned);
 #include "Selection.mm"
 
+static NSDictionary *rangeState();
+#include "ArrangementEdit.mm"
 static NSDictionary *rangeState(){
- return @{@"selection":selectionState(),@"revision":projectRevision(),@"loopBrace":loopBrace,@"auditionLoop":activeLoop()?:NSNull.null,@"rangeSelection":rangeSelection?:NSNull.null};
+ return @{@"clipboardId":ArrangementEdit::clipboard.token?:NSNull.null,@"selection":selectionState(),@"revision":projectRevision(),@"loopBrace":loopBrace,@"auditionLoop":activeLoop()?:NSNull.null,@"rangeSelection":rangeSelection?:NSNull.null};
 }
 
 static void rangeGesture(NSArray *tracks,uint64_t start,uint64_t end,unsigned gridTicks){

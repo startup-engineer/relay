@@ -1,13 +1,19 @@
-// Atomic publication shared by range duplication and MIDI recording. Both planners and
-// history both provide replacements for existing lanes. No selection or
-// command state is needed to apply or reverse the transaction.
-static void commitRange(NSDictionary *changes,HistoryEdit edit={},bool take=false){
- if(edit.entry)changes=edit.entry;
+// Validate and prepare all replacement schedules before a single publication.
+// Only clipboard edits can change the set of referenced audio assets. Their
+// inverse owns the previous media so undo never needs file system access.
+static void commitRange(NSDictionary *changes,HistoryEdit edit={},bool take=false,NSDictionary *media=nil){
+ if(edit.entry){
+  changes=media?edit.entry[@"changes"]:edit.entry;
+  if(media)media=edit.entry[@"media"];
+ }
+ NSMutableDictionary *previous=[NSMutableDictionary dictionary];
+ NSMutableArray *assets=[NSMutableArray array];
  require([changes isKindOfClass:NSDictionary.class]&&changes.count&&changes.count<=engine.voices.size(),
          @"Expected changed arrangement tracks");
  struct Lane {
   unsigned index;
   Track *track;
+  bool replaceAudio=false;
   RegionSchedule audio;
   PreparedClip midi;
   NSString *revision=nil;
@@ -24,9 +30,9 @@ static void commitRange(NSDictionary *changes,HistoryEdit edit={},bool take=fals
   require([patch isKindOfClass:NSDictionary.class]&&patch.count,@"Expected a non-empty range patch");
   for(NSString *field in patch)
    require([field isEqual:@"regions"]||[field isEqual:@"clip"],@"Invalid range field");
-  if(!take&&patch[@"clip"])require(hasMidi(before[@"clip"])&&[patch[@"clip"] isKindOfClass:NSDictionary.class]&&
+  if(!media&&!take&&patch[@"clip"])require(hasMidi(before[@"clip"])&&[patch[@"clip"] isKindOfClass:NSDictionary.class]&&
        hasMidi(patch[@"clip"]),@"Range edits require MIDI placements");
-  if(patch[@"regions"])require(before[@"regions"]&&[patch[@"regions"] isKindOfClass:NSArray.class],
+  if(!media&&patch[@"regions"])require(before[@"regions"]&&[patch[@"regions"] isKindOfClass:NSArray.class],
        @"Range edits require an audio region lane");
   auto &lane=lanes.emplace_back();
   require([next update:i values:patch preparedClip:&lane.midi],@"Invalid arrangement change");
@@ -35,10 +41,20 @@ static void commitRange(NSDictionary *changes,HistoryEdit edit={},bool take=fals
   NSDictionary *row=next.tracks[i];
   if(patch[@"regions"]){
    auto &current=lane.track->regions;
-   lane.audio=compileRegions(row[@"regions"],next.arrangement,rate,lane.track->length(),current.sources);
+   lane.replaceAudio=true;
+   RegionSources *available=media[key]?:current.sources;
+   lane.audio=compileRegions(row[@"regions"],next.arrangement,rate,lane.track->length(),available);
+   if(media&&current.sources){
+    // Unchanged files stay pinned by the new schedule. Charge history
+    // only for the assets it actually has to keep alive for restoration.
+    for(NSString *path in current.sources)if(!lane.audio.sources[path]){
+     previous[key]=current.sources;
+     [assets addObject:current.sources[path]];
+    }
+   }
    // Duplication cannot add or orphan a file. The live schedule pins every
    // referenced asset in either direction, so history only stores metadata.
-   require(lane.audio.active&&current.active&&lane.audio.sources.count==current.sources.count,
+   if(!media)require(lane.audio.active&&current.active&&lane.audio.sources.count==current.sources.count,
            @"Range edits cannot change the loop or source set");
   }
   if(lane.midi)lane.revision=NSUUID.UUID.UUIDString;
@@ -48,7 +64,7 @@ static void commitRange(NSDictionary *changes,HistoryEdit edit={},bool take=fals
  // Both sets of retired schedules remain owned by lanes until after release.
  publishArrangement([&]() noexcept {
   for(auto &lane:lanes){
-   if(lane.audio.active)lane.track->regions.spans.swap(lane.audio.spans);
+   if(lane.replaceAudio)std::swap(lane.track->regions,lane.audio);
    if(lane.midi)lane.track->player.publishPrepared(lane.midi);
   }
  });
@@ -63,7 +79,7 @@ static void commitRange(NSDictionary *changes,HistoryEdit edit={},bool take=fals
     track.editingClip=nil;
    if(engine.current()==&track)[roll bind];
   }
-  if(lane.audio.active&&[regionSelection[@"track"] isEqual:row[@"id"]]&&
+  if(lane.replaceAudio&&[regionSelection[@"track"] isEqual:row[@"id"]]&&
      ![[row[@"regions"] valueForKey:@"id"] containsObject:regionSelection[@"region"]])regionSelection=nil;
   [scroll.rows[lane.index] wave].needsDisplay=YES;
  }
@@ -79,6 +95,10 @@ static void commitRange(NSDictionary *changes,HistoryEdit edit={},bool take=fals
    }
   }
   history.commit(edit,@"midi",inverse,@"Recorded MIDI take",[](HistoryEdit e){commitRange(nil,e,true);},nil,bytes);
+ }
+ else if(media){
+  auto entry=@{@"changes":inverse,@"media":previous};
+  history.commit(edit,@"range",entry,@"Edited arrangement",[](HistoryEdit e){commitRange(nil,e,false,@{});},assets);
  }
  else history.commit(edit,@"range",inverse,@"Duplicated arrangement range",[](HistoryEdit e){commitRange(nil,e);});
 }

@@ -46,7 +46,7 @@ static double laneHeight(unsigned i){
  return engine.project.tracks[_index][@"regions"][it-plan.spans.begin()];
 }
 -(BOOL)beginRegion:(NSEvent*)event{
- pendingEdit=nil;dragSource=nil;warpHandle=0;warpPreview=nil;
+ pendingEdit=nil;dragSource=nil;warpHandle=0;warpPreview=nil;copyDrag=NO;
  NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
  if(!engine.voices[_index]->regions.active||p.y>=laneHeight(_index)){selectRegion(nil);return NO;}
  unsigned frame=0;
@@ -100,6 +100,7 @@ static double laneHeight(unsigned i){
  double raw=(dragEdge>0?end:start)+dx*[self framesPerPoint]*hz/rate;
  unsigned grid=snapGrid(event.modifierFlags);
  auto value=snapFrame(lround(std::clamp(raw,0.,limit)),grid,header,engine.project.bpm);
+ copyDrag=!dragEdge&&(event.modifierFlags&NSEventModifierFlagOption);
  previewStart=dragEdge>0?start:value;
  previewEnd=dragEdge<0?end:dragEdge>0?value:value+length;
  pendingEdit=@{@"track":regionSelection[@"track"],@"region":dragSource[@"id"],
@@ -117,7 +118,10 @@ static double laneHeight(unsigned i){
   }
  }
  warpHandle=0;warpPreview=nil;
- if(pendingEdit)submitRegionEdit(pendingEdit,dragRevision);
+ if(pendingEdit&&copyDrag){
+  @try{transferClip(pendingEdit[@"track"],previewStart,true,true,dragRevision);}
+  @catch(NSException *e){showIssue(e.reason);}
+ }else if(pendingEdit)submitRegionEdit(pendingEdit,dragRevision);
  dragSource=nil;pendingEdit=nil;self.needsDisplay=YES;
 }
 -(void)drawRegionSelection{

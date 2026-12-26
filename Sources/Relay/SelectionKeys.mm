@@ -21,6 +21,15 @@ static bool handleSelectionKey(NSEvent *event){
   if(arrow==NSDownArrowFunctionKey)++row;
   row=std::clamp(row,0,int(engine.voices.size())-1);
   tick=std::clamp<int64_t>(tick,0,UINT32_MAX);
+  if(!flags&&(selectedClips.count||editTarget().clip)&&(arrow==NSLeftArrowFunctionKey||arrow==NSRightArrowFunctionKey)){
+   auto top=clipBounds?[clipBounds[@"startTick"] unsignedIntValue]:[head[@"tick"] unsignedIntValue];
+   if(selectedClips.count)for(unsigned i=0;i<engine.voices.size();++i)
+    if(selectedLanes[engine.project.tracks[i][@"id"]]){row=i;break;}
+   require(arrow==NSRightArrowFunctionKey||top>=unsigned(step),@"Cannot move before the song start");
+   tick=int64_t(top)+(arrow==NSLeftArrowFunctionKey?-step:step);
+   ArrangementEdit::execute(@"move",nil,pointAt(engine.project.tracks[row][@"id"],tick));
+   return true;
+  }
   auto point=pointAt(engine.project.tracks[row][@"id"],tick);
   if(flags)extendTo(point);else selectPoint(point);
   TrackStrip *strip=scroll.rows[row];

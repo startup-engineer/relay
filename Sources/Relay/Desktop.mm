@@ -131,6 +131,7 @@ static void stopNotes(){
 static NSString *const renderBackend=@"rust";
 static NSString *projectRevision();
 static id desktopCommand(NSDictionary *q);
+static void clearClipboard();
 static id legacyCommand(NSDictionary *q,NSString *client=nil){
  NSString *op=q[@"op"];
  auto track=engine.current();
@@ -229,7 +230,7 @@ static void installProject(PreparedProject &media,uint64_t expectedRevision){
  engine.installGraph(media.project,media.staged);
  engine.deviceInput.close();
  loopBrace=braceState(0,BeatClock::bar,false);refreshBrace();lastRecording.reset();
- history.reset();editFocus={};regionSelection=nil;clipCue={};clearRange();
+ clearClipboard();history.reset();editFocus={};regionSelection=nil;clipCue={};clearRange();
  ++documentRevision;
 }
 static void markSaved(NSString *path,NSData *bytes=nil,ProjectFile::Lease file={}){
@@ -250,6 +251,7 @@ static void finishSave(NSString *path,NSData *data,ProjectFile::Lease file){
 static void refreshAutomation(unsigned index);
 static void presentAutomation(NSDictionary *q);
 #include "AgentControl.mm"
+static void clearClipboard(){ArrangementEdit::clipboard={};}
 #include "RecordingUI.mm"
 #include "AutomationUI.mm"
 #include "ColorUI.mm"
@@ -562,10 +564,34 @@ static void redrawTheme(NSView *view){
  return NSTerminateNow;
 }
 @end
+// Native responder-chain actions keep Cut, Copy and Paste available in
+// text fields and plug-in windows even when the arrangement owns a selection.
+static bool clipboardAllowed(SEL action){
+ if(!projectKeysAllowed()||rangePreview||fileOperationPending()||isRecording()||editFocus.kind==EditFocus::Note)return false;
+ if(action==@selector(selectAll:))return true;
+ if(action==@selector(paste:))return insertion&&ArrangementEdit::clipboard.token;
+ return rangeSelection||selectedClips.count||editTarget().clip;
+}
+static void clipboardAction(SEL action){
+ if(!clipboardAllowed(action))return;
+ @try{
+  if(action==@selector(selectAll:))selectAllClips();
+  else ArrangementEdit::execute(action==@selector(copy:)?@"copy":action==@selector(cut:)?@"cut":@"paste");
+ }@catch(NSException *e){showIssue(e.reason);NSBeep();}
+}
 // Scope shortcuts to the project window, leaving AU editors and sheets alone.
 @interface RelayProjectWindow:NSWindow
 @end
 @implementation RelayProjectWindow
+-(void)copy:(id)sender{clipboardAction(_cmd);}
+-(void)cut:(id)sender{clipboardAction(_cmd);}
+-(void)paste:(id)sender{clipboardAction(_cmd);}
+-(void)selectAll:(id)sender{clipboardAction(_cmd);}
+-(BOOL)validateMenuItem:(NSMenuItem *)item{
+ auto a=item.action;
+ if(a==@selector(copy:)||a==@selector(cut:)||a==@selector(paste:)||a==@selector(selectAll:))return clipboardAllowed(a);
+ return [super validateMenuItem:item];
+}
 // The window can receive Escape before the Edit menu. Reserve the button's
 // Panic shortcut for the case where there is no range or loop to dismiss.
 -(BOOL)performKeyEquivalent:(NSEvent*)event{
@@ -886,6 +912,7 @@ static int desktopMain(){
  addEditItems(edit.submenu);
  addRangeItems(edit.submenu);
  [edit.submenu addItem:NSMenuItem.separatorItem];
+ [edit.submenu addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"];
  [edit.submenu addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
  [edit.submenu addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
  [edit.submenu addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];

@@ -507,7 +507,7 @@ static void checkRangeGestures(){
  auto tint=scroll.rows[1].wave.subviews.lastObject;
  assert([tint isKindOfClass:Playhead.class]&&!tint.hidden&&![tint hitTest:NSZeroPoint]);
  assert([studio validateMenuItem:duplicate]&&[studio validateMenuItem:loop]);
- assert([duplicate.title isEqual:@"Duplicate Range"]&&!performEditCommand(EditCommand::Delete));
+ assert([duplicate.title isEqual:@"Duplicate Range"]&&editTarget().accepts(EditCommand::Delete));
  [ruler setViewport:Timeline{2400,3840}];assert(tint.hidden);
  [ruler setViewport:Timeline{0,3840}];assert(!tint.hidden);
  drag(2,2101,0,731,NSEventModifierFlagShift|NSEventModifierFlagCommand);
