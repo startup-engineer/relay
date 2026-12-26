@@ -71,6 +71,7 @@ Prefix each entry with `./relay`. TRACK is an ID, REV a project revision, CLIP_R
 | Command | Wire fields after op | Effect |
 |---|---|---|
 | commands | none | Supported operations, revision requirements, fields and async names |
+| resources | none | [Unique media budgets](docs/media-resources.md) for live tracks, pending audio and history, with revision and archive sizes |
 | project | none | Document version, revision, path, dirty, needsSave, selected, bpm, ppq, rate, transport and ordered tracks |
 | track TRACK | track | Single row with project revision and detailed AU parameters if present |
 | project-undo REV | revision | Undo one edit. Returns the project or an AU restore receipt |

@@ -7,10 +7,16 @@ static void checkTrackHistory(NSString *dir){
  auto port=engine.voices[1]->port.id;
  auto primary=engine.voices[1]->primary;
  auto shared=engine.voices[1]->regions.spans[0].asset;
+ // Three separate primaries for the same path, plus a shared region source.
+ auto initial=resources();
+ assert([initial[@"live"][@"assets"] isEqual:@4]&&[initial[@"historyOnly"][@"assets"] isEqual:@0]);
  auto before=history.undo.count;
  auto removed=success(@{@"op":@"track-remove",@"revision":revision(),@"track":@"y",@"client":@"arranger"});
  assert(history.undo.count==before+1&&[removed[@"undoClient"] isEqual:@"arranger"]);
  assert(history.mediaBytes==primary.storageBytes+engine.voices[0]->regions.sources.allValues.firstObject.storageBytes);
+ auto remaining=resources();
+ assert([remaining[@"live"][@"assets"] isEqual:@3]&&[remaining[@"total"] isEqual:initial[@"total"]]);
+ assert([remaining[@"historyOnly"][@"memoryBudgetBytes"] unsignedLongLongValue]==primary.storageBytes);
  auto compact=engine.project.document;
  auto rev=revision();
  {
@@ -71,6 +77,8 @@ static void checkMissingInstrument(){
  auto action=history.undo.lastObject;
  NSData *archive=action.patch[@"archive"];
  NSDictionary *savedRow=[NSPropertyListSerialization propertyListWithData:archive options:0 format:nil error:nil];
+ assert([resources()[@"undoArchiveBytes"] unsignedLongLongValue]==archive.length);
+ assert([resources()[@"redoArchiveBytes"] isEqual:@0]);
  assert(history.mediaBytes==archive.length&&[savedRow[@"state"][@"marker"] isEqual:@42]);
  auto rev=revision();
  auto pending=beginOperation(@{@"op":@"project-undo",@"revision":rev,@"client":@"test"});

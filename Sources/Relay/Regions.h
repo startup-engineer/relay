@@ -5,6 +5,21 @@
 #include "StreamReader.h"
 #include "StreamMedia.h"
 
+// Capacity charged by both history and on-demand resource accounting.
+// The stream waveform and audio reader have separate handles to one file.
+struct MediaFootprint {
+ uint64_t assets=0,pcmBytes=0,waveformBytes=0,cacheBytes=0,temporaryBytes=0,descriptors=0;
+ uint64_t memoryBytes()const{return pcmBytes+waveformBytes+cacheBytes;}
+ void add(const MediaFootprint &other){
+  assets+=other.assets;
+  pcmBytes+=other.pcmBytes;
+  waveformBytes+=other.waveformBytes;
+  cacheBytes+=other.cacheBytes;
+  temporaryBytes+=other.temporaryBytes;
+  descriptors+=other.descriptors;
+ }
+};
+
 // A schedule owns only the extra files referenced on that lane. Their stable
 // addresses let the callback read raw PCM without ARC or path lookups.
 @interface RegionAsset : NSObject {
@@ -12,13 +27,25 @@
  std::unique_ptr<StreamReader> reader;
  bool direct;
 }
+-(MediaFootprint)footprint;
 -(size_t)storageBytes;
 @end
 @implementation RegionAsset
--(size_t)storageBytes{
- if(reader)return reader->storageBytes()+sample.streamWave->storageBytes();
- return sample.pcm.capacity()*sizeof(float)+sample.waveform.storageBytes();
+-(MediaFootprint)footprint{
+ MediaFootprint usage;
+ usage.assets=1;
+ if(reader){
+  usage.cacheBytes=reader->storageBytes();
+  usage.waveformBytes=sample.streamWave->storageBytes();
+  usage.descriptors=2;
+  if(!direct)usage.temporaryBytes=uint64_t(sample.frames())*2*sizeof(float);
+ }else{
+  usage.pcmBytes=sample.pcm.capacity()*sizeof(float);
+  usage.waveformBytes=sample.waveform.storageBytes();
+ }
+ return usage;
 }
+-(size_t)storageBytes{return [self footprint].memoryBytes();}
 @end
 typedef NSDictionary<NSString *,RegionAsset *> RegionSources;
 
