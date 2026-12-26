@@ -330,11 +330,11 @@ bool setSampler(unsigned i,const SliceMap *map,NSNumber *choke){
 }
 void setClip(unsigned i,NSDictionary *doc){
  require(i<voices.size(),@"Unknown track");
- Clip clip;
+ PreparedClip clip;
  require([project update:i values:@{@"clip":doc?:NSNull.null} preparedClip:&clip],@"Invalid MIDI clip. Check bounds, overlapping placements or notes, and the 256 notes per clip limit.");
  ++voices[i]->laneRevision;
  voices[i]->revision=NSUUID.UUID.UUIDString;
- voices[i]->player.publish(clip);
+ voices[i]->player.publishPrepared(clip);
 }
 void setBpm(unsigned bpm){
  require(transport.setTempo(bpm),@"Tempo must be 30–300 BPM");
@@ -345,8 +345,7 @@ std::unique_ptr<Track> prepareTrack(NSDictionary *t,SampleData *prepared=nullptr
  auto v=std::make_unique<Track>(nextID++,primary);syncMix(*v,t);
  if(t[@"inserts"])v->rack.load(t[@"inserts"],sampleRate,v->chain);
  if(t[@"clip"]){
-  Clip clip;require(decodeClip(t[@"clip"],clip),@"Invalid clip");
-  v->player.publish(clip);
+  Clip clip;require(decodeClip(t[@"clip"],clip,false)&&v->player.publish(clip),@"Invalid clip");
  }
  if([t[@"kind"] isEqual:@"return"]){
   v->isReturn=true;

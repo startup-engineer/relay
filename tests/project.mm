@@ -65,7 +65,8 @@ static void checkPlacements(){
    @"bars":@1,@"enabled":@YES,@"notes":@[@{@"tick":@0,@"duration":@1,@"key":@0,@"velocity":@1}]}];
  }
  auto lane=@{@"bars":@2048,@"enabled":@YES,@"loop":@NO,@"placements":parts};
- assert([p update:0 values:@{@"clip":lane}]);
+ PreparedClip schedule;
+ assert([p update:0 values:@{@"clip":lane} preparedClip:&schedule]&&schedule);
  assert([p.formatVersion intValue]==4&&[[RelayProject read:p.document].document isEqual:p.document]);
  auto before=p.document;
  NSMutableDictionary *old=[before mutableCopy],*oldRow=[p.tracks[0] mutableCopy],*oldLane=[lane mutableCopy];
@@ -73,9 +74,9 @@ static void checkPlacements(){
  auto migrated=[RelayProject read:old];
  assert([migrated.document isEqual:before]&&[oldLane[@"loop"] boolValue]);
  parts[1]=parts[0];
- assert(![p update:0 values:@{@"clip":lane}]&&[p.document isEqual:before]);
- Clip schedule;assert(decodeClip(p.tracks[0][@"clip"],schedule));
- ClipPlayer player;player.publish(schedule);
+ PreparedClip rejected;
+ assert(![p update:0 values:@{@"clip":lane} preparedClip:&rejected]&&!rejected&&[p.document isEqual:before]);
+ ClipPlayer player;player.publishPrepared(schedule);
  BeatClock clock{48000,120};
  unsigned count=0;
  auto send=[&](unsigned key,unsigned velocity,unsigned offset){
@@ -114,7 +115,33 @@ static void checkDenseEdits(){
  auto elapsed=std::chrono::steady_clock::now()-start;
  printf("500 dense track gain edits: %.2f ms\n",std::chrono::duration<double,std::milli>(elapsed).count());
  assert([p.tracks[0][@"clip"][@"notes"] count]==Clip::limit);
- assert([p update:0 values:@{@"clip":NSNull.null}]);
+ ClipPlayer player;
+ NSDictionary *dense=p.tracks[0][@"clip"];
+ NSDictionary *patch=@{@"clip":dense};
+ start=std::chrono::steady_clock::now();
+ for(unsigned i=0;i<100;i++)@autoreleasepool{
+  PreparedClip next;
+  assert([p update:0 values:patch preparedClip:&next]);
+  assert(next);
+  player.publishPrepared(next);
+ }
+ elapsed=std::chrono::steady_clock::now()-start;
+ printf("100 dense MIDI edits and publication: %.2f ms\n",std::chrono::duration<double,std::milli>(elapsed).count());
+ // The document keeps one source, while playback projects 32,768 notes.
+ auto part=@{@"id":@"p",@"name":@"Dense",@"startTick":@0,@"durationTicks":@(128*BeatClock::bar),
+             @"bars":@1,@"enabled":@YES,@"notes":dense[@"notes"]};
+ auto repeated=@{@"clip":@{@"bars":@128,@"loop":@NO,@"enabled":@YES,@"placements":@[part]}};
+ start=std::chrono::steady_clock::now();
+ for(unsigned i=0;i<40;i++)@autoreleasepool{
+  PreparedClip next;
+  assert([p update:0 values:repeated preparedClip:&next]&&next);
+  player.publishPrepared(next);
+ }
+ elapsed=std::chrono::steady_clock::now()-start;
+ printf("40 repeated MIDI edits and publication: %.2f ms\n",std::chrono::duration<double,std::milli>(elapsed).count());
+ PreparedClip clear;
+ assert([p update:0 values:@{@"clip":NSNull.null} preparedClip:&clear]&&clear);
+ player.publishPrepared(clear);
  assert(!p.tracks[0][@"clip"]);
 }
 

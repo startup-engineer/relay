@@ -1,5 +1,6 @@
 //! Control-thread bridge. No host object, callback, or pointer is stored in Project.
 //! Input spans are copied synchronously. No Rust borrows escape this boundary.
+use super::clip::PreparedClip;
 use relay_engine::{
     clip::Note,
     project::{Device, Insert, Pattern, Project, Track},
@@ -108,16 +109,29 @@ pub unsafe extern "C" fn relay_project_destroy(p: *mut Project) {
 
 /// # Safety
 /// The host owns p exclusively and supplies valid spans unrelated to p.
+/// A non-null output requests a replacement schedule and must be writable.
+/// On success the caller owns the handle until relay_clip_release.
 #[no_mangle]
 pub unsafe extern "C" fn relay_project_put(
     p: &mut Project,
     index: usize,
     row: &Row,
     keep_clip: bool,
+    output: Option<&mut *mut PreparedClip>,
 ) -> bool {
     let Some(track) = (unsafe { row.decode() }) else {
         return false;
     };
+    if let Some(out) = output {
+        if keep_clip {
+            return false;
+        }
+        let Ok(schedule) = p.replace_prepared(index, track) else {
+            return false;
+        };
+        *out = PreparedClip::into_handle(schedule);
+        return true;
+    }
     let result = if keep_clip {
         p.replace_settings(index, track)
     } else if index == p.tracks().len() {

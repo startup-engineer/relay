@@ -29,7 +29,7 @@ extern "C" {
  RustProject *relay_project_create();
  RustProject *relay_project_clone(const RustProject *);
  void relay_project_destroy(RustProject *);
- bool relay_project_put(RustProject *,size_t,const ProjectRow *,bool keepClip);
+ bool relay_project_put(RustProject *,size_t,const ProjectRow *,bool keepClip,RustPreparedClip **);
  uint16_t relay_project_tempo(const RustProject *);
  bool relay_project_set_tempo(RustProject *,uint16_t);
  size_t relay_project_selected(const RustProject *);
@@ -43,7 +43,7 @@ static ProjectSpan<char> projectText(NSString *s){
 }
 // Rust accepts the exact values or rejects the whole edit. The immutable
 // input doubles as the UI snapshot and retains opaque plug-in fields.
-static bool commitRow(RustProject *project,NSUInteger index,NSDictionary *input,const Clip &schedule,bool keepClip=false){
+static bool commitRow(RustProject *project,NSUInteger index,NSDictionary *input,const Clip &schedule,bool keepClip=false,PreparedClip *out=nullptr){
  ProjectRow r{};
  NSArray *devices=input[@"inserts"];
  if(devices&&(![devices isKindOfClass:NSArray.class]||devices.count>32))return false;
@@ -87,5 +87,8 @@ static bool commitRow(RustProject *project,NSUInteger index,NSDictionary *input,
   r.looping=schedule.loop;r.enabled=schedule.enabled;
   r.notes={schedule.notes.data(),schedule.size};
  }
- return relay_project_put(project,index,&r,keepClip);
+ RustPreparedClip *prepared=nullptr;
+ if(!relay_project_put(project,index,&r,keepClip,out?&prepared:nullptr))return false;
+ if(out)out->reset(prepared);
+ return true;
 }

@@ -51,7 +51,7 @@ struct MixChannel {
 -(NSDictionary *)add:(NSString *)source kind:(NSString *)kind;
 -(BOOL)append:(NSDictionary*)row;
 -(BOOL)update:(unsigned)i values:(NSDictionary*)values;
--(BOOL)update:(unsigned)i values:(NSDictionary*)values preparedClip:(Clip*)out;
+-(BOOL)update:(unsigned)i values:(NSDictionary*)values preparedClip:(PreparedClip*)out;
 -(void)move:(unsigned)from to:(unsigned)to;
 -(void)remove:(unsigned)i;
 -(NSNumber *)formatVersion;
@@ -171,7 +171,7 @@ static bool validRow(NSDictionary *t,Clip &schedule,bool keepClip=false,bool kee
 -(BOOL)update:(unsigned)i values:(NSDictionary*)values{
  return [self update:i values:values preparedClip:nullptr];
 }
--(BOOL)update:(unsigned)i values:(NSDictionary*)values preparedClip:(Clip*)out{
+-(BOOL)update:(unsigned)i values:(NSDictionary*)values preparedClip:(PreparedClip*)out{
  if(i>=_tracks.count||values[@"id"]||values[@"kind"]||values[@"source"])return NO;
  NSMutableDictionary *row=[_tracks[i] mutableCopy];
  for(NSString *key in values){
@@ -185,8 +185,7 @@ static bool validRow(NSDictionary *t,Clip &schedule,bool keepClip=false,bool kee
  Clip schedule;
  if(!validRow(row,schedule,keepClip,!values[@"regions"]))return NO;
  if((values[@"automation"]||values[@"inserts"])&&!Automation::validLanes(row))return NO;
- if(!commitRow(_core,i,row,schedule,keepClip))return NO;
- if(out)*out=std::move(schedule);
+ if(!commitRow(_core,i,row,schedule,keepClip,keepClip?nullptr:out))return NO;
  NSDictionary *edited=[row copy];
  NSMutableArray *next=[_tracks mutableCopy];next[i]=edited;_tracks=[next copy];
  return YES;
