@@ -6,12 +6,29 @@ static bool projectKeysAllowed(){
 }
 
 enum class EditCommand {Delete,Duplicate,Rename,Mute,Solo,Arm,Up,Down};
-struct EditBinding {
- EditCommand command;
+template<class Command> struct Shortcut {
+ Command command;
  NSString *title,*key;
  NSEventModifierFlags modifiers;
+ void addTo(NSMenu *menu,SEL action)const{
+  auto item=[menu addItemWithTitle:title action:action keyEquivalent:key];
+  item.tag=NSInteger(command);item.target=studio;item.keyEquivalentModifierMask=modifiers;
+ }
 };
-static const EditBinding editBindings[]={
+template<class Command,size_t N>
+static std::optional<Command> shortcutFor(NSEvent *event,const Shortcut<Command> (&bindings)[N]){
+ if(!projectKeysAllowed())return {};
+ auto mask=NSEventModifierFlagCommand|NSEventModifierFlagOption|NSEventModifierFlagControl|NSEventModifierFlagShift;
+ auto flags=event.modifierFlags&mask;
+ auto value=event.charactersIgnoringModifiers.lowercaseString;
+ if([value isEqual:@"\b"]||[value isEqual:@"\uf728"])value=@"\x7f";
+ // Keyboard layouts can require Shift to type a plus sign.
+ if([value isEqual:@"+"])flags&=~NSEventModifierFlagShift;
+ for(auto &binding:bindings)
+  if(binding.modifiers==flags&&[value isEqual:binding.key])return binding.command;
+ return {};
+}
+static const Shortcut<EditCommand> editBindings[]={
  {EditCommand::Delete,@"Delete",@"\x7f",0},
  {EditCommand::Duplicate,@"Duplicate",@"d",NSEventModifierFlagCommand},
  {EditCommand::Rename,@"Rename",@"r",NSEventModifierFlagCommand},
@@ -24,8 +41,7 @@ static const EditBinding editBindings[]={
 static void addEditItems(NSMenu *menu){
  for(auto &binding:editBindings){
   if(binding.command==EditCommand::Mute)[menu addItem:NSMenuItem.separatorItem];
-  auto item=[menu addItemWithTitle:binding.title action:@selector(performEdit:) keyEquivalent:binding.key];
-  item.tag=NSInteger(binding.command);item.target=studio;item.keyEquivalentModifierMask=binding.modifiers;
+  binding.addTo(menu,@selector(performEdit:));
  }
  [menu addItem:NSMenuItem.separatorItem];
 }
@@ -80,7 +96,7 @@ static EditTarget editTarget(){
  }
  return {};
 }
-[[maybe_unused]] static bool focusedClipTicks(uint64_t &first,uint64_t &last){
+static bool focusedClipTicks(uint64_t &first,uint64_t &last){
  auto t=editTarget();
  if(!t.clip)return false;
  if(t.kind==EditFocus::Midi){
@@ -166,12 +182,6 @@ static bool performEditCommand(EditCommand command){
  return true;
 }
 static bool handleEditKey(NSEvent *event){
- if(!projectKeysAllowed())return false;
- auto mask=NSEventModifierFlagCommand|NSEventModifierFlagOption|NSEventModifierFlagControl|NSEventModifierFlagShift;
- auto flags=event.modifierFlags&mask;
- auto key=event.charactersIgnoringModifiers.lowercaseString;
- if([key isEqual:@"\b"]||[key isEqual:@"\uf728"])key=@"\x7f";
- for(auto &binding:editBindings)
-  if(binding.modifiers==flags&&[key isEqual:binding.key])return event.isARepeat||performEditCommand(binding.command);
- return false;
+ auto command=shortcutFor(event,editBindings);
+ return command&&(event.isARepeat||performEditCommand(*command));
 }

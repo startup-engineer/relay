@@ -24,6 +24,7 @@ Click a track title, audio region, MIDI clip or piano-roll note. **Edit** names 
 
 - **⌘D** duplicates a selected clip or time range. **⌘R** renames a track or clip.
 - With a track title in focus, **0** toggles mute, **S** solo and **C** record arm. **⌘↑** and **⌘↓** move the track.
+- **+** and **−** zoom, **W** fits the arrangement, **Z** zooms to the selected clip or time range and **X** restores the view from before **Z**. **⇧⌥F** toggles playhead following. These commands are also in **View**.
 - Text fields retain their editing keys. These commands leave plug-in windows in control of their own keys.
 
 ## Record audio

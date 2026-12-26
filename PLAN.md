@@ -4,6 +4,14 @@
 
 ## Production checkpoint
 
+### Desktop editing
+
+The [keyboard guide](README.md#edit-with-the-keyboard) covers explicit edit targets, navigation and Create. The window uses a pinned sidebar and derives timeline width from the content bounds. MIDI-only tracks can record, edit and persist notes. Instrument assignment remains separate work. Next, define a track and tick insertion point, then implement arrangement clipboard and selection-aware edits.
+
+Performance against `4b7df4b` on this Mac. Six alternating benchmark pairs recorded two deadline misses on the baseline and one on the candidate. A separate resize worktree test during compilation also recorded a miss. Full-workload p99 at 64 frames increased from 18.52 to 20.67 µs and at 128 frames decreased from 30.29 to 29.19 µs. The baseline and candidate desktop suites exercise different interactions. In eight further offscreen pairs with the new gesture checks excluded from the timing setup, median play/pause pair p95 changed from 47.8 to 47.1 µs, median worst scroll step from 10.49 to 10.40 ms, and 32-track reload from 13.84 to 14.02 ms. New 32-track resize layout took 0.69 ms per step at the median. These measurements exclude onscreen compositing. Recheck frame gaps during live resizing and third-party plug-in keyboard focus on hardware.
+
+### Arrangement model
+
 Keep three responsibilities separate. The arrangement owns finite placements. A clip maps its local time to its source. The transport can wrap playback and recording over an independent range. Derive song end from the compiled audio edges, enabled source passes, MIDI placements and automation endpoints. Never infer it from a viewport, loop or mute state. Use the exact frame for full export and the enclosing tick for display. See [control reference](CONTROL.md).
 
 Keep repeat boundaries in project frames and round each absolute edge at the device rate. Compare split and unsplit audio at different rates in the region tests. Run `build/benchmark --repeats` for the 32-track short-repeat stress test. MIDI edits share a placement view, including legacy patterns at zero. The project test times both compact and repeated MIDI edits through publication.

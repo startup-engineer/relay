@@ -678,6 +678,7 @@ static double arrangementLength(){
 @property(nonatomic,readonly) double duration;
 -(void)setViewport:(Timeline)view;
 -(void)zoomControl:(NSButton*)button;
+-(void)zoomStep:(NSInteger)step;
 -(void)zoomGesture:(NSEvent*)event amount:(double)amount;
 -(void)panPoints:(CGFloat)dx;
 -(void)showTick:(double)now force:(BOOL)force;
@@ -793,11 +794,12 @@ static void bindSendColumns(){
  self.first=_first+dx*_duration/self.laneWidth;
 }
 -(double)maximumDuration{return std::max(256.*BeatClock::bar,arrangementLength());}
--(void)zoomControl:(NSButton*)button{
+-(void)zoomControl:(NSButton*)button{[self zoomStep:button.tag];}
+-(void)zoomStep:(NSInteger)step{
  cancelMotion(self);self.following=NO;
- if(!button.tag){[self setViewport:Timeline{0,arrangementLength()}];return;}
+ if(!step){[self setViewport:Timeline{0,arrangementLength()}];return;}
  Timeline view{_first,_duration};
- [self setViewport:view.zoom(button.tag>0?2.:.5,.5,[self maximumDuration])];
+ [self setViewport:view.zoom(step>0?2.:.5,.5,[self maximumDuration])];
 }
 -(void)zoomGesture:(NSEvent*)event amount:(double)amount{
  cancelMotion(self);self.following=NO;

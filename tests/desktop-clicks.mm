@@ -203,6 +203,18 @@ static void projectRefresh(unsigned count){
   [rows scrollRectToVisible:scroll.rows[0].frame];
   assert(findKey(rows,RelayKey::Mute,0)==first&&first.state);
   assert(scroll.rows[0].subviews.count==size);
+  auto original=mainWindow.contentView.bounds.size;
+  auto oldRevision=documentRevision;
+  std::vector<double> steps;
+  for(int i=0;i<40;i++){
+   auto start=CACurrentMediaTime();
+   [mainWindow setContentSize:NSMakeSize(original.width+(i%2?0:80),original.height)];
+   steps.push_back(1000*(CACurrentMediaTime()-start));
+   assert(scroll.rows.lastObject.wave.bounds.size.width==ruler.laneWidth);
+  }
+  assert(documentRevision==oldRevision);
+  std::sort(steps.begin(),steps.end());
+  printf("32 strips, offscreen resize layout median %.3f ms, maximum %.3f ms\n",steps[20],steps.back());
   puts("PASS: first exposure binds the correct controls and scrollback reuses them");
  }
 }
@@ -1018,6 +1030,7 @@ static void recordingControls(){
 #include "create-menu.mm"
 #include "edit-keys.mm"
 #include "resize.mm"
+#include "navigation-keys.mm"
 int main(){@autoreleasepool{
  [NSApplication sharedApplication];
  engine.project=[RelayProject new];studio=[Studio new];NSApp.delegate=studio;
@@ -1052,7 +1065,7 @@ int main(){@autoreleasepool{
  assert(![activity isDescendantOf:mainWindow.contentView]);
  puts("PASS: MIDI activity flashes, holds and clears without a footer");
  checkWindowLayout();
- checkRulerSeek();checkRegionRateCue();checkRegionGestures();checkMidiGestures();checkEditKeys();
+ checkRulerSeek();checkRegionRateCue();checkRegionGestures();checkMidiGestures();checkEditKeys();checkNavigationKeys();
  presentationControls();presentationMotion();
  auto file=projectMenu(studio);
  assert(![file itemWithTitle:@"Insert Audio Track"]);

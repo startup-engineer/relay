@@ -115,6 +115,8 @@ static NSDictionary *lastExternalAction();
 -(void)importProject:(NSString*)path completion:(MediaCompletion)done;
 -(void)focusRow:(NSInteger)index;
 -(void)performEdit:(NSMenuItem*)item;
+-(void)navigate:(NSMenuItem*)item;
+-(void)followTimeline:(id)sender;
 -(void)removeTrack:(id)sender;
 -(BOOL)saveAs:(id)sender;
 -(BOOL)save:(id)sender;
@@ -258,6 +260,7 @@ static void presentAutomation(NSDictionary *q);
 #include "RangeUI.mm"
 #include "DeviceUI.mm"
 #include "EditCommands.mm"
+#include "Navigation.mm"
 static void redrawTheme(NSView *view){
  if([view isKindOfClass:RelayLabel.class]){
   RelayLabel *field=(RelayLabel*)view;
@@ -286,7 +289,7 @@ static void redrawTheme(NSView *view){
  scroll.rows=nil; // Ignore bounds notifications until the new document is positioned.
  if(pages){firstSend=0;[automationChoices removeAllObjects];}
  bindSendColumns();
- if(pages){ruler.following=NO;[ruler setViewport:Timeline{}];}
+ if(pages){previousZoom.reset();ruler.following=NO;[ruler setViewport:Timeline{}];}
  [header syncMode];
  titleLabel.stringValue=currentPath?currentPath.lastPathComponent.stringByDeletingPathExtension:@"Untitled session";
  [editorPanel bindSelection];presentEditor(false,false,showingDevices());
@@ -510,7 +513,12 @@ static void redrawTheme(NSView *view){
  auto event=NSApp.currentEvent;
  if(event.type!=NSEventTypeKeyDown||!event.isARepeat)performEditCommand(EditCommand(item.tag));
 }
+-(void)navigate:(NSMenuItem*)item{
+ NSEvent *event=NSApp.currentEvent;
+ navigate(Navigation(item.tag),event.type==NSEventTypeKeyDown&&event.isARepeat);
+}
 -(BOOL)validateMenuItem:(NSMenuItem*)item{
+ if(item.action==@selector(navigate:))return validateNavigationItem(item);
  if(item.action==@selector(performEdit:))return validateEditItem(item);
  if(item.action==@selector(toggleAutomation:)){
   item.state=automationMode;
@@ -570,7 +578,7 @@ static void redrawTheme(NSView *view){
 }
 -(void)sendEvent:(NSEvent*)event{
  if(event.type==NSEventTypeLeftMouseDown||event.type==NSEventTypeRightMouseDown)editFocus={};
- if(event.type==NSEventTypeKeyDown&&handleEditKey(event))return;
+ if(event.type==NSEventTypeKeyDown&&(handleEditKey(event)||handleNavigationKey(event)))return;
  if(!motions.empty()&&(event.type==NSEventTypeLeftMouseDown||event.type==NSEventTypeLeftMouseDragged||
                        event.type==NSEventTypeScrollWheel||event.type==NSEventTypeMagnify)){
   auto point=[self.contentView convertPoint:event.locationInWindow fromView:nil];
@@ -883,6 +891,7 @@ static int desktopMain(){
  [menu addItemWithTitle:@"Create" action:NULL keyEquivalent:@""].submenu=createMenu();
  NSMenu *view=[[NSMenu alloc]initWithTitle:@"View"];
  [menu addItemWithTitle:@"View" action:NULL keyEquivalent:@""].submenu=view;
+ addNavigationItems(view);
  [view addItemWithTitle:@"Automation Mode" action:@selector(toggleAutomation:) keyEquivalent:@""].target=studio;
  auto devices=[view addItemWithTitle:@"Devices" action:@selector(showDevices:) keyEquivalent:@"d"];
  devices.target=studio;devices.keyEquivalentModifierMask=NSEventModifierFlagCommand|NSEventModifierFlagShift;
