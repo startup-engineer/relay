@@ -14,15 +14,15 @@ The [milestones](https://github.com/startup-engineer/relay/milestones) track del
 | Warp | [Warp markers, tempo follow, Beats, Stretch and Re-Pitch](CONTROL.md#audio-warping) | Automatic tempo and downbeat detection. Revisit stretch quality later |
 | Mix | Inserts, sends, returns, delay compensation and editable automation | Record gestures, curves, clip envelopes and more targets |
 | Record | Audio and MIDI recording, loop passes, MIDI overdub, resampling | Hardware latency verification. Take lanes and comping deferred |
-| Finish | Recent stereo capture and real-time internal recording | Offline export, bounce and reversible freeze |
-| Collaborate and scale | Shared undo, revision-checked CLI and JSON, UI control, disk streaming and [resource accounting](docs/media-resources.md) | Native plug-in history, typed SDK, optional MCP, resource enforcement and profiling |
+| Finish | Stereo capture, internal recording and [headless stereo WAV export](CONTROL.md#headless-mix-render) | Stems, bounce and reversible freeze |
+| Collaborate and scale | [Named sessions](CONTROL.md#named-sessions), shared undo, revision-checked CLI and JSON, UI control, disk streaming and [resource accounting](docs/media-resources.md) | Native plug-in history, typed SDK, optional MCP, resource enforcement and profiling |
 
 ### Engineering backlog
 
 Keep these milestones in the [implementation plan](PLAN.md) while production takes priority.
 
 1. **Advanced MIDI editing** in four stages. Add marquee and group editing, a velocity lane with ramps, quantization with strength, swing and note-end options, then seeded timing and velocity humanization. Preview from the original notes and commit one undoable action through either the UI or API.
-2. **Bounce, export and freeze.** Render a range, mix or stems, bounce to an editable audio track, then freeze and restore the original chain.
+2. **Bounce, export and freeze.** Add stem export and cancellation, bounce to an editable audio track, then freeze and restore the original chain.
 3. **Stretch quality follow-up.** The [comparison bench](tests/listen/README.md) covers ordinary tempo changes and 0.5×, 2× and 4× durations. Keep Signalsmith and Rubber Band as offline references. Revisit adoption after listening in real productions.
 
 ## Baseline
@@ -63,7 +63,7 @@ Gesture recording, curved segments, clip envelopes and broader parameter coverag
 
 ## 4. Recording and export
 
-MIDI arming, monitoring, linear recording, loop recording and overdub have shipped. Audio input, monitoring, loop recording and internal resampling now use the same arrangement. Interface latency still needs hardware validation. Offline rendering should reuse playback timing and track IDs. Add reversible freeze after mix and stem export.
+MIDI arming, monitoring, linear recording, loop recording and overdub have shipped. Audio input, monitoring, loop recording and internal resampling now use the same arrangement. Interface latency still needs hardware validation. Headless rendering reuses the playback graph. Add reversible freeze after mix and stem export.
 
 - [Recording into the arrangement — hardware validation remaining](https://github.com/startup-engineer/relay/issues/30)
 - [Render mixes and stems, freeze and unfreeze tracks](https://github.com/startup-engineer/relay/issues/31)

@@ -626,3 +626,23 @@ Run `make instances` once to build the worker and signed secondary desktop witho
 Give each agent a distinct `RELAY_SESSION` environment variable or use the explicit flag on **every** call including waits. The flag wins. Names start with a lowercase ASCII letter and contain up to 48 lowercase letters, digits or hyphens. Omission or `default` targets the original desktop. Named sessions reject `RELAY_HOME`. A missing worker never falls back to the default. A name addresses a running process, with independent history, revisions and IPC in `.local/sessions/NAME`. A new process starts with an empty project. Save before closing. Close requests are asynchronous, so check `sessions` for exit. Desktop plug-ins may prompt for confirmation. Session names isolate routing, not access permissions.
 
 Workers have no window, hardware audio, playback clock or MIDI input. Use `commands` for available operations. Named desktops have live audio and can share the speakers, so avoid simultaneous playback unless intentional. Only the default desktop subscribes to physical MIDI. Keep each project in one session and use independent copies for variations. Pre-upgrade applications cannot enforce ownership. Run `make test-instances` for disposable worker integration tests.
+
+### Headless mix render
+
+Use a named worker with a project file independent of any desktop session. For example, with an existing copy at `/path/to/copy.relayproject`, the following renders the first four bars. Substitute the revisions and operation IDs returned by the preceding commands.
+
+```sh
+./relay session-create bounce
+export RELAY_SESSION=bounce
+./relay project
+./relay project-open REV /path/to/copy.relayproject
+./relay wait OPEN_ID
+./relay render mix.wav 0 15360 OPEN_REV
+./relay wait RENDER_ID
+./relay session-close
+unset RELAY_SESSION
+```
+
+Wire request for the same export is `{"op":"render","path":"/absolute/mix.wav","startTick":0,"endTick":15360,"revision":"OPEN_REV"}`. The half-open range uses integer ticks, 960 per quarter, within the first hour. The worker processes from zero to reconstruct notes, automation and effect tails, then trims graph latency. To include a trailing decay, extend the end. Timeline placement and clip loops follow playback. The audition loop is ignored.
+
+On success the receipt’s `result` contains `path`, `sampleRate` (48000), `channels` (2), `frames`, `peak` (linear), `startTick` and `endTick`. The top-level path still identifies the project. The master mix is a stereo 32-bit float WAV with no normalization. Existing files are never replaced. The operation leaves the revision unchanged. While rendering, only `commands`, `operation` (including `wait`) and `control-state` are available in that worker. Use a separate session for concurrent editing. A worker needs access to all referenced media and plug-ins. Dynamic latency, unsupported offline plug-ins, stream errors and invalid samples can fail a render. Check the final receipt before consuming a file. No cancellation, stem splitting, hardware inserts or distributed scheduling yet.

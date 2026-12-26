@@ -38,7 +38,21 @@ Preview from the original notes and commit each gesture as one undoable edit. Pr
 
 ### 3. Render mixes and stems, then freeze
 
-For [#31](https://github.com/startup-engineer/relay/issues/31), render a selected range using the same automation, routing and delay compensation as playback. Specify how return signals and tails appear in stems. Test alignment, cancellation, existing-file protection and plug-ins that cannot render offline. Bounce a selected range to a new editable audio region. Add freeze only once unfreeze can restore the editable chain, source, routing and lanes.
+For [#31](https://github.com/startup-engineer/relay/issues/31), the [named worker](CONTROL.md#named-sessions) now renders tick ranges through the playback graph to a new stereo WAV. Each session owns its project file. Use a separate project copy for parallel edits. Specify how return signals and tails appear in stems. Test alignment, cancellation, existing-file protection and plug-ins that cannot render offline. Bounce a selected range to a new editable audio region. Add freeze only once unfreeze can restore the editable chain, source, routing and lanes.
+
+#### Multi-instance verification
+
+Two headless workers rendered independent copies concurrently. Ten separate four-bar renders of the same nine-track project with two Serum2 instruments produced identical PCM in this test. Median request-to-completion time was 0.73 s for 7.06 s of audio. AU preset latency must stabilize before compensation is computed. A change during rendering fails the export. Results depend on the plug-in and preset.
+
+Against `ea2de20`, 12 alternating pairs of the standard benchmarks showed no misses, with some noisy 500-block p99 results up to 9.6% slower. Six additional alternating pairs using 5,000 blocks per case in both builds gave the following median p99 times for 32 tracks and 61 sends. No deadlines were missed. Repeat under heavier concurrent workloads before setting a worker limit.
+
+| Frames | Static before → after (µs) | 125 lanes before → after (µs) |
+|---|---|---|
+| 64 | 27.80 → 28.05 | 53.75 → 55.05 |
+| 128 | 51.15 → 51.85 | 107.35 → 108.05 |
+| 256 | 99.05 → 101.50 | 212.15 → 214.25 |
+
+The 32-strip reload median across the 12 standard pairs went from 13.07 to 13.00 ms. Named desktop audio initialization and MIDI isolation passed. Physical MIDI, microphone input and subjective listening were outside this check.
 
 ## Recording checkpoint
 
