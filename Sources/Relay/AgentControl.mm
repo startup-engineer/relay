@@ -364,6 +364,13 @@ static NSDictionary *audioCommand(NSDictionary *q,NSString *client){
 #include "MediaResources.mm"
 static id dispatchDesktop(NSDictionary *q,NSString *client){
  NSString *op=textField(q,@"op");
+ static NSArray *liveOnly=@[@"ui",@"play",@"pause",@"stop",@"seek",@"capture",@"sampler-preview",
+                            @"audio-input",@"record-start",@"record-stop",@"record-cancel",@"record-commit"];
+ if(headless)expect(![liveOnly containsObject:op],@"requires_desktop",@"This command requires a live desktop session");
+ if(namedSession()&&[op isEqual:@"quit"]){
+  expect(!fileOperationPending()&&canStartImport()&&!recording,@"busy",@"Finish the active operation before closing");
+  expect(!dirty,@"unsaved",@"Save the project before closing the session");
+ }
  NSArray *files=@[@"region-warp",@"regions-place",@"regions-import",@"project-new",@"project-open",@"project-save",@"project-save-as",@"track-add"];
  NSArray *edits=@[@"audio-add",@"audio-route",@"audio-input",@"record-mode",@"record-start",@"record-stop",@"record-cancel",@"record-commit",@"track-arm",@"automation-edit",@"automation-reset",@"return-add",@"device-edit",@"range-select",@"range-clear",@"range-preview",@"range-duplicate",@"range-loop",@"project-undo",@"project-redo",@"midi-edit",@"midi-undo",@"colors-set",@"colors-undo",@"regions-edit",@"regions-undo",@"track-rename",@"track-remove",@"track-move",@"track-mix",@"send-set",@"sampler-set",@"sampler-preview"];
  NSArray *legacy=@[@"status",@"tracks",@"seek",@"play",@"pause",@"stop",@"tempo",@"panic",@"select",@"clip",@"clip-set",@"clip-double",
@@ -371,7 +378,8 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
  if([op isEqual:@"commands"]){
   NSMutableArray *names=[@[@"commands",@"resources",@"record-take",@"record-state",@"automation-targets",@"effects",@"device",@"range-state",@"control-state",@"colors",@"project",@"track",@"operation",@"ui"] mutableCopy];
   [names addObjectsFromArray:files];[names addObjectsFromArray:edits];[names addObjectsFromArray:legacy];
-  return @{@"commands":names,@"async":files,@"conditionalAsync":@[@"audio-input",@"record-start",@"record-stop",@"device-edit",@"project-undo",@"project-redo"],@"requiresRevision":[files arrayByAddingObjectsFromArray:edits],
+  if(headless)[names removeObjectsInArray:liveOnly];
+  return @{@"instance":instanceInfo(),@"commands":names,@"async":files,@"conditionalAsync":@[@"audio-input",@"record-start",@"record-stop",@"device-edit",@"project-undo",@"project-redo"],@"requiresRevision":[files arrayByAddingObjectsFromArray:edits],
            @"clipRevision":@[@"clip-set",@"clip-double"],@"version":@1,
            @"client":@{@"optional":@YES,@"pattern":clientPattern},
            @"uiActions":uiFields(),@"fields":@{@"automation-targets":@[@"track",@"target?"],

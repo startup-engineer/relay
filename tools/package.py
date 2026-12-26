@@ -35,16 +35,16 @@ def bundle(app, host, signer):
     subprocess.run(["/usr/bin/codesign", "--verify", "--strict", "--deep", app], check=True)
 
 
-def install(host):
-    lock = Path(".local/session/host.lock")
+def install(host, instances=False):
+    app = Path("build/Relay.app" if instances else "Relay.app")
+    lock = Path("build/instances.lock" if instances else ".local/session/host.lock")
     lock.parent.mkdir(parents=True, exist_ok=True)
     with lock.open("a") as guard, tempfile.TemporaryDirectory(dir="build") as folder:
         try:
             fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise SystemExit("Close Relay before replacing Relay.app")
-        app = Path("Relay.app")
-        staged = Path(folder) / app
+        staged = Path(folder) / app.name
         bundle(staged, host, identity())
         old = Path(folder) / "previous.app"
         if app.exists():
@@ -58,4 +58,4 @@ def install(host):
 
 
 if __name__ == "__main__":
-    install(sys.argv[1])
+    install(sys.argv[1], sys.argv[2:] == ["--instances"])

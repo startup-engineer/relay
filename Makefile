@@ -21,6 +21,10 @@ CARGO := rust/.toolchain/cargo/bin/cargo
 endif
 endif
 
+.PHONY: instances
+instances: $(APP_HOST) build/RelayChooser
+	python3 tools/package.py $(APP_HOST) --instances
+
 .PHONY: desktop
 desktop: $(APP_HOST)
 
@@ -53,7 +57,10 @@ build/benchmark build/lane-redraw build/desktop-clicks: build/%: tests/%.mm $(HO
 	$(CXX) $(FLAGS) $< $(CONTROLS) $(LIVE_LIB) -o $@
 
 .PHONY: test test-all test-core test-desktop test-rust test-live test-live-regions run
-test-all: test
+test-all: test test-instances
+.PHONY: test-instances
+test-instances: $(APP_HOST)
+	python3 tests/instances.py
 test: test-core test-desktop $(APP_HOST)
 	python3 tests/cli.py
 ifeq ($(RELAY_NO_HOST),1)

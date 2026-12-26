@@ -3,6 +3,7 @@ import fcntl
 import json
 import os
 import runpy
+import shutil
 from unittest.mock import patch
 from pathlib import Path
 import subprocess
@@ -15,6 +16,7 @@ client = Path(__file__).resolve().parents[1] / "relay"
 def check(args, requests=(), *, stdin="", error=None, identity=None):
     env = dict(os.environ, RELAY_HOME=str(home))
     env.pop("RELAY_CLIENT", None)
+    env.pop("RELAY_SESSION", None)
     if identity is not None:
         env["RELAY_CLIENT"] = identity
     with subprocess.Popen([client, *args], cwd=home, env=env,
@@ -64,6 +66,7 @@ with tempfile.TemporaryDirectory() as tmp:
         finally:
             os.umask(old_mask)
     check(["status"], error="no_host")
+    check(["--session", "other", "status"], error="invalid_arguments")  # RELAY_HOME is explicit
     host = (home / "host.lock").open("a")
     fcntl.flock(host, fcntl.LOCK_EX)
     check(["control-state"], [({"op": "control-state", "client": "writer.1"}, {"last": None})], identity="writer.1")
@@ -132,6 +135,8 @@ with tempfile.TemporaryDirectory() as tmp:
         (["ui", "reveal", "Two Step", "--align", "top"], {"action": "reveal", "track": "Two Step", "align": "top"}),
         (["ui", "zoom", "--bars", "5:9"], {"action": "zoom", "tick": 15360, "span": 15360}),
         (["seek", "15360"], {"tick": 15360}),
+        (["render", "mix.wav", "0", "3840", "0001"],
+         {**rev, "path": str(home / "mix.wav"), "startTick": 0, "endTick": 3840}),
         (["commands"], {}), (["resources"], {}), (["project"], {}), (["track", "abc"], {"track": "abc"}),
         (["operation", "id"], {"operation": "id"}),
         (["project-new", "0001"], rev),
@@ -179,3 +184,77 @@ with tempfile.TemporaryDirectory() as tmp:
     check(["wait", "job"], [(query, {"status": "cancelled"})], error="cancelled")
     host.close()
     print("PASS: isolated CLI protocol, revisions, paths, patches, waits and structured errors")
+
+
+# Copy the client into an empty checkout so no named command can reach the user's host.
+with tempfile.TemporaryDirectory() as tmp:
+    checkout = Path(tmp).resolve()
+    script = shutil.copy(client, checkout)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("RELAY_")}
+
+    def invoke(*args, session=None, error=None):
+        config = dict(env, RELAY_SESSION=session) if session is not None else env
+        result = subprocess.run([script, *args], env=config, cwd=checkout, timeout=5,
+                                capture_output=True, text=True)
+        assert result.returncode == int(bool(error)), (args, result)
+        data = json.loads(result.stdout)
+        if error:
+            assert data["code"] == error, data
+        return data
+
+    # Minimal detached protocol peer, deliberately leaving stale manifests and responses.
+    peer = checkout / "build/live-relay"
+    peer.parent.mkdir()
+    peer.write_text('''#!/usr/bin/env python3
+import fcntl, json, os, sys, time
+from pathlib import Path
+mode, flag, name = sys.argv[1:]
+assert flag == "--session"
+root = Path(".local/sessions") / name
+host = (root / "host.lock").open("a")
+fcntl.flock(host, fcntl.LOCK_EX | fcntl.LOCK_NB)
+data = dict(name=name, mode=mode[2:], pid=os.getpid())
+(root / "instance.json").write_text(json.dumps(data))
+request = root / "request.json"
+deadline = time.monotonic() + 10
+while time.monotonic() < deadline:
+    if not request.exists():
+        time.sleep(.005)
+        continue
+    q = json.loads(request.read_text())
+    request.unlink()
+    reply = root / "reply"
+    reply.write_text(json.dumps(dict(key=q["key"], result=dict(name=name, op=q["op"], client=q.get("client")))))
+    reply.replace(root / "response.json")
+    if q["op"] == "quit":
+        break
+''')
+    peer.chmod(0o700)
+    for bad in ("", "..", "C", "7a", "x" * 49, "../session"):
+        invoke("--session", bad, "status", error="invalid_arguments")
+    invoke("session-create", "default", error="invalid_arguments")
+    invoke("session-close", error="invalid_arguments")
+    invoke("--session", "new", "status", error="no_host")
+    for op in ("open", "offline", "probe"):
+        invoke("--session", "new", op, "Fixture", error="invalid_arguments")
+    a = invoke("session-create", "a")
+    invoke("session-create", "b-2", "--desktop", error="build_required")
+    app = checkout / "build/Relay.app/Contents/MacOS/Relay"
+    app.parent.mkdir(parents=True)
+    shutil.copy(peer, app)
+    b = invoke("session-create", "b-2", "--desktop")
+    assert a["mode"] == "headless" and b["mode"] == "desktop" and a["pid"] != b["pid"]
+    invoke("session-create", "a", error="busy")
+    assert invoke("sessions", session="a") == [a, b]
+    assert invoke("status", session="a")["name"] == "a"
+    assert invoke("--client", "editor", "--session", "b-2", "project", session="a") == {
+        "name": "b-2", "client": "editor", "op": "project"}
+    invoke("--session", "default", "status", session="a", error="no_host")
+    alias = checkout / ".local/sessions/alias"
+    alias.symlink_to(alias.parent / "a")
+    invoke("--session", "alias", "status", error="invalid_arguments")
+    for session in ("a", "b-2"):
+        assert invoke("--session", session, "session-close")["op"] == "quit"
+    assert invoke("sessions") == []
+    invoke("--session", "a", "status", error="no_host")
+    print("PASS: named session isolation, lifecycle, inventory and stale manifests")
