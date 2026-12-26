@@ -4,9 +4,6 @@ static NSString *projectRevision(){
  static NSString *session=NSUUID.UUID.UUIDString;
  return [session stringByAppendingFormat:@"-%llu",(unsigned long long)documentRevision];
 }
-static void expect(bool valid,NSString *code,NSString *reason){
- if(!valid)@throw [NSException exceptionWithName:@"Control" reason:reason userInfo:@{@"code":code}];
-}
 static void checkRevision(uint64_t revision){
  expect(revision==documentRevision,@"conflict",@"The project changed during the operation. Read project again.");
 }
@@ -210,40 +207,24 @@ static NSDictionary *replayEdit(bool redo,NSString *kind,NSString *client){
  });
 }
 
-// Stage in the destination directory. Only publish a finished file after checking
-// the document again. Save As uses an exclusive rename even if a file appeared
-// while the worker was writing.
 static void saveFromAgent(NSString *path,bool create,MediaCompletion finish){
  NSData *data=engine.projectData(),*previous=savedBytes;
  const auto revision=documentRevision;
- NSString *temp=[path.stringByDeletingLastPathComponent stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+ const auto active=currentFile;
+ auto save=std::make_shared<ProjectSave>();
  agentSaving=true;updateDeviceControls();
  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
-  NSError *error=nil;
-  BOOL staged=[data writeToFile:temp options:NSDataWritingWithoutOverwriting error:&error];
-  struct stat before{};
-  BOOL matches=create||(!lstat(path.fileSystemRepresentation,&before)&&S_ISREG(before.st_mode)
-                         &&[previous isEqualToData:[NSData dataWithContentsOfFile:path]]);
+  NSException *error=nil;
+  @try{save->stage(path,data,active,previous,create);}
+  @catch(NSException *e){error=e;}
   dispatch_async(dispatch_get_main_queue(),^{
    agentSaving=false;updateDeviceControls();
    @try{
-    expect(staged,@"io",error.localizedDescription?:@"Cannot stage project");
+    if(error)@throw error;
     checkRevision(revision);
-    if(!create){
-     struct stat now{};
-     expect(matches&&!lstat(path.fileSystemRepresentation,&now)&&before.st_dev==now.st_dev&&
-        before.st_ino==now.st_ino&&before.st_ctimespec.tv_sec==now.st_ctimespec.tv_sec&&
-        before.st_ctimespec.tv_nsec==now.st_ctimespec.tv_nsec,@"file_changed",
-        @"Project changed on disk. Use Save As with a new path.");
-    }
-    int result=renamex_np(temp.fileSystemRepresentation,path.fileSystemRepresentation,create?RENAME_EXCL:0);
-    if(result)expect(false,errno==EEXIST?@"exists":@"io",@(strerror(errno)));
-    finishSave(path,data);
+    finishSave(path,data,save->publish());
     finish(nil);
-   }@catch(NSException *e){
-    if(staged)[NSFileManager.defaultManager removeItemAtPath:temp error:nil];
-    finish(e);
-   }
+   }@catch(NSException *e){finish(e);}
   });
  });
 }

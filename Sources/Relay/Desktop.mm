@@ -37,6 +37,11 @@ static void showIssue(NSString *message){
 }
 static RelayButton *themeKey,*followKey,*closeEditor;
 static NSPopUpButton *picker;
+static void expect(bool valid,NSString *code,NSString *reason){
+ if(!valid)@throw [NSException exceptionWithName:@"Control" reason:reason userInfo:@{@"code":code}];
+}
+#include "ProjectFile.h"
+static ProjectFile::Lease currentFile;
 static NSString *currentPath,*savedSelection;
 static BOOL dirty;
 static NSDictionary *regionSelection;
@@ -199,6 +204,7 @@ static bool needsSavePrompt(){
 // Keep presentation work out of the media loader. Page images are optional
 // and the arrangement retains only the images it can use at its current scale.
 struct ProjectOpen {
+ ProjectFile::Lease file;
  PreparedProject media;
  NSDictionary *pages=nil;
  bool dark=false;
@@ -212,7 +218,8 @@ static void installProject(PreparedProject &media,uint64_t expectedRevision){
  history.reset();regionSelection=nil;clipCue={};clearRange();
  ++documentRevision;
 }
-static void markSaved(NSString *path,NSData *bytes=nil){
+static void markSaved(NSString *path,NSData *bytes=nil,ProjectFile::Lease file={}){
+ currentFile=std::move(file);
  history.saved=history.undo.count;
  savedBytes=bytes;
  currentPath=path;
@@ -220,9 +227,9 @@ static void markSaved(NSString *path,NSData *bytes=nil){
  dirty=NO;
  mainWindow.documentEdited=NO;
 }
-static void finishSave(NSString *path,NSData *data){
+static void finishSave(NSString *path,NSData *data,ProjectFile::Lease file){
  ++documentRevision;
- markSaved(path,data);
+ markSaved(path,data,std::move(file));
  titleLabel.stringValue=path.lastPathComponent.stringByDeletingPathExtension;
  activity.stringValue=@"Project saved";
 }
@@ -403,7 +410,10 @@ static void redrawTheme(NSView *view){
  @try{
   if(recording){showIssue(@"Finish or discard the take before saving");return NO;}
   if(agentSaving){alert(@"A project save is in progress.");return NO;}
-  finishSave(path,engine.saveProject(path));
+  NSData *data=engine.projectData();
+  ProjectSave save;
+  save.stage(path,data,currentFile,[path isEqual:currentPath]?savedBytes:nil,false);
+  finishSave(path,data,save.publish());
   return YES;
  }@catch(NSException *e){alert(e.reason);return NO;}
 }
@@ -429,8 +439,11 @@ static void redrawTheme(NSView *view){
  const auto revision=documentRevision;
  const double sampleRate=rate;
  const CGFloat scale=std::max(1.,mainWindow.backingScaleFactor);
+ const auto active=currentFile;
  loadMedia<ProjectOpen>(@"Loading project…",^(ProjectOpen &job){
+  if(path&&![path.pathExtension.lowercaseString isEqual:@"json"])job.file=ProjectFile::acquire(path,active);
   job.media.read(path,sampleRate);
+  if(job.file)job.file->verify(path);
   engine.stageProject(job.media.staged,job.media.project,&job.media.samples,sampleRate);
   double start=CACurrentMediaTime();
   if(headless)return;
@@ -446,7 +459,7 @@ static void redrawTheme(NSView *view){
   if([path.pathExtension.lowercaseString isEqual:@"json"]){
    markSaved(nil);changed(@"Imported regions");
   }else{
-   markSaved(path,job.media.bytes);
+   markSaved(path,job.media.bytes,std::move(job.file));
    activity.stringValue=path?@"":@"New session";
   }
   [self refreshWithPages:(job.dark==RelayStyle::dark()?job.pages:@{}) scale:scale];

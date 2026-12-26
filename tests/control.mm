@@ -249,6 +249,43 @@ static void checkClient(NSString *dir){
  puts("PASS: real relay CLI through isolated desktop mailbox, async Save As and wait");
 }
 
+static void checkProjectLease(NSString *dir){
+ auto a=[dir stringByAppendingPathComponent:@"writer.relayproject"];
+ auto b=[dir stringByAppendingPathComponent:@"copy.relayproject"];
+ auto alias=[dir stringByAppendingPathComponent:@"alias.relayproject"];
+ auto hard=[dir stringByAppendingPathComponent:@"hard.relayproject"];
+ auto locked=[](NSString *path){
+  int fd=open(path.fileSystemRepresentation,O_RDONLY);
+  assert(fd>=0);
+  bool busy=flock(fd,LOCK_EX|LOCK_NB)!=0;
+  if(busy)assert(errno==EWOULDBLOCK);
+  close(fd);
+  return busy;
+ };
+ finishOperation(beginOperation(@{@"op":@"project-save-as",@"revision":revision(),@"path":a}));
+ assert(!symlink(a.fileSystemRepresentation,alias.fileSystemRepresentation));
+ assert(!link(a.fileSystemRepresentation,hard.fileSystemRepresentation));
+ assert(locked(a)&&locked(alias)&&locked(hard));
+ finishOperation(beginOperation(@{@"op":@"project-save",@"revision":revision()}));
+ assert(locked(a)&&locked(alias)&&!locked(hard));
+ finishOperation(beginOperation(@{@"op":@"project-save-as",@"revision":revision(),@"path":b}));
+ assert(!locked(a)&&locked(b));
+ {
+  auto other=ProjectFile::acquire(a);
+  rejected(@{@"op":@"project-open",@"revision":revision(),@"path":alias},@"project_in_use");
+  assert([currentPath isEqual:b]&&locked(b));
+  @try{ProjectSave save;save.stage(alias,engine.projectData(),currentFile,nil,false);assert(false);}
+  @catch(NSException *e){assert([e.userInfo[@"code"] isEqual:@"project_in_use"]);}
+ }
+ finishOperation(beginOperation(@{@"op":@"project-open",@"revision":revision(),@"path":alias}));
+ assert(locked(a)&&!locked(b));
+ finishOperation(beginOperation(@{@"op":@"project-open",@"revision":revision(),@"path":a}));
+ assert(locked(alias));
+ finishOperation(beginOperation(@{@"op":@"project-new",@"revision":revision()}));
+ assert(!locked(a));
+ puts("PASS: project leases, aliases, atomic replacement, failed opens and release on Save As or New");
+}
+
 // Force the output barrier in the isolated desktop harness. No hardware calls.
 static void checkRestartFailure(NSString *dir,NSString *sample){
  auto prior=currentPath;
@@ -1294,6 +1331,7 @@ int main(){@autoreleasepool{
   finishOperation(beginOperation(@{@"op":@"project-new",@"revision":revision()}));
   assert(success(@{@"op":@"commands"})[@"commands"]);
   assert([projectState()[@"bpm"] intValue]==120);
+  checkProjectLease(dir);
   checkTempoHistory();
   finishOperation(beginOperation(@{@"op":@"project-new",@"discard":@YES,@"revision":revision()}));
   checkConflicts(dir,sample);
