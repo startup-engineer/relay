@@ -36,8 +36,8 @@ input[type=checkbox] {accent-color:var(--ink)}
 <header><strong>/// Relay</strong><span>STRETCH &nbsp; / &nbsp; LISTENING TEST</span></header>
 <h1 id="title">Ting drums</h1>
 <section>
-<div class="group" id="sources"><button>Drums</button><button>Chords</button><button>Vocal</button></div>
-<div class="group" id="tempos"><button>120 BPM</button><button>145 BPM</button></div>
+<div class="group" id="sources"></div>
+<div class="group" id="tempos"></div>
 </section>
 <div id="scope"><canvas aria-label="Reference waveform. Click to seek or drag to loop."></canvas><div id="selection"></div><div id="cursor"></div></div>
 <footer style="margin:0;border:0"><span id="clock"></span><span>Click to seek · Drag to loop</span></footer>
@@ -57,14 +57,29 @@ const $ = s => document.querySelector(s);
 const buttons = s => Array.from($(s).querySelectorAll('button'));
 const data = JSON.parse($('#audio').textContent);
 $('#audio').remove();
-const fixtures = [
+const extreme = __EXTREME__;
+const targets = extreme ? [50,200,400] : [120,145];
+const fixtures = extreme ? [
+ ['vocal','Vocal',8,'Listen for syllables repeating, a grainy vowel or the breath before the next word.'],
+ ['chords','Chords',8,'Compare the attack of each stab and the steadiness of the sustained harmonics.'],
+ ['strings','Sarangi',8,'Listen for steps in the slides and ripples in sustained bow tones.']
+] : [
  ['drums','Drums',16,'Listen for extra hits after the kick and changes to the shuffle of the hats.'],
  ['chords','Chords',8,'Compare the attack of each stab and the steadiness of the sustained harmonics.'],
  ['vocal','Vocal',32,'Compare the consonants, sustained vowels and the edges of the reverb tail.']
 ];
+function choices(id, labels){
+ for(const text of labels){
+  const button=document.createElement('button');
+  button.textContent=text;
+  $(id).append(button);
+ }
+}
+choices('#sources',fixtures.map(row=>row[1]));
+choices('#tempos',targets.map(t=>extreme?t/100+'× length':t+' BPM'));
 const keys = ['relay','rubberband','signalsmith'];
 const names = ['Relay','Rubber Band R3','Signalsmith'];
-let fixture=0, tempo=120, selected=0, blind=false, reference=false, order=[0,1,2];
+let fixture=0, tempo=extreme?200:120, selected=0, blind=false, reference=false, order=[0,1,2];
 let context, group=[], buffers=[], position=0, start=0, end=1, origin=0, initial=0;
 let drag=null;
 const canvas=$('canvas'), pen=canvas.getContext('2d');
@@ -143,7 +158,7 @@ function load(){
  const bpm=Math.round(60*beats/buffers[3].duration*100)/100;
  position=start=0;end=1;reference=false;
  if(blind)shuffle();
- $('#title').textContent=title+' · '+bpm+' → '+tempo+' BPM';
+ $('#title').textContent=title+' · '+bpm+' → '+(extreme?bpm*100/tempo:tempo)+' BPM';
  $('#tip').textContent=tip;
  $('#original').textContent='Original · '+bpm;
  draw();
@@ -151,7 +166,7 @@ function load(){
 function labels(){
  const press=(b,v)=>b.setAttribute('aria-pressed',String(v));
  buttons('#sources').forEach((b,i)=>press(b,i===fixture));
- buttons('#tempos').forEach((b,i)=>press(b,[120,145][i]===tempo));
+ buttons('#tempos').forEach((b,i)=>press(b,targets[i]===tempo));
  buttons('#engines').forEach((b,i)=>{
   const name=blind?'Take '+('ABC'[i]):names[order[i]];
   b.innerHTML='<small>'+(i+1)+'</small>'+name;
@@ -160,7 +175,7 @@ function labels(){
  press($('#original'),reference);
  $('#blind').textContent=blind?'Reveal engines':'Blind test';
  $('#status').textContent=reference?'Original tempo':blind?'Blind · randomized order':
-    names[selected]+(selected===0?(fixture?' · Stretch':' · Beats'):'');
+    names[selected]+(selected===0?(fixtures[fixture][0]==='drums'?' · Beats':' · Stretch'):'');
  $('#clear').hidden=start===0&&end===1;
  shade(start,end);
 }
@@ -202,7 +217,7 @@ $('#blind').onclick=()=>change(()=>{
 });
 buttons('#engines').forEach((b,i)=>b.onclick=()=>select(order[i]));
 buttons('#sources').forEach((b,i)=>b.onclick=()=>change(()=>{fixture=i;load()}));
-buttons('#tempos').forEach((b,i)=>b.onclick=()=>change(()=>{tempo=[120,145][i];load()}));
+buttons('#tempos').forEach((b,i)=>b.onclick=()=>change(()=>{tempo=targets[i];load()}));
 const point=e=>Math.min(1,Math.max(0,(e.clientX-canvas.getBoundingClientRect().left)/canvas.clientWidth));
 canvas.onpointerdown=e=>{drag=point(e);canvas.setPointerCapture(e.pointerId)};
 canvas.onpointermove=e=>{
