@@ -55,5 +55,24 @@ static void checkWarp(NSString *dir,NSString *sample){
  NSDictionary *usage=resources()[@"live"];
  assert([usage[@"temporaryBytes"] unsignedLongLongValue]==uint64_t(hz)*336/10*8);
  assert([usage[@"streamDescriptors"] intValue]==2);
+ // A converted sampler starts with a one-second repeat period. Warping
+ // it to a longer bar must update that period without changing its keys.
+ run(@{@"op":@"project-new",@"revision":revision(),@"discard":@YES});
+ run(addSample(sample));
+ track=engine.project.selected;
+ success(@{@"op":@"regions-edit",@"revision":revision(),@"loopFrames":@(hz),@"edits":@[
+  @{@"action":@"add",@"track":track,@"id":@"loop",@"lengthFrames":@(hz),@"startFrame":@0}]});
+ run(warp(@{@"bars":@1}));
+ assert(engine.current()->regions.loop==2*hz&&engine.current()->length()==hz);
+ run(@{@"op":@"tempo",@"bpm":@80});
+ assert(engine.current()->regions.loop==3*hz);
+ success(@{@"op":@"project-undo",@"revision":revision()});
+ assert(engine.current()->regions.loop==2*hz);
+ run(warp(@{@"enabled":@NO}));
+ assert(engine.current()->regions.loop==hz);
+ success(@{@"op":@"audio-add",@"revision":revision()});
+ run(@{@"op":@"regions-place",@"revision":revision(),@"track":engine.project.selected,@"path":sample,@"startFrame":@0});
+ rejected(warp(@{@"bars":@1}));
+ assert([engine.project.arrangement[@"loopFrames"] unsignedIntValue]==hz);
  puts("PASS: warp, conflict, split sharing, tempo follow, undo, redo, reopen and original source recovery");
 }

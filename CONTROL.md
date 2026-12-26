@@ -446,8 +446,11 @@ the nearest power-of-two beat count at the current tempo. Use explicit bars
 or source BPM when that estimate is wrong. Modes are `beats` (default,
 transient-aware), `stretch` (continuous pitch-preserving) and `re-pitch`
 (speed changes pitch). Disable with `enabled:false` alone to recover the
-original timing of the visible span. Overlaps and exceeding the shared
-arrangement boundary reject the edit. Make room before lengthening a clip.
+original timing of the visible span. A single region spanning a sampler loop
+sets its repeat period when resized. On tempo changes, a loop filled to
+the end with only warped regions follows their extent. Linear timelines
+and loops shared with unwarped audio keep their length. Overlaps and
+exceeding a fixed boundary reject the edit. Make room before lengthening a clip.
 
 Warped projects use version 7. Each region keeps its original source path
 or primary sample reference. Its `warp` dictionary stores the render ID,
