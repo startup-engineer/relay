@@ -38,7 +38,7 @@ build/live-clip build/live-midi build/live-sampler build/live-concurrency: build
 	@mkdir -p build
 	$(CXX) $(FLAGS) $< $(LIVE_LIB) -o $@
 
-build/live-control: tests/track-history.mm tests/automation-control.mm tests/recording-control.mm
+build/live-control: tests/track-history.mm tests/automation-control.mm tests/recording-control.mm tests/warp-control.mm
 
 build/live-%: tests/%.mm $(HOST_SOURCES) $(LIVE_LIB)
 	@mkdir -p build

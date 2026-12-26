@@ -1230,6 +1230,7 @@ static void checkSendControl(NSString *dir,NSString *sample){
 }
 // A deterministic AU property handler exercises compensation without a
 // plug-in registry. The device has no dry signal while a replan is pending.
+#include "warp-control.mm"
 static void checkInstrumentLatency(){
  finishOperation(beginOperation(@{@"op":@"project-new",@"discard":@YES,@"revision":revision()}));
  struct Fixture:AudioComponentPlugInInterface {double frames=13;};
@@ -1304,7 +1305,7 @@ int main(){@autoreleasepool{
   checkMissingInstrument();
   checkMediaBudget();checkMediaResources(dir);
   checkAutomation(dir,sample);
-  checkArm(sample);checkRecording(dir,sample);checkTakeSegments();checkAudioRecording(dir,sample);
+  checkArm(sample);checkRecording(dir,sample);checkTakeSegments();checkAudioRecording(dir,sample);checkWarp(dir,sample);
   checkSendControl(dir,sample);
   checkParameterHistory();
   checkInstrumentLatency();

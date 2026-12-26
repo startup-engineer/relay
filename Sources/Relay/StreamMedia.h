@@ -49,6 +49,22 @@ struct StreamMedia {
   return probe.decode(path,0,Mode::InspectSampler);
  }
 
+ void beginBacking(){temporary();}
+ void append(const float *buffer,unsigned n){
+   const char *p=reinterpret_cast<const char *>(buffer);
+   size_t remaining=size_t(n)*8;
+   while(remaining){
+    auto k=write(fd,p,remaining);
+    if(k<0&&errno==EINTR)continue;
+    require(k>0,@"Write temporary audio backing. Check available disk space.");
+    p+=k;remaining-=k;
+   }
+   frames+=n;
+ }
+ void readFrames(unsigned start,unsigned count,float *dst)const{
+  require(start<=frames&&count<=frames-start&&readAt(fd,dst,size_t(count)*8,offset+uint64_t(start)*8),@"Read source for warp");
+ }
+
 private:
  struct Wave {uint64_t offset=0,frames=0;unsigned rate=0;};
  Wave inspect(NSString *path){
@@ -144,15 +160,7 @@ private:
    next(output,n);
    if(!n)break;
    require(n<=4096&&frames+n<=rate*MediaLimits::arrangementSeconds,@"Audio source exceeds one hour");
-   const char *p=reinterpret_cast<const char *>(buffer);
-   size_t remaining=size_t(n)*8;
-   while(remaining){
-    auto k=write(fd,p,remaining);
-    if(k<0&&errno==EINTR)continue;
-    require(k>0,@"Write temporary audio backing. Check available disk space.");
-    p+=k;remaining-=k;
-   }
-   frames+=n;
+   append(buffer,n);
   }
  }
  enum class Mode { Prepare, InspectSampler };

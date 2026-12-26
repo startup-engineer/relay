@@ -176,7 +176,7 @@ History is session-local. Shared decoded assets stay available for both directio
 | select TRACK | track | Focus a track and route keyboard input to it |
 | seek TICK | tick | Jump to an absolute integer tick (960 PPQ, zero-based) without changing play/pause/stop mode. For example, `./relay seek 15360` cues bar 5. Returns status. Stop resets to zero. |
 | play, pause, stop, panic | none | Start from the selected clip or current cursor, pause, rewind or release notes and sustain |
-| tempo BPM | bpm | Integer 30–300, stops and rewinds |
+| tempo BPM | bpm | Integer 30–300, stops and rewinds. Wait for the operation when [warped audio](#audio-warping) follows a tempo change. |
 | clip TRACK | track | Clip object, separate revision, PPQ and trigger info |
 | clip-set TRACK CLIP_REV JSON | track, revision, clip | Replace the entire MIDI lane using the clip revision |
 | midi-edit TRACK REV PATCH | track, revision, patch | Edit a placement using the project revision |
@@ -416,6 +416,52 @@ overrides the track. The project stores overrides independently of appearance.
 Region, MIDI and color edits share the 32-entry arrangement history. Check `undoKind`
 before issuing `regions-undo` or `colors-undo` with the latest revision.
 `regionUndoDepth` counts the shared history. A mismatched undo is rejected.
+
+## Audio warping
+
+Use `region-warp TRACK REVISION PATCH` on a placed audio region. The JSON
+operation is `region-warp`. Pass `track`, `revision` and the patch fields at the
+top level. Wait for the returned operation, then read the track and use
+the new revision for the next command. Each successful edit is one undo step.
+
+```sh
+./relay region-warp drums "$rev" '{"region":"break","bars":4,"mode":"beats"}'
+./relay region-warp drums "$rev" '{"region":"break","bpm":134.5,"mode":"stretch"}'
+./relay region-warp drums "$rev" '{"region":"break","markers":[{"sourceFrame":0,"tick":0},{"sourceFrame":21000,"tick":960},{"sourceFrame":44100,"tick":1920}]}'
+./relay region-warp drums "$rev" '{"region":"break","enabled":false}'
+```
+
+These are independent examples. `region` is the region ID. Use at most one
+timing input. `bars` fits a whole number of 4/4 bars. `bpm` specifies the
+original tempo (20–999) and rounds the musical duration to a tick. Either
+replaces interior markers. `markers` replaces all anchors with 2–4096 pairs
+including both ends. The example assumes a source span of 44,100 frames.
+Source coordinates are relative to the original span at the arrangement
+sample rate. Tick coordinates are clip-local at 960 PPQ. Both start at
+zero and increase strictly. The final source coordinate equals the span
+length. Each interval supports a duration ratio between 1/16 and 16.
+
+With no timing input, an existing map is preserved. First enable estimates
+the nearest power-of-two beat count at the current tempo. Use explicit bars
+or source BPM when that estimate is wrong. Modes are `beats` (default,
+transient-aware), `stretch` (continuous pitch-preserving) and `re-pitch`
+(speed changes pitch). Disable with `enabled:false` alone to recover the
+original timing of the visible span. Overlaps and exceeding the shared
+arrangement boundary reject the edit. Make room before lengthening a clip.
+
+Warped projects use version 7. Each region keeps its original source path
+or primary sample reference. Its `warp` dictionary stores the render ID,
+mode, original sourceOffsetFrames and sourceFrames, markers, ticks and
+renderFrames. Region-level offsets and lengths address the rendered result.
+Splits and trims share a render. Derived media is rebuilt from the original
+on reopen. Stream diagnostics key warped media by `warp:<id>`.
+
+In projects with warped regions a tempo change returns an asynchronous
+operation when BPM changes. It rebuilds affected media off-thread and commits
+tempo, placements and schedules together. Pass the current revision through
+the JSON channel to guard against stale requests. Unwarped regions retain
+their timing in seconds. Playback, waveform display and resource accounting
+use the same prepared audio. The source file must remain accessible.
 
 ## MIDI placements
 

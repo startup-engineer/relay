@@ -26,6 +26,8 @@ struct MediaFootprint {
  @public SampleData sample;
  std::unique_ptr<StreamReader> reader;
  bool direct;
+ NSDictionary *warpSpec;
+ NSString *warpSource;
 }
 -(MediaFootprint)footprint;
 -(size_t)storageBytes;
@@ -49,19 +51,23 @@ struct MediaFootprint {
 @end
 typedef NSDictionary<NSString *,RegionAsset *> RegionSources;
 
+static void attachStream(RegionAsset *asset,const StreamMedia &media){
+ auto reader=std::make_unique<StreamReader>();
+ auto wave=std::make_shared<StreamWaveform>();
+ require(reader->open(media.fd,media.offset,media.frames),@"Cannot prepare audio stream");
+ require(wave->build(media.fd,media.offset,media.frames),@"Cannot build waveform");
+ asset->reader=std::move(reader);
+ asset->sample.streamWave=std::move(wave);
+ asset->direct=media.direct;
+}
+
 static RegionAsset *decodeRegionSource(NSString *path,double rate){
  RegionAsset *asset=[RegionAsset new];
  @try{
   auto media=StreamMedia::open(path,rate);
   if(!media)asset->sample=decodeSample(path,rate);
   else{
-   auto reader=std::make_unique<StreamReader>();
-   auto wave=std::make_shared<StreamWaveform>();
-   require(reader->open(media->fd,media->offset,media->frames),@"Cannot prepare audio stream");
-   require(wave->build(media->fd,media->offset,media->frames),@"Cannot build waveform");
-   asset->reader=std::move(reader);
-   asset->sample.streamWave=std::move(wave);
-   asset->direct=media->direct;
+   attachStream(asset,*media);
   }
  }
  @catch(NSException *e){
@@ -71,10 +77,20 @@ static RegionAsset *decodeRegionSource(NSString *path,double rate){
  return asset;
 }
 
-static RegionSources *loadRegionSources(NSArray *tracks,double rate){
+#include "WarpMedia.h"
+
+static RegionSources *loadRegionSources(NSArray *tracks,double rate,NSDictionary *header=nil,unsigned bpm=0){
  NSMutableDictionary *assets=[NSMutableDictionary dictionary];
  for(NSDictionary *track in tracks){
   for(NSDictionary *region in track[@"regions"]){
+   if(NSDictionary *warp=region[@"warp"]){
+    NSString *path=region[@"source"]?:track[@"source"];
+    NSString *key=Warp::key(warp);
+    RegionAsset *existing=assets[key];
+    if(existing)Warp::verify(existing,path,warp);
+    else assets[key]=Warp::prepare(path,warp,[header[@"sampleRate"] unsignedIntValue],bpm,rate);
+    continue;
+   }
    NSString *path=region[@"source"];
    if(!path||assets[path])continue;
    assets[path]=decodeRegionSource(path,rate);
@@ -185,7 +201,7 @@ static RegionSchedule compileRegions(NSArray *rows,NSDictionary *header,double d
   require(b<=loop,@"Region exceeds arrangement loop");
   unsigned start=convert(a),end=convert(b),source=convert(offset);
   require(start<end,@"Region too short at the device sample rate");
-  NSString *path=r[@"source"];
+  NSString *path=r[@"warp"]?Warp::key(r[@"warp"]):r[@"source"];
   RegionAsset *asset=path?available[path]:nil;
   if(path){
    require(asset!=nil,@"Source is not loaded on this track. Use regions-place.");

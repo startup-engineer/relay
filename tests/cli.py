@@ -138,6 +138,7 @@ with tempfile.TemporaryDirectory() as tmp:
         (["project-new", "0001", "--discard"], {**rev, "discard": True}),
         (["project-open", "0001", "One.relayproject"], project),
         (["project-open", "--discard", "0001", "One.relayproject"], {**project, "discard": True}),
+        (["region-warp", "abc", "0001", '{"region":"r","bars":4}'], {**track, "region":"r", "bars":4}),
         (["regions-place", "abc", "0001", "second.wav", '{"startFrame":123}'],
          {**track, "path": str(home / "second.wav"), "startFrame": 123}),
         (["regions-import", "0001", "arrangement.json"], {**rev, "path": str(home / "arrangement.json")}),
