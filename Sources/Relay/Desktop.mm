@@ -1,5 +1,6 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "Engine.h"
+#include "SongEnd.h"
 #include "OfflineRender.mm"
 #include <sys/file.h>
 #include <sys/stat.h>

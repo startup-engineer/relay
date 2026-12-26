@@ -622,7 +622,13 @@ Give each agent a distinct `RELAY_SESSION` environment variable or use the expli
 
 Workers have no window, hardware audio, playback clock or MIDI input. Use `commands` for available operations. Named desktops have live audio and can share the speakers, so avoid simultaneous playback unless intentional. Only the default desktop subscribes to physical MIDI. Keep each project in one session and use independent copies for variations. Pre-upgrade applications cannot enforce ownership. Run `make test-instances` for disposable worker integration tests.
 
+### Song boundary
+
+`./relay project` returns `songEnd` with the exclusive `frame` at the session sample rate, the first `tick` landing on or after that frame and the elapsed `seconds`. The latest audio edge, enabled sampler pass, enabled MIDI placement (including rests), or enabled automation endpoint determines the boundary. Unused lane capacity, mute, solo, the loop brace and the playhead have no effect. An empty arrangement reports zero. Fit uses that boundary with a minimum span of one beat and an eight-bar view when empty. A small cap at the bottom of the ruler marks the end. Playback and recording may continue past the marker.
+
 ### Headless mix render
+
+Use `./relay render mix.wav REV` to render the whole song. Omit both ticks on the wire, as in `{"op":"render","path":"/absolute/mix.wav","revision":"REV"}`. The export starts at frame zero and preserves the exact final frame boundary even between ticks. An empty arrangement returns `empty_song`. Use an explicit range to include a longer effect tail.
 
 Use a named worker with a project file independent of any desktop session. For example, with an existing copy at `/path/to/copy.relayproject`, the following renders the first four bars. Substitute the revisions and operation IDs returned by the preceding commands.
 

@@ -6,6 +6,8 @@ The [milestones](https://github.com/startup-engineer/relay/milestones) track del
 
 ## Current position
 
+Linear arrangement shipped in [#114](https://github.com/startup-engineer/relay/pull/114) through [#117](https://github.com/startup-engineer/relay/pull/117). The transport loop is optional. Repeating audio and MIDI clips have visible ends. Fit, the ruler and whole-song rendering share one song boundary. Explicit ranges remain available for tails.
+
 **Current focus — produce a track in Relay.** Build a contrasting second phrase, arrange it into sections, automate the transitions and capture a stereo reference. Log where the workflow gets in the way before committing to the next engineering milestone.
 
 | Workflow | Available on main | Remaining work |

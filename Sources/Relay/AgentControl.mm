@@ -139,7 +139,9 @@ static NSDictionary *readProject(){
  NSMutableArray *rows=[NSMutableArray array];
  for(unsigned i=0;i<engine.voices.size();i++)[rows addObject:readTrack(i,false)];
  NSDictionary *status=legacyCommand(@{@"op":@"status"});
- return @{@"audioInput":inputState(),@"recording":status[@"recording"],@"audio":status[@"audio"],@"audioRestartError":status[@"audioRestartError"],
+ auto end=songEnd();
+ return @{@"songEnd":@{@"frame":@(end.frame),@"tick":@(end.tick),@"seconds":@(end.frame/rate)},
+          @"audioInput":inputState(),@"recording":status[@"recording"],@"audio":status[@"audio"],@"audioRestartError":status[@"audioRestartError"],
           @"transport":[status dictionaryWithValuesForKeys:@[@"transportMode",@"transportFrame",@"bar",@"beat",@"tick",@"running"]],
           @"revision":projectRevision(),@"path":currentPath?:@"",@"selected":engine.project.selected,
           @"tracks":rows,@"dirty":@(dirty),@"needsSave":@(needsSavePrompt()),@"bpm":@(engine.project.bpm),
@@ -238,15 +240,18 @@ static void saveFromAgent(NSString *path,bool create,MediaCompletion finish){
 static NSDictionary *renderCommand(NSDictionary *q,NSString *client){
  checkFields(q,@[@"path",@"startTick",@"endTick"]);
  NSString *path=textField(q,@"path");
- require(integerIn(q[@"startTick"],0,UINT32_MAX)&&integerIn(q[@"endTick"],1,UINT32_MAX),
-         @"Expected integer startTick and endTick");
- auto first=[q[@"startTick"] longLongValue],last=[q[@"endTick"] longLongValue];
+ bool full=!q[@"startTick"]&&!q[@"endTick"];
+ require(full||(integerIn(q[@"startTick"],0,UINT32_MAX)&&integerIn(q[@"endTick"],1,UINT32_MAX)),
+         @"Supply both startTick and endTick, or omit both to render the song");
+ auto end=full?songEnd():SongEnd{0,[q[@"endTick"] unsignedIntValue]};
+ expect(!full||end.frame,@"empty_song",@"The arrangement has no content to render");
+ auto first=[q[@"startTick"] unsignedIntValue];
  __block NSDictionary *result=nil;
  return scheduleOperation(@"render",client,^(MediaCompletion done){
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{
    @autoreleasepool{
     NSException *error=nil;
-    @try{result=offlineRender(path,first,last);}
+    @try{result=offlineRender(path,first,end.tick,end.frame);}
     @catch(NSException *e){error=e;}
     dispatch_async(dispatch_get_main_queue(),^{done(error);});
    }
@@ -399,7 +404,7 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
   return @{@"instance":instanceInfo(),@"commands":names,@"async":files,@"conditionalAsync":conditional,@"requiresRevision":[files arrayByAddingObjectsFromArray:edits],
            @"clipRevision":@[@"clip-set",@"clip-double"],@"version":@1,
            @"client":@{@"optional":@YES,@"pattern":clientPattern},
-           @"uiActions":headless?@{}:uiFields(),@"fields":@{@"render":@[@"path",@"startTick",@"endTick"],@"automation-targets":@[@"track",@"target?"],
+           @"uiActions":headless?@{}:uiFields(),@"fields":@{@"render":@[@"path",@"startTick?",@"endTick?"],@"automation-targets":@[@"track",@"target?"],
              @"automation-edit":@[@"track",@"action?",@"target?",@"points?",@"enabled?",@"edits?"],
              @"automation-reset":@[@"track"],@"return-add":@[@"name"],@"effects":@[],@"device":@[@"track",@"device",@"id?"],
              @"device-edit":@[@"track",@"action",@"device?",@"name?",@"type?",@"subtype?",@"manufacturer?",@"index?",@"bypass?",@"id?",@"value?"],

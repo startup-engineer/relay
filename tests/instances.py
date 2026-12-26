@@ -62,15 +62,22 @@ with tempfile.TemporaryDirectory() as folder:
         edit("beta", "project-open", project)
         assert len(command("beta", "status")["tracks"]) == 1
         assert command("alpha", "status")["path"] != command("beta", "status")["path"]
+        command("alpha", "render", root / "empty.wav", revision("alpha"), error="empty_song")
         # Put a short pulse on one lane. Render both projects independently.
         source = root / "source.wav"
         with wave.open(str(source), "wb") as out:
             out.setparams((1, 2, 48000, 0, "NONE", ""))
-            out.writeframes(b"\x00\x40" * 2400)
+            out.writeframes(b"\x00\x40" * 2401)
         track = command("alpha", "status")["tracks"][0]["id"]
         placement = command("alpha", "regions-place", track, revision("alpha"), source, '{"startFrame":0}')
         command("alpha", "wait", placement["operation"])
         rev = revision("alpha")
+        end = command("alpha", "project")["songEnd"]
+        assert end["frame"] == 2401 and end["seconds"] == 2401 / 48000
+        job = command("alpha", "render", root / "song.wav", rev)["operation"]
+        song = command("alpha", "wait", job)["result"]
+        assert song["frames"] == end["frame"] and song["endTick"] == end["tick"]
+
         dest = root / "mix.wav"
         def render(name, path):
             job = command(name, "render", path, 0, 3840, revision(name))["operation"]

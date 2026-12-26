@@ -2,6 +2,22 @@
 use relay_engine::{transport, Controller, Mode, Plan, RenderCursor};
 
 #[repr(C)]
+#[derive(Default)]
+pub struct SongEnd {
+    frame: u64,
+    tick: u64,
+}
+
+#[no_mangle]
+pub extern "C" fn relay_song_end(rate: f64, bpm: u16, audio: u64, musical: u64) -> SongEnd {
+    let Some(clock) = relay_engine::BeatClock::new(rate, bpm) else {
+        return SongEnd::default();
+    };
+    let (frame, tick) = clock.song_end(audio, musical);
+    SongEnd { frame, tick }
+}
+
+#[repr(C)]
 pub struct Endpoints {
     control: *mut Controller,
     render: *mut RenderCursor,

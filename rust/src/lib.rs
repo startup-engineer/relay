@@ -50,6 +50,13 @@ impl BeatClock {
         t.saturating_add(u64::from(self.frame(t) < frame))
     }
 
+    /// Combine exclusive ends without rounding an audio edge out to a grid tick.
+    /// The tick is the first event boundary at or after the exact end frame.
+    pub fn song_end(self, audio_frames: u64, musical_ticks: u64) -> (u64, u64) {
+        let frame = audio_frames.max(self.frame(musical_ticks));
+        (frame, self.lower(frame))
+    }
+
     pub fn position(self, frame: u64) -> Position {
         let t = self.floor_tick(frame);
         let next = t.saturating_add(1);
