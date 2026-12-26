@@ -1014,6 +1014,8 @@ static void recordingControls(){
  puts("PASS: exclusive and additive arm, F9, recorded MIDI, collision recovery at cursor and undo");
 }
 
+#include "create-menu.mm"
+
 int main(){@autoreleasepool{
  [NSApplication sharedApplication];
  engine.project=[RelayProject new];studio=[Studio new];NSApp.delegate=studio;
@@ -1050,9 +1052,7 @@ int main(){@autoreleasepool{
  checkRulerSeek();checkRegionRateCue();checkRegionGestures();checkMidiGestures();
  presentationControls();presentationMotion();
  auto file=projectMenu(studio);
- auto insert=[file itemWithTitle:@"Insert Audio Track"];
- assert(insert.action==@selector(insertAudioTrack:)&&[insert.keyEquivalent isEqual:@"t"]);
- assert(insert.keyEquivalentModifierMask==NSEventModifierFlagCommand);
+ assert(![file itemWithTitle:@"Insert Audio Track"]);
  auto save=[file itemWithTitle:@"Save"],saveAs=[file itemWithTitle:@"Save As…"];
  assert(save.action==@selector(save:)&&saveAs.action==@selector(saveAs:));
  assert([save.keyEquivalent isEqual:@"s"]&&[saveAs.keyEquivalent isEqual:@"s"]);
@@ -1231,7 +1231,9 @@ int main(){@autoreleasepool{
  assert(!scroll.rows.count);
  [studio presentFrame:0 atTime:5];
  puts("PASS: row controls follow removal and empty project replacement");
+ checkCreationMenus();
  projectRefresh(4);projectRefresh(32);
+ assert(![studio validateMenuItem:[createMenu() itemWithTitle:@"Insert Audio Track"]]);
  deviceControls();
  recordingControls();
  engine.shutdown();

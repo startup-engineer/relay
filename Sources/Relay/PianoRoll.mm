@@ -327,7 +327,7 @@ static void presentEditor(bool notes,bool collapsed=false,bool devices=false){
  editorPanel.hidden=collapsed||useDevices||!sampler||notes;
  refreshDevices();
  closeEditor.title=collapsed?@"Show editor":@"Hide editor";
- samplerTab.enabled=sampler;editorSwitch.enabled=v&&(sampler||v->instrument.unit);
+ samplerTab.enabled=sampler;editorSwitch.enabled=v&&!v->isReturn&&!v->audioLane;
  samplerTab.state=!editorPanel.hidden;editorSwitch.state=!roll.hidden;
  [roll bind];
 }

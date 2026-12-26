@@ -110,7 +110,7 @@
  if(same&&devices.count>list.documentView.subviews.count)y=CGFLOAT_MAX;
  track=row[@"id"];
  name.stringValue=row[@"name"];
- source.stringValue=[row[@"kind"] isEqual:@"return"]?@"Return":engine.current()->sampler?@"Sampler":row[@"source"];
+ source.stringValue=[row[@"kind"] isEqual:@"return"]?@"Return":engine.current()->sampler?@"Sampler":engine.current()->midiOnly?@"MIDI · No instrument":row[@"source"];
  constexpr CGFloat height=43;
  CGFloat width=NSWidth(list.bounds);
  auto rows=[[Canvas alloc]initWithFrame:NSMakeRect(0,0,width,std::max(NSHeight(list.bounds),height*devices.count))];

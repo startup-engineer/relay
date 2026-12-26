@@ -28,6 +28,7 @@ struct Track {
  AUAutomation auAutomation;
  bool isReturn=false;
  bool audioLane=false;
+ bool midiOnly=false;
  AudioRoute route;
  bool armed=false; // Session state. CoreMIDI sees stable port IDs only.
  NSWindow *window=nil;
@@ -132,6 +133,7 @@ struct RenderBlock {
      return OSStatus(noErr);
     }
     auto au=voices[i]->instrument.unit;
+    if(voices[i]->midiOnly)return OSStatus(noErr); // Still feed the take recorder.
     return au?sendInstrumentMIDI(au,s,d,value,offset):kAudio_ParamError;
    },tap);
   replayUntil(n);
@@ -157,8 +159,8 @@ struct RenderBlock {
     std::fill_n(a,n,0.f);
     std::fill_n(b,n,0.f);
    }
-  }else if(v.isReturn){
-   if(inL&&inR){std::copy_n(inL,n,a);std::copy_n(inR,n,b);}
+  }else if(v.isReturn||v.midiOnly){
+   if(v.isReturn&&inL&&inR){std::copy_n(inL,n,a);std::copy_n(inR,n,b);}
    else{std::fill_n(a,n,0);std::fill_n(b,n,0);}
   }else if(v.instrument.unit){
    const auto status=relay_au_render(v.instrument.unit,ts,n,a,b);
@@ -371,6 +373,7 @@ std::unique_ptr<Track> prepareTrack(NSDictionary *t,SampleData *prepared=nullptr
   v->playing=[t[@"loopEnabled"] boolValue];
   v->sampler->choke=[t[@"choke"] boolValue];
  }
+ else if([t[@"kind"] isEqual:@"midi"])v->midiOnly=true;
  else{
   auto &au=v->instrument;
   au.load(t[@"source"]);
@@ -405,10 +408,11 @@ void appendTrack(NSDictionary *t,std::unique_ptr<Track> v){
 NSDictionary *trackDocument(unsigned i){
  auto row=project.tracks[i];
  auto &voice=*voices[i];
- if((voice.sampler||voice.isReturn)&&voice.rack.devices.empty())return row;
+ bool instrument=[row[@"kind"] isEqual:@"instrument"];
+ if(!instrument&&voice.rack.devices.empty())return row;
  NSMutableDictionary *t=[row mutableCopy];
  if(!voice.rack.devices.empty())t[@"inserts"]=voice.rack.state(row[@"inserts"]);
- if(voice.sampler||voice.isReturn)return [t copy];
+ if(!instrument)return [t copy];
  auto &au=voice.instrument;
  t[@"state"]=au.snapshot();
  au.saveParameters(t);

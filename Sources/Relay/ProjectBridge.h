@@ -21,7 +21,7 @@ struct ProjectRow {
  uint8_t root;
  bool loopEnabled,choke;
  uint32_t bars;
- bool looping,enabled,isReturn;
+ bool looping,enabled,isReturn,midi;
 };
 static_assert(sizeof(ProjectNote)==12&&sizeof(ProjectRow)==128);
 
@@ -72,6 +72,7 @@ static bool commitRow(RustProject *project,NSUInteger index,NSDictionary *input,
  r.gain=[input[@"gain"] doubleValue];r.pan=[input[@"pan"] doubleValue];
  r.mute=[input[@"mute"] boolValue];r.solo=[input[@"solo"] boolValue];
  double cuts[33];
+ r.midi=[input[@"kind"] isEqual:@"midi"];
  r.isReturn=[input[@"kind"] isEqual:@"return"];
  r.sample=[input[@"kind"] isEqual:@"sample"];
  if(r.sample){

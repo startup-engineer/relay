@@ -61,6 +61,7 @@ static RecordingPanel *recordPanel;
 
 static void syncRecordingUI(){
  if(!recordKey)return;
+ updateDeviceControls();
  bool audio=recording&&recording->audio;
  if(!recording)for(unsigned i=0;i<engine.voices.size();i++){
   auto *v=engine.voices[i];
@@ -104,9 +105,6 @@ static void armStrip(RelayButton *key,NSEventModifierFlags modifiers){
                 @"armed":@(!trackArmed(i)),@"additive":@((modifiers&NSEventModifierFlagCommand)!=0)});
 }
 @implementation Studio (Recording)
--(void)insertAudioTrack:(id)sender{
- submitRecord(@{@"op":@"audio-add",@"revision":projectRevision()});
-}
 -(void)armTrack:(RelayButton*)key{armStrip(key,NSApp.currentEvent.modifierFlags);}
 -(void)toggleOverdub:(id)sender{
  submitRecord(@{@"op":@"record-mode",@"revision":projectRevision(),

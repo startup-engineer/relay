@@ -105,6 +105,21 @@ with tempfile.TemporaryDirectory() as folder:
         token = command("alpha", "render", dest, 0, 100, rev)["operation"]
         command("alpha", "wait", token, error="invalid_request")
         assert dest.read_bytes() == original
+
+        # Blank MIDI tracks carry editable material without an AU or PCM file.
+        assert "midi-add" in schema["requiresRevision"]
+        command("beta", "midi-add", revision("beta"))
+        midi = command("beta", "project")["selected"]
+        note = {"tick": 0, "duration": 480, "key": 60, "velocity": 92}
+        command("beta", "midi-edit", midi, revision("beta"),
+                json.dumps({"action": "add", "startTick": 0, "notes": [note]}))
+        saved = root / "midi.relayproject"
+        edit("beta", "project-save-as", saved)
+        edit("beta", "project-new")
+        edit("beta", "project-open", saved)
+        lane = command("beta", "track", midi)
+        assert lane["kind"] == "midi" and lane["clip"]["placements"][0]["notes"] == [note]
+        assert render("beta", root / "midi.wav")["peak"] == 0
     finally:
         for name in workers:
             if command(name, "status")["dirty"]:
