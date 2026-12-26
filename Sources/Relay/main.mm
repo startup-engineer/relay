@@ -30,6 +30,12 @@ static NSData *json(id obj){
 static void print(id obj){auto data=json(obj);fwrite(data.bytes,1,data.length,stdout);puts("");fflush(stdout);}
 static void run();
 static int desktopMain();
+static NSString *sessionName=@"default";
+static bool headless=false;
+static bool namedSession(){return ![sessionName isEqual:@"default"];}
+static NSDictionary *instanceInfo(){
+ return @{@"name":sessionName,@"mode":headless?@"headless":@"desktop",@"pid":@(getpid())};
+}
 static bool desktop,quitting;
 static NSString *local(NSString *);
 static id capture(double);
@@ -58,7 +64,16 @@ static MidiBlock liveBlock(const AudioTimeStamp *ts,UInt32 n){
 static OSStatus mixTracks(AudioUnitRenderActionFlags*,const AudioTimeStamp*,UInt32,AudioBufferList*);
 int main(int argc,char **argv){@autoreleasepool{
  @try{
- if(argc<2||!strncmp(argv[1],"-psn",4)||!strcmp(argv[1],"--desktop"))return desktopMain();
+ if(argc<2||!strncmp(argv[1],"-psn",4)||(argc==2&&!strcmp(argv[1],"--desktop")))return desktopMain();
+ if(!strcmp(argv[1],"--desktop")||!strcmp(argv[1],"--headless")){
+  require(argc==4&&!strcmp(argv[2],"--session"),@"Expected --session NAME");
+  sessionName=@(argv[3]);
+  require(sessionName&&namedSession()&&sessionName.length&&
+          NSEqualRanges([sessionName rangeOfString:@"^[a-z][a-z0-9-]{0,47}$" options:NSRegularExpressionSearch],
+                        NSMakeRange(0,sessionName.length)),@"Invalid session name");
+  headless=!strcmp(argv[1],"--headless");
+  return desktopMain();
+ }
  require(argc>=3,@"Usage: relay probe|open COMPONENT");
  probing=!strcmp(argv[1],"probe")||!strcmp(argv[1],"offline");[NSApplication sharedApplication];standalone.load(@(argv[2]));
  if(!strcmp(argv[1],"probe")){standalone.initUnit();print(standalone.probe());}

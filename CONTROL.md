@@ -606,3 +606,21 @@ Use the CLI verb as the JSON op. Pass fields at the top level and wait with `./r
 External recording uses dry mono (duplicated) or stereo input at the output rate. Auto monitors while armed, In always monitors, Off leaves monitoring to your interface. Use headphones to avoid feedback. The first timestamped input/output lag determines the leading frames to skip and the corresponding tail to drain. Independent device clocks can drift. A detected discontinuity, overrun or missing tail fails the take. Resampling excludes the recording destinations and taps the final stereo output.
 
 Relay writes unique stereo float WAVs in `<project stem> Media/Recorded` beside a saved project or `~/Music/Relay/Recorded` for an unsaved project. A feed shared by several tracks is written once. Keep these files with the project. Save As retains absolute references. Publication requires a local filesystem with hard links. Failed writes may leave a recoverable .partial file. Linear recording ends at the one-hour timeline boundary. Looped takes can write one hour total. The writer switches to RF64 for large files. Allow about 1.38 GB per hour per distinct feed at 48 kHz. Loop recording retains the complete WAV and places the last visit to each position. One undo restores all destination regions.
+
+## Named sessions
+
+Run `make instances` once to build the worker and signed secondary desktop without replacing the primary app. Close secondary desktops before rebuilding their bundle. For worker-only use, `make desktop` builds the binary.
+
+```sh
+./relay sessions
+./relay session-create drums
+./relay session-create mix --desktop
+./relay --session drums commands
+./relay --session drums project
+./relay --session mix status
+./relay --session drums session-close
+```
+
+Give each agent a distinct `RELAY_SESSION` environment variable or use the explicit flag on **every** call including waits. The flag wins. Names start with a lowercase ASCII letter and contain up to 48 lowercase letters, digits or hyphens. Omission or `default` targets the original desktop. Named sessions reject `RELAY_HOME`. A missing worker never falls back to the default. A name addresses a running process, with independent history, revisions and IPC in `.local/sessions/NAME`. A new process starts with an empty project. Save before closing. Close requests are asynchronous, so check `sessions` for exit. Desktop plug-ins may prompt for confirmation. Session names isolate routing, not access permissions.
+
+Workers have no window, hardware audio, playback clock or MIDI input. Use `commands` for available operations. Named desktops have live audio and can share the speakers, so avoid simultaneous playback unless intentional. Only the default desktop subscribes to physical MIDI. Keep each project in one session and use independent copies for variations. Pre-upgrade applications cannot enforce ownership. Run `make test-instances` for disposable worker integration tests.

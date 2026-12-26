@@ -153,7 +153,7 @@ static id legacyCommand(NSDictionary *q,NSString *client=nil){
   NSDictionary *render=@{@"loadPercent":@(renderStats.loadPermille.load()/10.),
    @"peakPercent":@(renderStats.peakPermille.load()/10.),@"bufferFrames":@(renderStats.blockSize.load()),
    @"overruns":@(renderStats.overruns.load()),@"errors":@(renderStats.failures.load())};
-  return @{@"streamPrimingBlocks":@(engine.delayedBlocks.load()),@"audioInput":inputState(),@"recording":recordingState(),@"backend":renderBackend,@"revision":projectRevision(),@"path":currentPath?:@"",@"recentTimelineGaps":uiStats.recent?:@[],@"startingDevices":@(startingDevices),
+  return @{@"instance":instanceInfo(),@"streamPrimingBlocks":@(engine.delayedBlocks.load()),@"audioInput":inputState(),@"recording":recordingState(),@"backend":renderBackend,@"revision":projectRevision(),@"path":currentPath?:@"",@"recentTimelineGaps":uiStats.recent?:@[],@"startingDevices":@(startingDevices),
    @"loadMs":uiStats.timings(),@"uiStages":uiStats.stageStats(),@"workerStages":workerStages?:@{},@"timelineGapsOver50ms":@(uiStats.gaps),@"lastTimelineGapMs":@(uiStats.lastGap),
    @"choosingFile":@(fileChooser!=nil),@"loadingSamples":@(loadingSamples),@"render":render,@"rollRefreshHz":@(roll.refreshHz),@"bpm":@(engine.transport.bpm()),@"bar":@(p.bar),@"beat":@(p.beat),@"tick":@(p.tick),@"sampler":sampler,@"transportMode":state,@"running":@(mode==Transport::Mode::Playing),@"transportFrame":@(frame),@"midiOn":@(box?box->on.load():0),@"midiOff":@(box?box->off.load():0),
    @"midiDrops":@(input.drops.load()),@"held":@(input.held.load()),@"unmatched":@(input.unmatched.load()),@"resets":@(input.resets.load()),@"midiErrors":@(box?box->failures.load():0),@"peak":@(engine.masterPeak.load()),@"tracks":rows,@"selected":engine.project.selected,@"plugin":au&&au->plugin?au->plugin:@"",@"parameters":@(au?au->params.count:0),@"audio":@(engine.audio.available()),@"audioRestartError":@(engine.audio.restartError),@"rate":@(rate),@"frames":@(frames.load()),@"midiSources":@(sources),@"pid":@(getpid()),@"dirty":@(dirty)};
@@ -259,6 +259,7 @@ static void redrawTheme(NSView *view){
 // Recreate views only when the track list changes.
 -(void)refresh{[self refreshWithPages:nil scale:1];}
 -(void)refreshWithPages:(NSDictionary*)pages scale:(CGFloat)scale{
+ if(headless)return;
  auto timing=uiStats.measure(DesktopStats::Refresh);
  cancelMotion();
  scroll.rows=nil; // Ignore bounds notifications until the new document is positioned.
@@ -432,6 +433,7 @@ static void redrawTheme(NSView *view){
   job.media.read(path,sampleRate);
   engine.stageProject(job.media.staged,job.media.project,&job.media.samples,sampleRate);
   double start=CACurrentMediaTime();
+  if(headless)return;
   job.dark=RelayStyle::dark();
   job.pages=initialPages(job.media.project,job.media.staged,sampleRate,scale);
   job.pageMs=(CACurrentMediaTime()-start)*1000;
@@ -486,12 +488,12 @@ static void redrawTheme(NSView *view){
 }
 -(BOOL)windowShouldClose:(NSWindow*)sender{[NSApp terminate:nil];return NO;}
 -(NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)app{
- if(![self canLeave])return NSTerminateCancel;
+ if(headless?(dirty||fileOperationPending()):![self canLeave])return NSTerminateCancel;
  if(fileChooser.running)[fileChooser terminate];
  fileChooser=nil;
  // Dispose plug-ins while their runtimes and AppKit are still alive.
  // A static Engine destructor runs after plug-in exit handlers may have run.
- disconnectMIDI();
+ if(!namedSession())disconnectMIDI();
  if(output){
   AudioOutputUnitStop(output);
   AudioUnitUninitialize(output);
@@ -584,7 +586,7 @@ static void discoverInstruments(NSPopUpButton *menu){
  using namespace Layout;
  CGFloat height=std::clamp(NSScreen.mainScreen.visibleFrame.size.height-38,640.,764.);
  mainWindow=[[RelayProjectWindow alloc]initWithContentRect:NSMakeRect(0,0,width,height) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable backing:NSBackingStoreBuffered defer:NO];
- mainWindow.title=@"Relay";mainWindow.delegate=studio;mainWindow.releasedWhenClosed=NO;
+ mainWindow.title=namedSession()?[@"Relay — " stringByAppendingString:sessionName]:@"Relay";mainWindow.delegate=studio;mainWindow.releasedWhenClosed=NO;
  id preference=[NSUserDefaults.standardUserDefaults objectForKey:@"RelayDark"];
  bool dark=preference?[preference boolValue]:[[NSApp.effectiveAppearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua,NSAppearanceNameDarkAqua]] isEqual:NSAppearanceNameDarkAqua];
  RelayStyle::setDark(dark);
@@ -736,7 +738,7 @@ static void startDevices(){
    dispatch_async(dispatch_get_main_queue(),^{
     uiStats.devices=elapsed*1000;
     uiStats.startOutput=outputMs;
-    if(unit){setDeviceRate(sampleRate);output=unit;connectMIDI();}
+    if(unit){setDeviceRate(sampleRate);output=unit;if(!namedSession())connectMIDI();}
     else activity.stringValue=failure?:@"Audio unavailable";
     (*startup).release();
     uiStats.mark(@"devices ready",CACurrentMediaTime());
@@ -761,15 +763,31 @@ static NSMenu *projectMenu(Studio *target){
 }
 static int desktopMain(){
  uiStats.launch(CACurrentMediaTime());
- [NSApplication sharedApplication];[NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+ [NSApplication sharedApplication];[NSApp setActivationPolicy:headless?NSApplicationActivationPolicyProhibited:NSApplicationActivationPolicyRegular];
  desktop=true;umask(0077);
  NSString *base=NSBundle.mainBundle.bundlePath.stringByDeletingLastPathComponent;
- root=[base stringByAppendingPathComponent:@".local/session"];
+ if(namedSession()){
+  // The CLI starts the checkout binary with the repository as cwd.
+  base=NSFileManager.defaultManager.currentDirectoryPath;
+  if(!headless){
+   int guard=open([base stringByAppendingPathComponent:@"build/instances.lock"].fileSystemRepresentation,O_CREAT|O_RDWR|O_CLOEXEC,0600);
+   require(guard>=0&&!flock(guard,LOCK_SH|LOCK_NB),@"Session app is being updated");
+  }
+  root=[[base stringByAppendingPathComponent:@".local/sessions"] stringByAppendingPathComponent:sessionName];
+  require([root.stringByResolvingSymlinksInPath isEqual:[base.stringByResolvingSymlinksInPath stringByAppendingPathComponent:
+          [@".local/sessions" stringByAppendingPathComponent:sessionName]]],@"Session directory cannot be a symlink");
+ }else root=[base stringByAppendingPathComponent:@".local/session"];
  [[NSFileManager defaultManager]createDirectoryAtPath:root withIntermediateDirectories:YES attributes:nil error:nil];
  int fd=open(local(@"host.lock").fileSystemRepresentation,O_CREAT|O_RDWR|O_CLOEXEC,0600);
- if(fd<0||flock(fd,LOCK_EX|LOCK_NB)){alert(@"Relay is already running or the session is unavailable.");return 1;}
+ if(fd<0||flock(fd,LOCK_EX|LOCK_NB)){if(namedSession())return 1;alert(@"Relay is already running or the session is unavailable.");return 1;}
  [[NSFileManager defaultManager]removeItemAtPath:local(@"request.json") error:nil];
+ require([json(instanceInfo()) writeToFile:local(@"instance.json") atomically:YES],@"Cannot publish instance");
  engine.project=[RelayProject new];studio=[Studio new];NSApp.delegate=studio;
+ if(headless){
+  setDeviceRate(rate);
+  serve(externalCommand);
+  [NSApp run];return 0;
+ }
  NSMenu *menu=[NSMenu new];NSMenuItem *item=[menu addItemWithTitle:@"Relay" action:NULL keyEquivalent:@""];
  item.submenu=[NSMenu new];[item.submenu addItemWithTitle:@"Quit Relay" action:@selector(terminate:) keyEquivalent:@"q"];
  [menu addItemWithTitle:@"File" action:NULL keyEquivalent:@""].submenu=projectMenu(studio);

@@ -46,7 +46,7 @@ The app and its chooser are signed together. macOS may ask for Documents access 
 
 ## Relay desktop
 
-Double-click Relay.app in the checkout. Keep the bundle here so the local control client and app share .local/session. Pin the app to the Dock for quick access. Developers can build it with `make app` after closing Relay. The app and CLI share one host lock.
+Double-click Relay.app in the checkout. Keep the bundle here so the local control client and app share .local/session. Pin the app to the Dock for quick access. Developers can build it with `make app` after closing Relay. The default app and CLI share one host lock. For parallel projects, see [named sessions](CONTROL.md#named-sessions).
 
 - Choose an installed AUv2 instrument and click **+ Instrument**. Open its editor from the track. Armed tracks monitor all connected MIDI sources. With no tracks armed, selecting an instrument or sampler routes MIDI to that instrument or its chops for audition. Panic releases notes and resets sustain. The counters show received note-on and note-off totals, including velocity-zero releases. Panic does not reset totals.
 - **+ Sample** loads up to two minutes of WAV, AIFF or CAF audio per track into memory. Click **Loop off** to enable the full loop and start playback. Play, Pause and Stop share a sample clock for all enabled loops. Stop rewinds and silences sample voices. Keyboard triggering works independently of transport. Full sample loops keep their recorded speed when BPM changes. Time warping is not yet available.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Relay's local JSON control client. One running host per checkout."""
+"""Relay's local JSON control client. One file channel per running session."""
 import fcntl
 import json
 import os
@@ -12,12 +12,14 @@ import uuid
 
 base = Path(__file__).resolve().parent
 os.umask(0o077)
-root = Path(os.environ.get("RELAY_HOME", base / ".local" / "session")).absolute()
+local = base / ".local"
+root = Path(os.environ.get("RELAY_HOME", local / "session")).absolute()
+session = "default"
 
 # Entries name wire fields in positional order. A patch adds top-level fields.
 arguments = {
     "commands": "", "resources": "", "control-state": "", "project": "", "track": "track", "operation": "operation",
-    "return-add": "revision name",
+    "return-add": "revision name", "render": "path startTick endTick revision",
     "effects": "", "device": "track device patch", "device-edit": "track revision patch",
     "range-state": "", "range-select": "revision patch",
     "range-loop": "revision patch", "range-duplicate": "revision patch", "range-preview": "revision patch", "range-clear": "revision selectionId",
@@ -136,7 +138,7 @@ def command(op, args):
         raise ValueError("Choose sample or instrument")
     for field in fields:
         value = q[field]
-        if field in ("index", "slice", "id", "bpm", "tick"):
+        if field in ("index", "slice", "id", "bpm", "tick", "startTick", "endTick"):
             q[field] = int(value)
         elif field in ("value", "seconds"):
             q[field] = float(value)
@@ -154,8 +156,79 @@ def command(op, args):
     return q
 
 
-def lock(name):
-    f = (root / name).open("a")
+def named_root(name):
+    if not re.fullmatch(r"[a-z][a-z0-9-]{0,47}", name) or name == "default":
+        raise ValueError("Use a non-default session name (1–48 lowercase letters, digits or hyphens, letter first)")
+    if "RELAY_HOME" in os.environ:
+        raise ValueError("Unset RELAY_HOME before using named sessions")
+    directory = local / "sessions" / name
+    if directory.parent.is_symlink() or directory.is_symlink():
+        raise ValueError("Session directories cannot be symbolic links")
+    return directory
+
+
+def running(directory):
+    try:
+        with (directory / "host.lock").open("r") as host:
+            fcntl.flock(host, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except FileNotFoundError:
+        return False
+    except BlockingIOError:
+        return True
+    return False
+
+
+def instance(name, directory):
+    try:
+        data = json.loads((directory / "instance.json").read_text())
+        if isinstance(data, dict) and data.get("name") == name and running(directory):
+            return data
+    except (FileNotFoundError, json.JSONDecodeError):
+        if name == "default" and running(directory):
+            return {"name": name, "mode": "legacy", "pid": None}
+    return None
+
+
+def inventory():
+    directories = {"default": root}
+    if "RELAY_HOME" not in os.environ:
+        for path in sorted((local / "sessions").glob("*")):
+            try:
+                directories[path.name] = named_root(path.name)
+            except ValueError:
+                continue
+    return [data for name, directory in directories.items() if (data := instance(name, directory))]
+
+
+def create_session(name, desktop):
+    directory = named_root(name)
+    directory.mkdir(parents=True, exist_ok=True)
+    with lock("launch.lock", directory):
+        with lock("host.lock", directory):
+            (directory / "instance.json").unlink(missing_ok=True)
+        binary = base / ("build/Relay.app/Contents/MacOS/Relay" if desktop else "build/live-relay")
+        if not os.access(binary, os.X_OK):
+            fail("build_required", "Run make instances before creating sessions")
+        launch = [binary, "--desktop" if desktop else "--headless"]
+        log = directory / "launch.log"
+        with log.open("a") as output:
+            process = subprocess.Popen([*launch, "--session", name], cwd=base,
+                                       stdin=subprocess.DEVNULL, stdout=output,
+                                       stderr=subprocess.STDOUT, start_new_session=True)
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            status = process.poll()
+            if status is not None:
+                fail("launch_failed", f"Could not launch {name}. Check {log}")
+            data = instance(name, directory)
+            if data and data.get("pid") == process.pid:
+                return data
+            time.sleep(.05)
+        fail("timeout", f"Check relay sessions and {log} before retrying")
+
+
+def lock(name, directory=None):
+    f = ((directory or root) / name).open("a")
     try:
         fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
@@ -167,13 +240,9 @@ def lock(name):
 def exchange(q):
     key = uuid.uuid4().hex
     payload = json.dumps(dict(q, key=key), allow_nan=False)
-    with lock("client.lock"), (root / "host.lock").open("a") as host:
-        try:
-            fcntl.flock(host, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            pass
-        else:
-            fail("no_host", "Start Relay first")
+    with lock("client.lock"):
+        if not (running(root) if session == "default" else instance(session, root)):
+            fail("no_host", f"Session {session} is not running")
         tmp = root / "pending"
         tmp.write_text(payload)
         tmp.replace(root / "request.json")
@@ -190,7 +259,8 @@ def exchange(q):
 
 def run(op, args, client=None):
     if op in ("--help", "-h"):
-        print("relay [--client ID] COMMAND ...   (desktop only, defaults to RELAY_CLIENT)")
+        print("relay [--session NAME] [--client ID] COMMAND ...  (defaults to RELAY_SESSION and RELAY_CLIENT)")
+        print("relay sessions / session-create NAME [--desktop] / --session NAME session-close")
         print("relay open|offline|probe PLUGIN / plugins / list [filter] / request JSON / wait ID")
         for name, fields in arguments.items():
             option = " [--discard]" if name in ("project-new", "project-open", "regions-import") else ""
@@ -202,7 +272,26 @@ def run(op, args, client=None):
         path = Path("/Library/Audio/Plug-Ins/Components")
         print("\n".join(sorted(p.stem for p in path.glob("*.component"))))
         return
-    root.mkdir(parents=True, exist_ok=True)
+    if op == "sessions":
+        if args:
+            raise ValueError("Usage: relay sessions")
+        print(json.dumps(inventory(), indent=2))
+        return
+    if op == "session-create":
+        if len(args) != 1 and not (len(args) == 2 and args[1] == "--desktop"):
+            raise ValueError("Usage: relay session-create NAME [--desktop]")
+        print(json.dumps(create_session(args[0], len(args) == 2), indent=2))
+        return
+    if op == "session-close":
+        if args or session == "default":
+            raise ValueError("Usage: relay --session NAME session-close (named sessions only)")
+        op = "quit"
+    if session != "default" and op in ("open", "probe", "offline"):
+        raise ValueError("Standalone plugin commands require the default session")
+    if session == "default":
+        root.mkdir(parents=True, exist_ok=True)
+    elif not root.is_dir():
+        fail("no_host", f"Session {session} is not running")
     if op in ("open", "probe", "offline"):
         if len(args) != 1:
             raise ValueError("Supply the plugin basename")
@@ -247,10 +336,22 @@ if __name__ == "__main__":
             raise ValueError("Run relay --help for available commands")
         args = sys.argv[1:]
         client = os.environ.get("RELAY_CLIENT")
-        if args[0] == "--client":
-            if len(args) < 3:
-                raise ValueError("Usage: relay --client ID COMMAND ...")
-            client, args = args[1], args[2:]
+        session = os.environ.get("RELAY_SESSION", "default")
+        seen = set()
+        while args[0] in ("--client", "--session"):
+            flag = args[0]
+            if len(args) < 3 or flag in seen:
+                raise ValueError("Usage: relay [--session NAME] [--client ID] COMMAND ...")
+            seen.add(flag)
+            if flag == "--client":
+                client = args[1]
+            else:
+                session = args[1]
+            args = args[2:]
+        if session != "default":
+            directory = named_root(session)
+            if args[0] not in ("sessions", "session-create"):
+                root = directory
         run(args[0], args[1:], client)
     except ValueError as exc:
         fail("invalid_arguments", str(exc))
