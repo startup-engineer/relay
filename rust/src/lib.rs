@@ -8,6 +8,7 @@ pub mod mixer;
 pub mod project;
 pub mod sampler;
 pub mod session;
+pub mod warp;
 mod transport;
 pub use transport::{transport, Block, Controller, Mode, Plan, RenderCursor, Window};
 
