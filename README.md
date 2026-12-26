@@ -77,7 +77,8 @@ The timeline starts at eight bars. **Fit** shows one pass of the longest looping
 Drag from a gap or **Shift-drag** across clips to select time across tracks. The selection snaps to sixteenth notes. Hold **Option** during the drag for single-tick precision.
 
 - **⌘D** copies the section immediately after itself, including rests, and selects the copy. Use **⌘Z** once to undo the whole edit. Occupied destinations are protected. Audio can be trimmed at the selection boundaries. Select entire MIDI placements and stay within the first cycle of repeating lanes.
-- **⌘L** plays the section on repeat with the current mix. Use **⌘L** again to continue linearly. The orange ruler mark stays put when the selection changes.
+- **⌘L** sets the loop brace to your selection. Press **Space** to play. With the same selection or no selection, **⌘L** toggles the brace. The **Loop** button always toggles the current brace independently of selection or playback.
+- Drag the brace above the ruler numbers to move it. Drag an end to resize it, or drag across a free part of the upper edge to define a new loop. Hold **Option** to bypass sixteenth-note snap. Orange means enabled. Gray keeps the bounds ready to reuse. Click below the brace to seek.
 - **Escape** clears the range and releases audition. The Edit menu exposes all three actions. See [multitrack time ranges](CONTROL.md#multitrack-time-ranges) for agent commands.
 
 ### Edit individual clips

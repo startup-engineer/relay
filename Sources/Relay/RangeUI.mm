@@ -8,13 +8,14 @@ static NSRect rangeBox(NSDictionary *range,Timeline view){
  return NSMakeRect(left,0,right-left,Layout::row);
 }
 static void drawRangeRuler(Timeline view){
- auto mark=[&](NSDictionary *range,CGFloat y,unsigned color){
-  if(!range)return;
-  auto box=rangeBox(range,view);
-  Layout::fill(NSMakeRect(Layout::sidebar+box.origin.x,y,box.size.width,2),color);
- };
- mark(rangePreview?:rangeSelection,22,Layout::graphite);
- mark(auditionLoop,0,RelayStyle::Accent);
+ auto range=rangePreview?:rangeSelection;
+ if(!range)return;
+ auto box=rangeBox(range,view);
+ Layout::fill(NSMakeRect(Layout::sidebar+box.origin.x,22,box.size.width,2),Layout::graphite);
+}
+static void refreshBrace(){
+ loopKey.state=activeLoop()?NSControlStateValueOn:NSControlStateValueOff;
+ ruler.needsDisplay=YES;
 }
 static void refreshRangeUI(){
  auto range=rangePreview?:rangeSelection;
@@ -108,23 +109,24 @@ static void addRangeItems(NSMenu *menu){
   return item;
  };
  add(@"Duplicate Range",@"d",@"duplicate");
- add(@"Audition Loop",@"l",@"loop");
+ add(@"Loop Selection",@"l",@"loop");
  add(@"Clear Range",@"\033",@"clear").keyEquivalentModifierMask=0;
 }
 static bool validateRangeItem(NSMenuItem *item){
  bool loop=[item.representedObject isEqual:@"loop"];
- if(loop)item.state=auditionLoop?NSControlStateValueOn:NSControlStateValueOff;
+ if(loop)item.state=activeLoop()?NSControlStateValueOn:NSControlStateValueOff;
  if((NSApp.keyWindow&&NSApp.keyWindow!=mainWindow)||mainWindow.attachedSheet||[mainWindow.firstResponder isKindOfClass:NSText.class])return false;
  if(rangePreview)return [item.representedObject isEqual:@"clear"];
  if(fileOperationPending())return false;
+ if(loop)return !isRecording();
  if([item.representedObject isEqual:@"duplicate"])return rangeSelection;
- return rangeSelection||auditionLoop;
+ return rangeSelection||activeLoop();
 }
 static void performRangeAction(NSString *action){
  if(rangePreview&&[action isEqual:@"clear"]){
   for(TrackStrip *strip in scroll.rows)[strip.wave cancelRange];
   rangePreview=nil;refreshRangeUI();
-  if(!rangeSelection&&!auditionLoop)return;
+  if(!rangeSelection&&!activeLoop())return;
  }
  @try{rangeAction(action);}
  @catch(NSException *e){showIssue(e.reason);NSBeep();}

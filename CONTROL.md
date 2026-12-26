@@ -188,6 +188,7 @@ Use stable track IDs from `project` and absolute integer ticks (960 per quarter 
 | `range-select REV PATCH` | Supply `{"tracks":["track-id"],"startTick":0,"endTick":3840,"gridTicks":240}`. Both ends snap to the optional grid, default 0 for exact timing. |
 | `range-preview REV PATCH` | Supply `{"selectionId":"…","destinationTick":3840}`. Destination defaults to the selection end. Returns destination bounds and proposed copy IDs keyed by track. |
 | `range-duplicate REV PATCH` | Same patch as preview. Commit all selected lanes together, return the copy IDs and select the destination with a fresh token. |
+| `loop-set REV PATCH` | Supply `{"loopId":"…","enabled":true,"startTick":3840,"endTick":7680}` with the latest `loopBrace.id`. Omit both ticks to toggle without changing bounds. The cursor and playback state stay put. |
 | `range-loop REV PATCH` | Supply `{"enabled":true,"selectionId":"…"}` to start audition from the selection. Use false with the active `auditionLoop.selectionId` to release it without stopping. |
 | `range-clear REV SELECTION_ID` | Release the current time selection. |
 
@@ -195,7 +196,7 @@ Read the returned `rangeSelection.selectionId` after selecting. Preview, duplica
 
 Duplication preserves gaps, trims intersecting audio to the selection and requires whole placed MIDI clips. The destination must be empty across the selected lanes, including gaps. Repeating lane boundaries and full-source loops cannot be crossed. One project undo reverses the entire copy. The selection itself remains independent of undo.
 
-Audition repeats the whole mix, preserving mute and solo. The minimum length is 4096 output frames. The transient `auditionLoop` in range-state, project and ui state survives Stop and changes of selection. Changing tempo, removing a track or replacing the project clears it. Seeking past the end permits linear playback. Loop boundaries have no automatic crossfade or reconstruction of MIDI notes held from before the loop.
+The desktop transport owns a single loop brace shared by playback and recording. Read `loopBrace` in `range-state`, `status`, `project` or `ui state`. Its `id` changes on brace edits, independently of the project revision. `auditionLoop` is the active brace or null when disabled. Project open and New reset the brace to one disabled bar at zero. Stop, edits and selection changes preserve it. Tempo changes preserve the ticks unless the new loop would be shorter than 4096 output frames, in which case looping turns off. Seeking past the end permits linear playback. Loop boundaries have no automatic crossfade or reconstruction of MIDI notes held from before the loop. Headless export ignores the brace and rejects playback controls.
 
 ## Arrangement history
 
@@ -559,7 +560,7 @@ All connected MIDI inputs feed the explicitly armed instruments and samplers. Ev
 | --- | --- |
 | `track-arm TRACK REV '{"armed":true}'` | Select and exclusively arm. Add `"additive":true` to preserve other arms. Set armed to false to release one destination. |
 | `record-mode REV replace\|overdub\|protect` | Set the session preference while idle. The JSON field is mode. |
-| `record-start REV [JSON]` | Freeze arms, tempo, mode and loop. Optional `{"mode":"overdub","loopId":"…"}` overrides mode for one take and checks the audition selection ID. |
+| `record-start REV [JSON]` | Freeze arms, tempo, mode and loop. Optional `{"mode":"overdub","loopId":"…"}` overrides mode for one take and checks the active `loopBrace.id` (legacy `auditionLoop.selectionId` also accepted). |
 | `record-take` | Read the last committed performance in chronological order, before loop folding. Returns not_found until one exists. |
 | `record-state` | Read revision and recording state. A valid pending take includes notes with local ticks. |
 | `record-stop REV` | End the take and attempt one atomic commit. Playback continues. Pause or Stop also ends recording. |
@@ -570,7 +571,7 @@ Use the CLI verb as the JSON op, with `track`, `revision` and any JSON fields at
 
 Timing uses 960 ticks per beat without grid quantization. CC64 extends note lengths. Other controller gestures, channel information and pitch bends are not stored. Same-pitch retriggers shorten the preceding note and simultaneous strikes merge at the strongest velocity. Held notes end at stop. The take holds up to 65,536 attacks and 262,144 supported events. Overflow or input drops invalidate the take.
 
-Recording starts at the cursor or joins playback. Set range-loop before starting to enable loop recording. A cursor outside the loop starts at its left edge. All armed tracks use the same time range, regardless of the tracks used for range-select. While active, record-state includes a one-based pass counter. Changing the loop or mode requires finishing the take first.
+Recording starts at the cursor or joins playback. Set `loop-set` before starting to enable loop recording without starting playback. A cursor outside the loop starts at its left edge. All armed tracks use the same time range, regardless of the tracks used for range-select. While active, record-state includes a one-based pass counter. Changing the loop or mode requires finishing the take first.
 
 - **Replace** (initial mode) writes only the traversed interval, including rests. The last visit wins at each position. An entirely silent take is ignored.
 - **Overdub** layers all passes with existing MIDI. Coincident same-key attacks in the arrangement use the latest take velocity. Gates crossing the wrap split and retrigger.

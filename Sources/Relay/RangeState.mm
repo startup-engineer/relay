@@ -2,12 +2,30 @@
 // so commands that refer to it also compare the selection token.
 static NSDictionary *rangeSelection;
 static void refreshRangeUI();
-static NSDictionary *auditionLoop;
-static void clearAudition(){
- if(!auditionLoop)return;
+// The brace belongs to the transport. Its bounds stay in beats even while
+// disabled. The Rust render cursor receives only the enabled frame window.
+static NSDictionary *braceState(unsigned first,unsigned end,bool enabled,NSString *selection=nil){
+ NSString *token=NSUUID.UUID.UUIDString;
+ return @{@"id":token,@"selectionId":selection?:token,@"startTick":@(first),@"endTick":@(end),@"enabled":@(enabled)};
+}
+static NSDictionary *loopBrace=braceState(0,BeatClock::bar,false);
+static NSDictionary *activeLoop(){return [loopBrace[@"enabled"] boolValue]?loopBrace:nil;}
+static bool matchesLoop(NSString *token){
+ auto loop=activeLoop();
+ return [token isEqual:loop[@"id"]]||[token isEqual:loop[@"selectionId"]];
+}
+static void refreshBrace();
+static void setBrace(unsigned first,unsigned end,bool enabled,NSString *selection,bool audition);
+static void rebindLoopTempo(){
+ if(!activeLoop())return;
+ BeatClock clock{rate,double(engine.transport.bpm())};
+ unsigned first=[loopBrace[@"startTick"] unsignedIntValue],end=[loopBrace[@"endTick"] unsignedIntValue];
+ if(engine.transport.setLoop(clock.frame(first),clock.frame(end)))return;
+ // A tempo increase may make a tiny window too short for the device.
  engine.transport.clearLoop();
- auditionLoop=nil;
- refreshRangeUI();
+ loopBrace=braceState(first,end,false);
+ refreshBrace();
+ showIssue(@"Loop too short at this tempo");
 }
 static void clearRange(){
  if(!rangeSelection)return;

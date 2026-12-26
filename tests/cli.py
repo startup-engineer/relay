@@ -115,6 +115,8 @@ with tempfile.TemporaryDirectory() as tmp:
           [({"op": "device-edit", "track": "t", **rev, "action": "remove", "device": "fx"}, rev)])
     check(["range-state"], [({"op": "range-state"}, rev)])
     check(["range-select", "0001", json.dumps(selection)], [({"op": "range-select", **rev, **selection}, rev)])
+    brace = {"loopId": "L", "enabled": False, "startTick": 20, "endTick": 1920}
+    check(["loop-set", "0001", json.dumps(brace)], [({"op": "loop-set", **rev, **brace}, rev)])
     token = {"selectionId": "S"}
     check(["range-loop", "0001", json.dumps(dict(token, enabled=True))], [({"op": "range-loop", **rev, **token, "enabled": True}, rev)])
     check(["range-duplicate", "0001", json.dumps(token)], [({"op": "range-duplicate", **rev, **token}, rev)])

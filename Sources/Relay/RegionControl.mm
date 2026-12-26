@@ -153,7 +153,7 @@ static void commitRegions(NSDictionary *header,NSDictionary *changes,HistoryEdit
  NSMutableDictionary *entry=[@{@"changes":inverse} mutableCopy];
  if(tempo){
   entry[@"warpTempo"]=@(current.bpm);
-  clearAudition();
+  rebindLoopTempo();
   [roll bind];
  }
  if(inverseSources.count)entry[@"media"]=inverseSources;

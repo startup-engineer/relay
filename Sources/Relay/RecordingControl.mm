@@ -11,8 +11,8 @@ static NSString *checkedRecordMode(NSDictionary *q){
 static void startRecording(NSDictionary *q,NSString *client){
  expect(!recording,@"busy",@"Finish or discard the current take first");
  NSString *mode=q[@"mode"]?checkedRecordMode(q):recordMode;
- require(!auditionLoop||![mode isEqual:@"protect"],@"Choose overdub or replace to record a loop");
- if(q[@"loopId"])expect([q[@"loopId"] isEqual:auditionLoop[@"selectionId"]],@"conflict",@"Read range-state again");
+ require(!activeLoop()||![mode isEqual:@"protect"],@"Choose overdub or replace to record a loop");
+ if(q[@"loopId"])expect(matchesLoop(q[@"loopId"]),@"conflict",@"Read range-state again");
  expect(canStartImport()&&!mainWindow.attachedSheet,@"busy",@"Wait for loading or file selection");
  NSMutableDictionary *destinations=[NSMutableDictionary dictionary];
  for(unsigned i=0;i<engine.voices.size();++i)if(trackArmed(i))
@@ -26,9 +26,9 @@ static void startRecording(NSDictionary *q,NSString *client){
  next->mode=mode;
  auto *capture=&next->capture;
  BeatClock clock{rate,double(engine.transport.bpm())};
- if(auditionLoop){
-  next->loopStart=[auditionLoop[@"startTick"] unsignedIntValue];
-  next->loopEnd=[auditionLoop[@"endTick"] unsignedIntValue];
+ if(auto loop=activeLoop()){
+  next->loopStart=[loop[@"startTick"] unsignedIntValue];
+  next->loopEnd=[loop[@"endTick"] unsignedIntValue];
   require(capture->tape.setLoop(next->loopStart,next->loopEnd),@"Invalid MIDI recording loop");
  }
  auto from=clock.frame(next->loopStart),to=clock.frame(next->loopEnd);

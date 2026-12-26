@@ -657,7 +657,9 @@ static double arrangementLength(){
  }
  return end?std::max(double(BeatClock::ppq),ceil(end)):Timeline::span;
 }
+#include "LoopBrace.mm"
 @interface Ruler:Canvas {
+ BraceDrag brace;
  Playhead *cursor;
  double dragX,dragY,anchor,gestureZoom;
  Timeline dragStart;
@@ -798,17 +800,28 @@ static void bindSendColumns(){
 -(void)scrollWheel:(NSEvent*)event{[scroll scrollWheel:event];}
 -(void)mouseDown:(NSEvent*)event{
  auto point=[self convertPoint:event.locationInWindow fromView:nil];
+ brace.original=nil;
  panned=NO;dragX=point.x;dragY=point.y;
  anchor=(dragX-Layout::sidebar)/Layout::lane;
  dragging=anchor>=0&&anchor<1;
  if(dragging){cancelMotion(self);self.following=NO;}
  dragStart={_first,_duration};
+ if(dragging&&point.y<8){
+  dragging=NO;
+  brace.begin(point.x-Layout::sidebar,dragStart);
+  return;
+ }
  if(dragging&&event.clickCount==2){
   dragging=NO;
   self.first=displayedFrame()/BeatClock{rate,double(engine.transport.bpm())}.framesPerTick()-_duration/2;
  }
 }
 -(void)mouseDragged:(NSEvent*)event{
+ if(brace.original){
+  brace.update([self convertPoint:event.locationInWindow fromView:nil].x-Layout::sidebar,dragStart,event.modifierFlags);
+  self.needsDisplay=YES;
+  return;
+ }
  if(!dragging)return;
  auto point=[self convertPoint:event.locationInWindow fromView:nil];
  if(!panned&&hypot(point.x-dragX,point.y-dragY)<3)return;
@@ -819,6 +832,12 @@ static void bindSendColumns(){
  [self setViewport:view];
 }
 -(void)mouseUp:(NSEvent*)event{
+ if(brace.original){
+  [self mouseDragged:event];
+  brace.finish();
+  self.needsDisplay=YES;
+  return;
+ }
  if(!dragging)return;
  dragging=NO;
  auto p=[self convertPoint:event.locationInWindow fromView:nil];
@@ -849,8 +868,9 @@ static void bindSendColumns(){
   NSString *label=step>=BeatClock::bar?[NSString stringWithFormat:@"%u",bar]:
     step>=BeatClock::ppq?[NSString stringWithFormat:@"%u.%u",bar,beat]:
     [NSString stringWithFormat:@"%u.%u.%u",bar,beat,part];
-  type(label,x+5,3,muted);
+  type(label,x+5,6,muted);
  }
+ brace.draw(view);
  drawRangeRuler(view);
 }
 -(void)showTick:(double)now force:(BOOL)force{
