@@ -356,6 +356,7 @@ static NSDictionary *audioCommand(NSDictionary *q,NSString *client){
  syncRecordingUI();
  return readProject();
 }
+#include "MediaResources.mm"
 static id dispatchDesktop(NSDictionary *q,NSString *client){
  NSString *op=textField(q,@"op");
  NSArray *files=@[@"regions-place",@"regions-import",@"project-new",@"project-open",@"project-save",@"project-save-as",@"track-add"];
@@ -363,7 +364,7 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
  NSArray *legacy=@[@"status",@"tracks",@"seek",@"play",@"pause",@"stop",@"tempo",@"panic",@"select",@"clip",@"clip-set",@"clip-double",
                    @"list",@"get",@"set",@"save",@"restore",@"capture",@"quit"];
  if([op isEqual:@"commands"]){
-  NSMutableArray *names=[@[@"commands",@"record-take",@"record-state",@"automation-targets",@"effects",@"device",@"range-state",@"control-state",@"colors",@"project",@"track",@"operation",@"ui"] mutableCopy];
+  NSMutableArray *names=[@[@"commands",@"resources",@"record-take",@"record-state",@"automation-targets",@"effects",@"device",@"range-state",@"control-state",@"colors",@"project",@"track",@"operation",@"ui"] mutableCopy];
   [names addObjectsFromArray:files];[names addObjectsFromArray:edits];[names addObjectsFromArray:legacy];
   return @{@"commands":names,@"async":files,@"conditionalAsync":@[@"audio-input",@"record-start",@"record-stop",@"device-edit",@"project-undo",@"project-redo"],@"requiresRevision":[files arrayByAddingObjectsFromArray:edits],
            @"clipRevision":@[@"clip-set",@"clip-double"],@"version":@1,
@@ -372,7 +373,7 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
              @"automation-edit":@[@"track",@"action?",@"target?",@"points?",@"enabled?",@"edits?"],
              @"automation-reset":@[@"track"],@"return-add":@[@"name"],@"effects":@[],@"device":@[@"track",@"device",@"id?"],
              @"device-edit":@[@"track",@"action",@"device?",@"name?",@"type?",@"subtype?",@"manufacturer?",@"index?",@"bypass?",@"id?",@"value?"],
-             @"control-state":@[],@"regions-place":@[@"track",@"path",@"startFrame",@"sourceOffsetFrames?",@"lengthFrames?",@"id?",@"name?"],
+             @"control-state":@[],@"resources":@[],@"regions-place":@[@"track",@"path",@"startFrame",@"sourceOffsetFrames?",@"lengthFrames?",@"id?",@"name?"],
              @"range-state":@[],@"range-select":@[@"tracks",@"startTick",@"endTick",@"gridTicks?"],
              @"range-loop":@[@"selectionId",@"enabled"],@"range-duplicate":@[@"selectionId",@"destinationTick?"],@"range-preview":@[@"selectionId",@"destinationTick?"],@"range-clear":@[@"selectionId"],
              @"project-undo":@[],@"project-redo":@[],
@@ -405,6 +406,7 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
   result[@"tailSeconds"]=@(fx.tailSeconds());
   return result;
  }
+ if([op isEqual:@"resources"]){checkFields(q,@[]);return mediaResources();}
  if([op isEqual:@"range-state"]){checkFields(q,@[]);return rangeState();}
  if([op isEqual:@"control-state"]){
   checkFields(q,@[]);

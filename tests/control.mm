@@ -5,12 +5,12 @@
 #include <cassert>
 #include "../Sources/Relay/ArrangementRange.h"
 
-static void writeSilence(NSString *path){
+static void writeSilence(NSString *path,unsigned seconds=1){
  AudioStreamBasicDescription fmt={48000,kAudioFormatLinearPCM,
    kAudioFormatFlagIsSignedInteger|kAudioFormatFlagIsPacked,4,1,4,2,16,0};
  AudioFileID file=nullptr;
  check(AudioFileCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path],kAudioFileWAVEType,&fmt,0,&file),@"Create fixture");
- std::vector<int16_t> samples(48000*2);
+ std::vector<int16_t> samples(48000*2*seconds);
  UInt32 bytes=UInt32(samples.size()*sizeof(int16_t));
  check(AudioFileWriteBytes(file,false,0,&bytes,samples.data()),@"Write fixture");
  check(AudioFileClose(file),@"Close fixture");
@@ -38,6 +38,18 @@ static NSDictionary *projectState(){
  return r;
 }
 static NSString *revision(){return projectState()[@"revision"];}
+static NSDictionary *resources(){
+ auto before=projectRevision();
+ auto result=success(@{@"op":@"resources"});
+ assert([before isEqual:result[@"revision"]]&&[before isEqual:projectRevision()]);
+ for(NSString *key in result[@"total"]){
+  uint64_t sum=0;
+  for(NSString *bucket in @[@"live",@"pendingOnly",@"historyOnly"])
+   sum+=[result[bucket][key] unsignedLongLongValue];
+  assert([result[@"total"][key] unsignedLongLongValue]==sum);
+ }
+ return result;
+}
 static NSDictionary *trackState(NSString *key){
  return success(@{@"op":@"track",@"track":key});
 }
@@ -176,6 +188,9 @@ static void checkExternalControl(){
  auto last=[](){return success(@{@"op":@"control-state"})[@"last"];};
  NSString *before=revision();
  auto api=success(@{@"op":@"commands"});
+ assert([api[@"commands"] containsObject:@"resources"]&&[api[@"fields"][@"resources"] isEqual:@[]]);
+ assert(![api[@"requiresRevision"] containsObject:@"resources"]&&![api[@"async"] containsObject:@"resources"]);
+ rejected(@{@"op":@"resources",@"path":@"/unsupported"});
  assert([api[@"commands"] containsObject:@"control-state"]&&api[@"client"][@"pattern"]);
  for(id client in @[@"",@"bad name",@"a\n",NSNull.null,@1,@"-oops",[@"a" stringByPaddingToLength:49 withString:@"b" startingAtIndex:0]])
   rejected(@{@"op":@"ui",@"action":@"fit",@"client":client},@"invalid_request");
@@ -783,6 +798,48 @@ static void checkRangeCommit(NSString *dir,NSString *sample){
 #include "automation-control.mm"
 #include "recording-control.mm"
 
+static void checkMediaResources(NSString *dir){
+ auto reset=[](){
+  finishOperation(beginOperation(@{@"op":@"project-new",@"revision":revision(),@"discard":@YES}));
+  assert([resources()[@"total"][@"assets"] isEqual:@0]);
+ };
+ reset();
+ NSString *path=[dir stringByAppendingPathComponent:@"converted.wav"];
+ writeSilence(path,31);
+ success(@{@"op":@"audio-add",@"revision":revision()});
+ NSString *track=engine.project.selected;
+ auto place=[&](unsigned at,NSString *key){
+  finishOperation(beginOperation(@{@"op":@"regions-place",@"track":track,@"revision":revision(),
+     @"path":path,@"startFrame":@(at),@"lengthFrames":@48000,@"id":key}));
+ };
+ auto remove=[&](NSString *key){
+  success(@{@"op":@"regions-edit",@"revision":revision(),@"edits":@[
+    @{@"action":@"delete",@"track":track,@"region":key}]});
+ };
+ place(0,@"one");
+ NSDictionary *live=resources()[@"live"];
+ assert([live[@"assets"] isEqual:@1]&&[live[@"streamDescriptors"] isEqual:@2]);
+ assert([live[@"pcmBytes"] isEqual:@0]&&[live[@"cacheBytes"] unsignedLongLongValue]>0);
+ assert([live[@"temporaryBytes"] unsignedLongLongValue]==uint64_t(31*rate)*8);
+ auto &wave=*engine.current()->regions.sources[path]->sample.streamWave;
+ auto before=wave.detailRevision();
+ wave.detail({100,2048},1024);
+ for(int i=0;i<1000&&wave.detailRevision()==before;i++)usleep(1000);
+ assert(wave.detailRevision()>before&&[resources()[@"live"] isEqual:live]);
+ place(48000,@"two");
+ assert([resources()[@"total"] isEqual:live]);
+ remove(@"one");remove(@"two");
+ assert([resources()[@"historyOnly"] isEqual:live]);
+ place(0,@"new");
+ assert([resources()[@"total"][@"assets"] isEqual:@2]);
+ success(@{@"op":@"project-undo",@"revision":revision()});
+ assert([resources()[@"historyOnly"][@"assets"] isEqual:@2]);
+ success(@{@"op":@"track-rename",@"track":track,@"name":@"Diverged",@"revision":revision()});
+ assert([resources()[@"total"] isEqual:live]);
+ reset();
+ puts("PASS: converted stream budgets, shared placements, waveform detail, reimport, history divergence and reset");
+}
+
 static void checkMediaBudget(){
  ArrangementHistory ledger;
  RegionAsset *a=[RegionAsset new],*b=[RegionAsset new];
@@ -1245,7 +1302,7 @@ int main(){@autoreleasepool{
   checkRangeCommit(dir,sample);
   checkTrackHistory(dir);
   checkMissingInstrument();
-  checkMediaBudget();
+  checkMediaBudget();checkMediaResources(dir);
   checkAutomation(dir,sample);
   checkArm(sample);checkRecording(dir,sample);checkTakeSegments();checkAudioRecording(dir,sample);
   checkSendControl(dir,sample);

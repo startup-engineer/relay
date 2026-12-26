@@ -313,8 +313,13 @@ static void checkAudioRecording(NSString *dir,NSString *sample){
    @{@"action":@"rename",@"track":b,@"region":region,@"name":@"Keep this"}]});
  auto conflict=finishOperation(beginOperation(cmd(@"record-stop")),false);
  assert([conflict[@"code"] isEqual:@"conflict"]&&hasPendingTake());
+ auto pendingMedia=resources();
+ assert([pendingMedia[@"hasPendingTake"] boolValue]&&[pendingMedia[@"pendingOnly"][@"assets"] isEqual:@1]);
  assert([trackState(a)[@"regions"] count]==1&&[trackState(b)[@"regions"][0][@"name"] isEqual:@"Keep this"]);
  success(@{@"op":@"record-commit",@"revision":revision(),@"startTick":@3840});
+ auto committedMedia=resources();
+ assert(![committedMedia[@"hasPendingTake"] boolValue]&&[committedMedia[@"pendingOnly"][@"assets"] isEqual:@0]);
+ assert([committedMedia[@"total"] isEqual:pendingMedia[@"total"]]);
  assert([trackState(a)[@"regions"] count]==2);
  success(cmd(@"project-undo"));
  async(@"project-save");
@@ -346,6 +351,8 @@ static void checkAudioRecording(NSString *dir,NSString *sample){
  NSDictionary *row=trackState(a);
  NSString *longPath=row[@"regions"][0][@"source"];
  assert([row[@"streams"][longPath][@"direct"] boolValue]);
+ assert([resources()[@"live"][@"temporaryBytes"] isEqual:@0]);
+ assert([resources()[@"live"][@"streamDescriptors"] isEqual:@2]);
  NSDictionary *stem=@{@"id":@"long",@"name":@"Long",@"source":longPath,@"gain":@1,@"pan":@0,@"mute":@NO,@"solo":@NO,
   @"regions":@[@{@"startTick":@0,@"durationTicks":@1920,@"startFrame":@0,@"lengthFrames":@(hz),@"sourceOffsetFrames":@(121*hz)}]};
  NSDictionary *doc=@{@"sampleRate":@(hz),@"bpm":@120,@"ppq":@960,@"loopTicks":@1920,@"loopFrames":@(hz),@"tracks":@[stem]};

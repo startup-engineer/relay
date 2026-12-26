@@ -9,6 +9,7 @@ Run from the checkout root. The offline engine tests create no audio device or M
 | `make test-core` | Deterministic tests without installed instruments |
 | `make test` | Core suite plus isolated plugin probes and Serum2 save, restore and restart |
 | `make build/benchmark` then `build/benchmark --streaming` | 32 independent readers on one synthetic WAV, 128 frames at 48 kHz. Checks transport progress and zero page misses. Timing excludes 500 µs of pacing per block. Shared OS file cache means this measures render cost and worker scheduling, not cold storage bandwidth. |
+| `build/benchmark --resources` | Time control-thread resource snapshots during 32-lane rendering with 4,096 regions per lane and 1,024 independent media allocations. Counts queries over one 60 Hz frame budget and callback deadline misses. No AppKit drawing or IPC. |
 | `make benchmark` | Offline sampler render timings |
 | `build/benchmark --audio-recording` | Compare a full 32-track sampler graph with and without real worker-backed stereo recording. Temporary media is cancelled after each run. |
 | `make build/benchmark` then `build/benchmark --recording` | Compare monitoring and recording 16 MIDI messages per block on 32 arms at 64, 128 and 256 frames. A separate overdub32 workload injects one pair every 32 blocks and checks repeated playback without duplicate capture or overload. Unmapped notes isolate capture and routing from sampler voices. |

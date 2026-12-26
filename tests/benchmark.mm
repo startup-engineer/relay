@@ -4,6 +4,7 @@
 #undef main
 #include <cassert>
 #include <chrono>
+#include <thread>
 
 namespace {
 constexpr unsigned trials=3000;
@@ -102,6 +103,55 @@ void streaming(){
     }
 }
 
+// Saturate lane density with 32 independent assets per lane, repeated
+// across 4096 spans. Time the command on the control thread while rendering.
+void resourceQueries(){
+    rate=48000;
+    constexpr unsigned lanes=32,assets=32,regions=4096,frames=128;
+    for(unsigned i=0;i<lanes;++i){
+        auto track=std::make_unique<Track>(engine.nextID++);
+        track->sampler=std::make_unique<Sampler>();
+        track->audioLane=true;
+        auto &plan=track->regions;
+        plan.loop=regions*frames;
+        NSMutableDictionary *sources=[NSMutableDictionary dictionary];
+        for(unsigned j=0;j<regions;++j){
+            NSString *key=[@(j%assets) stringValue];
+            if(j<assets){
+                RegionAsset *asset=[RegionAsset new];
+                asset->sample.pcm.resize(2*frames);
+                sources[key]=asset;
+            }
+            RegionAsset *source=sources[key];
+            plan.spans.push_back({j*frames,(j+1)*frames,0,frames,&source->sample});
+        }
+        plan.sources=[sources copy];
+        engine.voices.append(std::move(track));
+    }
+    std::atomic<bool> done=false;
+    std::thread audio([&]{
+        measure("resource32",frames,0,false,false,true);
+        done=true;
+    });
+    std::vector<double> queries;
+    while(!done){
+        @autoreleasepool{
+            auto start=Clock::now();
+            NSDictionary *result=dispatchDesktop(@{@"op":@"resources"},nil);
+            assert([result[@"live"][@"assets"] unsignedIntValue]==lanes*assets);
+            queries.push_back(std::chrono::duration<double,std::micro>(Clock::now()-start).count());
+        }
+        usleep(10000);
+    }
+    audio.join();
+    assert(queries.size()>1);
+    std::sort(queries.begin(),queries.end());
+    constexpr double budget=1e6/60;
+    fprintf(stderr,"%zu control queries, p99 %.2f us, max %.2f us, %td over 16.67 ms\n",
+            queries.size(),queries[queries.size()*99/100],queries.back(),
+            queries.end()-std::upper_bound(queries.begin(),queries.end(),budget));
+}
+
 void samples(bool recording,bool audio=false){
     for(unsigned i=0;i<32;++i){
         auto track=std::make_unique<Track>(engine.nextID++);
@@ -167,6 +217,7 @@ int main(int argc,char **argv){@autoreleasepool{
     ring.configure(48000*30);
     puts("workload,frames,median_us,p99_us,max_us,budget_us,misses");
     if(argc==1)samples(false);
+    else if(argc==2&&!strcmp(argv[1],"--resources"))resourceQueries();
     else if(argc==2&&!strcmp(argv[1],"--streaming"))streaming();
     else if(argc==2&&!strcmp(argv[1],"--audio-recording"))samples(false,true);
     else if(argc==2&&!strcmp(argv[1],"--recording"))samples(true);
