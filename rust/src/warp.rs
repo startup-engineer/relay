@@ -55,6 +55,10 @@ impl WarpMap {
         Ok(Self { points })
     }
 
+    pub fn output_frames(&self) -> impl Iterator<Item = u64> + '_ {
+        self.points.iter().map(|&(frame, _)| frame)
+    }
+
     /// Random access for seeks and waveform geometry. The terminal anchor
     /// is a valid boundary, never a sample to read.
     pub fn source_at(&self, frame: u64) -> Option<f64> {

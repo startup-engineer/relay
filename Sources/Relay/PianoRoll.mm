@@ -40,10 +40,20 @@ inline void text(NSString *value,int left,int top,unsigned color){
 @end
 static PianoRoll *roll;
 static RelayButton *editorSwitch,*samplerTab;
+static void prepareWarpTempo(unsigned bpm,NSString *client,MediaCompletion done);
+static bool needsWarpTempo(unsigned bpm){
+ return bpm!=engine.project.bpm&&[engine.project.formatVersion intValue]>=7;
+}
 static void changeTempo(unsigned bpm,HistoryEdit edit={}){
  unsigned previous=engine.transport.bpm();
  if(previous==bpm)return;
  require(!isRecording(),@"Finish recording before changing tempo");
+ if(needsWarpTempo(bpm)){
+  prepareWarpTempo(bpm,edit.client,^(NSException *error){
+   if(error){[roll bind];showIssue(error.reason);}
+  });
+  return;
+ }
  engine.setBpm(bpm);
  clearAudition();
  [header syncMode];

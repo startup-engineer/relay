@@ -65,7 +65,7 @@ static void selectRegion(NSDictionary *selection,uint64_t repeat=0){
  }
  regionSelection=selection;
 }
-static void commitRegions(NSDictionary *header,NSDictionary *changes,HistoryEdit context,RegionSources *staged);
+static void commitRegions(NSDictionary *header,NSDictionary *changes,HistoryEdit context,RegionSources *staged,unsigned tempo=0);
 static void editRegions(NSDictionary *q,HistoryEdit context={},RegionSources *staged=nil,NSDictionary *initial=nil){
  if(!context.entry)checkFields(q,@[@"loopFrames",@"gridTicks",@"edits"]);
  auto current=engine.project;
@@ -106,12 +106,14 @@ static void editRegions(NSDictionary *q,HistoryEdit context={},RegionSources *st
 
 // Interactive edits, recorded media and history share a single validation,
 // publication and inverse-capture boundary.
-static void commitRegions(NSDictionary *header,NSDictionary *changes,HistoryEdit context,RegionSources *staged){
+static void commitRegions(NSDictionary *header,NSDictionary *changes,HistoryEdit context,RegionSources *staged,unsigned tempo){
  auto current=engine.project;
  NSDictionary *previous=context.entry;
  auto next=[RelayProject read:current.document];
  require(next!=nil,@"Cannot stage region edit");
  next.arrangement=header;
+ if(previous[@"warpTempo"])tempo=[previous[@"warpTempo"] unsignedIntValue];
+ if(tempo)next.bpm=tempo;
  NSMutableDictionary *inverse=[NSMutableDictionary dictionary];
  NSMutableDictionary *inverseSources=[NSMutableDictionary dictionary];
  bool recompile[32]={};
@@ -142,6 +144,7 @@ static void commitRegions(NSDictionary *header,NSDictionary *changes,HistoryEdit
  bool playing[32]={};
  for(unsigned i=0;i<plans.size();++i)playing[i]=[next.tracks[i][@"loopEnabled"] boolValue];
  publishArrangement([&]{
+  if(tempo)engine.transport.setTempo(tempo);
   for(unsigned i=0;i<plans.size();++i){
    if(!recompile[i])continue;
    auto &v=*engine.voices[i];
@@ -150,6 +153,11 @@ static void commitRegions(NSDictionary *header,NSDictionary *changes,HistoryEdit
  });
  engine.project=next;
  NSMutableDictionary *entry=[@{@"changes":inverse} mutableCopy];
+ if(tempo){
+  entry[@"warpTempo"]=@(current.bpm);
+  clearAudition();
+  [roll bind];
+ }
  if(inverseSources.count)entry[@"media"]=inverseSources;
  if(current.arrangement)entry[@"header"]=current.arrangement;
  if(regionSelection)entry[@"selection"]=regionSelection;
@@ -167,7 +175,7 @@ static void commitRegions(NSDictionary *header,NSDictionary *changes,HistoryEdit
  }
  NSMutableArray *assets=[NSMutableArray array];
  for(RegionSources *sources in inverseSources.allValues)[assets addObjectsFromArray:sources.allValues];
- history.commit(context,@"regions",entry,@"Updated audio regions",[](HistoryEdit e){editRegions(nil,e);},assets);
+ history.commit(context,tempo?@"tempo":@"regions",entry,tempo?@"Updated tempo and warped audio":@"Updated audio regions",[](HistoryEdit e){editRegions(nil,e);},assets);
 }
 
 // A placement is an ordinary add with a prepared asset. Decoding never

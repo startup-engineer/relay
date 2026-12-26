@@ -47,6 +47,7 @@ static unsigned trackIndex(NSDictionary *q){
 #include "ColorControl.mm"
 #include "MidiControl.mm"
 #include "RegionControl.mm"
+#include "WarpControl.mm"
 #include "AudioPlacement.mm"
 #include "RangeCommit.mm"
 #include "SendControl.mm"
@@ -250,6 +251,10 @@ static void saveFromAgent(NSString *path,bool create,MediaCompletion finish){
 static NSDictionary *fileCommand(NSDictionary *q,NSString *client){
  NSString *op=q[@"op"];
  expect(canStartImport()&&!mainWindow.attachedSheet,@"busy",@"File selection or loading is in progress");
+ if([op isEqual:@"region-warp"]){
+  checkFields(q,@[@"region",@"enabled",@"bars",@"bpm",@"markers",@"mode"]);
+  return scheduleOperation(op,client,^(MediaCompletion done){warpRegion(q,done,client);});
+ }
  if([op isEqual:@"regions-place"]){
   checkFields(q,@[@"path",@"startFrame",@"sourceOffsetFrames",@"lengthFrames",@"id",@"name"]);
   return scheduleOperation(op,client,^(MediaCompletion done){placeRegion(q,done,client);});
@@ -359,7 +364,7 @@ static NSDictionary *audioCommand(NSDictionary *q,NSString *client){
 #include "MediaResources.mm"
 static id dispatchDesktop(NSDictionary *q,NSString *client){
  NSString *op=textField(q,@"op");
- NSArray *files=@[@"regions-place",@"regions-import",@"project-new",@"project-open",@"project-save",@"project-save-as",@"track-add"];
+ NSArray *files=@[@"region-warp",@"regions-place",@"regions-import",@"project-new",@"project-open",@"project-save",@"project-save-as",@"track-add"];
  NSArray *edits=@[@"audio-add",@"audio-route",@"audio-input",@"record-mode",@"record-start",@"record-stop",@"record-cancel",@"record-commit",@"track-arm",@"automation-edit",@"automation-reset",@"return-add",@"device-edit",@"range-select",@"range-clear",@"range-preview",@"range-duplicate",@"range-loop",@"project-undo",@"project-redo",@"midi-edit",@"midi-undo",@"colors-set",@"colors-undo",@"regions-edit",@"regions-undo",@"track-rename",@"track-remove",@"track-move",@"track-mix",@"send-set",@"sampler-set",@"sampler-preview"];
  NSArray *legacy=@[@"status",@"tracks",@"seek",@"play",@"pause",@"stop",@"tempo",@"panic",@"select",@"clip",@"clip-set",@"clip-double",
                    @"list",@"get",@"set",@"save",@"restore",@"capture",@"quit"];
@@ -373,7 +378,8 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
              @"automation-edit":@[@"track",@"action?",@"target?",@"points?",@"enabled?",@"edits?"],
              @"automation-reset":@[@"track"],@"return-add":@[@"name"],@"effects":@[],@"device":@[@"track",@"device",@"id?"],
              @"device-edit":@[@"track",@"action",@"device?",@"name?",@"type?",@"subtype?",@"manufacturer?",@"index?",@"bypass?",@"id?",@"value?"],
-             @"control-state":@[],@"resources":@[],@"regions-place":@[@"track",@"path",@"startFrame",@"sourceOffsetFrames?",@"lengthFrames?",@"id?",@"name?"],
+             @"control-state":@[],@"resources":@[],@"region-warp":@[@"track",@"region",@"enabled?",@"bars?",@"bpm?",@"mode?",@"markers?"],
+             @"regions-place":@[@"track",@"path",@"startFrame",@"sourceOffsetFrames?",@"lengthFrames?",@"id?",@"name?"],
              @"range-state":@[],@"range-select":@[@"tracks",@"startTick",@"endTick",@"gridTicks?"],
              @"range-loop":@[@"selectionId",@"enabled"],@"range-duplicate":@[@"selectionId",@"destinationTick?"],@"range-preview":@[@"selectionId",@"destinationTick?"],@"range-clear":@[@"selectionId"],
              @"project-undo":@[],@"project-redo":@[],
@@ -443,6 +449,10 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
   if([op isEqual:@"set"]){
    require(engine.current()!=nullptr,@"Select an instrument track first");
    return commitParameter(engine.selected(),[q[@"id"] unsignedIntValue],[q[@"value"] floatValue],{client});
+  }
+  if([op isEqual:@"tempo"]&&integerIn(q[@"bpm"],30,300)&&needsWarpTempo([q[@"bpm"] unsignedIntValue])){
+   expect(!fileOperationPending()&&canStartImport(),@"busy",@"Wait for active media preparation");
+   return scheduleOperation(op,client,^(MediaCompletion done){prepareWarpTempo([q[@"bpm"] unsignedIntValue],client,done);});
   }
   return legacyCommand(q,client);
  }

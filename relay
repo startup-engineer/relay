@@ -24,6 +24,7 @@ arguments = {
     "project-undo": "revision", "project-redo": "revision",
     "midi-edit": "track revision patch", "midi-undo": "revision",
     "colors": "", "colors-set": "revision patch", "colors-undo": "revision",
+    "region-warp": "track revision patch",
     "regions-place": "track revision path patch", "regions-import": "revision path", "regions-edit": "revision patch", "regions-undo": "revision",
     "project-new": "revision", "project-open": "revision path",
     "project-save": "revision", "project-save-as": "revision path",

@@ -1,26 +1,32 @@
 //! Worker-side audio preparation. Both channels always use the same grain
 //! boundaries and phase alignment. No playback state or callback dependencies.
-use relay_engine::BeatClock;
+use relay_engine::{
+    warp::{Marker, WarpMap},
+    BeatClock,
+};
 use std::{f64::consts::PI, slice};
 
 type Frame = [f32; 2];
 
-/// Convert clip-local ticks once from the origin, including the end marker.
+/// Compile relative (source frame, tick) pairs. Optionally translate a
+/// trimmed output window back to the original source for disabling Warp.
 ///
 /// # Safety
-/// The caller supplies disjoint arrays of count initialized u32 values.
+/// Supply count pairs, count writable output frames, and either null or a
+/// separate two-element in/out window. All buffers must be disjoint.
 #[no_mangle]
 pub unsafe extern "C" fn relay_warp_frames(
     rate: u32,
     bpm: u32,
-    ticks: *const u32,
+    pairs: *const u32,
     output: *mut u32,
     count: u32,
+    window: *mut u32,
 ) -> bool {
     if !(8000..=192000).contains(&rate)
         || !(30..=300).contains(&bpm)
-        || count == 0
-        || ticks.is_null()
+        || !(2..=4096).contains(&count)
+        || pairs.is_null()
         || output.is_null()
     {
         return false;
@@ -28,15 +34,33 @@ pub unsafe extern "C" fn relay_warp_frames(
     let Some(clock) = BeatClock::new(rate as f64, bpm as u16) else {
         return false;
     };
-    let ticks = unsafe { slice::from_raw_parts(ticks, count as usize) };
-    if ticks
+    let pairs = unsafe { slice::from_raw_parts(pairs.cast::<[u32; 2]>(), count as usize) };
+    let markers: Vec<_> = pairs
         .iter()
-        .any(|&t| clock.frame(t.into()) > u32::MAX.into())
-    {
+        .map(|&[frame, tick]| Marker {
+            tick: tick.into(),
+            source_frame: frame.into(),
+        })
+        .collect();
+    let last = markers[markers.len() - 1];
+    if markers[0].source_frame != 0 || clock.frame(last.tick) > u32::MAX.into() {
         return false;
     }
-    for (i, &t) in ticks.iter().enumerate() {
-        unsafe { output.add(i).write(clock.frame(t.into()) as u32) };
+    let Ok(map) = WarpMap::compile(clock, 0, last.source_frame, &markers) else {
+        return false;
+    };
+    if !window.is_null() {
+        let edges = unsafe { slice::from_raw_parts_mut(window, 2) };
+        let (Some(a), Some(b)) = (
+            map.source_at(edges[0].into()),
+            map.source_at(edges[1].into()),
+        ) else {
+            return false;
+        };
+        edges.copy_from_slice(&[a.round() as u32, b.round() as u32]);
+    }
+    for (i, frame) in map.output_frames().enumerate() {
+        unsafe { output.add(i).write(frame as u32) };
     }
     true
 }
@@ -261,11 +285,29 @@ mod tests {
 
     #[test]
     fn warp_frames_round_only_at_absolute_ticks() {
-        let ticks = [0, 960, 1920, 2880, 3840];
+        let ticks = [0, 0, 100, 960, 200, 1920, 300, 2880, 400, 3840];
         let mut frames = [0; 5];
-        assert!(unsafe { relay_warp_frames(44100, 137, ticks.as_ptr(), frames.as_mut_ptr(), 5) });
+        assert!(unsafe {
+            relay_warp_frames(
+                44100,
+                137,
+                ticks.as_ptr(),
+                frames.as_mut_ptr(),
+                5,
+                std::ptr::null_mut(),
+            )
+        });
         assert_eq!(frames[4], (4. * 44100. * 60. / 137.0f64).round() as u32);
-        assert!(!unsafe { relay_warp_frames(44100, 0, ticks.as_ptr(), frames.as_mut_ptr(), 5) });
+        assert!(!unsafe {
+            relay_warp_frames(
+                44100,
+                0,
+                ticks.as_ptr(),
+                frames.as_mut_ptr(),
+                5,
+                std::ptr::null_mut(),
+            )
+        });
     }
 
     #[test]
