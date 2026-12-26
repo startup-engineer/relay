@@ -53,6 +53,13 @@ with tempfile.TemporaryDirectory() as folder:
         project = root / "test.relayproject"
         edit("alpha", "project-save-as", project)
         assert project.is_file()
+        edit("beta", "project-open", project, error="project_in_use")
+        edit("alpha", "project-save")
+        edit("beta", "project-open", project, error="project_in_use")
+        edit("alpha", "project-save-as", root / "copy.relayproject")
+        edit("beta", "project-open", project)
+        assert len(command("beta", "status")["tracks"]) == 1
+        assert command("alpha", "status")["path"] != command("beta", "status")["path"]
     finally:
         for name in workers:
             if command(name, "status")["dirty"]:
