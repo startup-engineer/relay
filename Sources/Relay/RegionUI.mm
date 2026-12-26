@@ -12,6 +12,7 @@ static bool submitRegionEdit(NSDictionary *edit,uint64_t revision,NSNumber *loop
 static double laneHeight(unsigned i){
  return hasMidi(engine.project.tracks[i][@"clip"])?Layout::row/2.:Layout::row;
 }
+#include "WarpUI.mm"
 @implementation ClipLane (RegionEditing)
 -(double)framesPerPoint{
  return BeatClock{rate,double(engine.transport.bpm())}.framesPerTick()*_duration/NSWidth(self.bounds);
@@ -31,7 +32,7 @@ static double laneHeight(unsigned i){
  return engine.project.tracks[_index][@"regions"][it-plan.spans.begin()];
 }
 -(BOOL)beginRegion:(NSEvent*)event{
- pendingEdit=nil;dragSource=nil;
+ pendingEdit=nil;dragSource=nil;warpHandle=0;warpPreview=nil;
  NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
  if(!engine.voices[_index]->regions.loop||p.y>=laneHeight(_index)){selectRegion(nil);return NO;}
  unsigned frame=0;
@@ -40,6 +41,18 @@ static double laneHeight(unsigned i){
  NSString *track=engine.project.tracks[_index][@"id"];
  selectRegion(r?@{@"track":track,@"region":r[@"id"]}:nil,repeat);
  if(!r)return YES;
+ if(r[@"warp"]&&p.y>=laneHeight(_index)-10){
+  WarpUI::Geometry map(r);
+  double at=double(frame)-[r[@"startFrame"] doubleValue];
+  double tolerance=5*[self framesPerPoint]*[engine.project.arrangement[@"sampleRate"] doubleValue]/rate;
+  auto index=map.hit(at,tolerance);
+  if(event.clickCount==2){
+   NSArray *markers=map.toggle(at,index);
+   if(markers)WarpUI::submit(WarpUI::command(track,r,@{@"markers":markers}),documentRevision);
+   return YES;
+  }
+  warpHandle=index;
+ }
  if(event.clickCount==2){
   unsigned at=snapFrame(frame,event.modifierFlags&NSEventModifierFlagOption?0:240,engine.project.arrangement,engine.project.bpm);
   submitRegionEdit(@{@"action":@"split",@"track":track,@"region":r[@"id"],@"atFrame":@(at)},documentRevision);
@@ -51,13 +64,22 @@ static double laneHeight(unsigned i){
 -(void)dragRegion:(NSEvent*)event{
  if(documentRevision!=dragRevision||![dragSource[@"id"] isEqual:regionSelection[@"region"]]||
     ![regionSelection[@"track"] isEqual:engine.project.tracks[_index][@"id"]]){
-  dragSource=nil;pendingEdit=nil;self.needsDisplay=YES;showIssue(@"Selection changed. Drag again.");return;
+  dragSource=nil;pendingEdit=nil;warpHandle=0;warpPreview=nil;self.needsDisplay=YES;showIssue(@"Selection changed. Drag again.");return;
  }
  double dx=[self convertPoint:event.locationInWindow fromView:nil].x-downX;
- if(!pendingEdit&&fabs(dx)<2)return;
+ if(!pendingEdit&&!warpPreview&&fabs(dx)<2)return;
  ruler.following=NO;
  auto header=engine.project.arrangement;
  double hz=[header[@"sampleRate"] doubleValue],loop=[header[@"loopFrames"] doubleValue];
+ if(warpHandle){
+  WarpUI::Geometry map(dragSource);
+  double tick=map.tick(warpHandle)+dx*[self framesPerPoint]*hz/rate/map.framesPerTick;
+  if(!(event.modifierFlags&NSEventModifierFlagOption))tick=std::round(tick/240)*240;
+  double lo=std::max(map.tick(warpHandle-1)+1,ceil(map.offset/map.framesPerTick));
+  double hi=std::min(map.tick(warpHandle+1)-1,floor((map.offset+[dragSource[@"lengthFrames"] doubleValue]-1)/map.framesPerTick));
+  if(hi>=lo)warpPreview=@(std::llround(std::clamp(tick,lo,hi)));
+  self.needsDisplay=YES;return;
+ }
  double start=[dragSource[@"startFrame"] doubleValue],length=[dragSource[@"lengthFrames"] doubleValue];
  double end=start+length;
  double raw=(dragEdge>0?end:start)+dx*[self framesPerPoint]*hz/rate;
@@ -70,6 +92,16 @@ static double laneHeight(unsigned i){
  self.needsDisplay=YES;
 }
 -(void)finishRegion{
+ if(warpPreview&&warpHandle){
+  NSMutableArray *markers=[dragSource[@"warp"][@"markers"] mutableCopy];
+  NSMutableDictionary *marker=[markers[warpHandle] mutableCopy];
+  if(![marker[@"tick"] isEqual:warpPreview]&&[regionSelection[@"region"] isEqual:dragSource[@"id"]]&&
+     _index<engine.project.tracks.count&&[regionSelection[@"track"] isEqual:engine.project.tracks[_index][@"id"]]){
+   marker[@"tick"]=warpPreview;markers[warpHandle]=marker;
+   WarpUI::submit(WarpUI::command(regionSelection[@"track"],dragSource,@{@"markers":markers}),dragRevision);
+  }
+ }
+ warpHandle=0;warpPreview=nil;
  if(pendingEdit)submitRegionEdit(pendingEdit,dragRevision);
  dragSource=nil;pendingEdit=nil;self.needsDisplay=YES;
 }
@@ -97,6 +129,7 @@ static double laneHeight(unsigned i){
    [[ink(0xbc4815) colorWithAlphaComponent:.15]setFill];
    NSRectFillUsingOperation(box,NSCompositingOperationSourceOver);
   }
+  if(!preview)WarpUI::draw(t[@"regions"][i],box,scale*hz/rate,warpHandle,warpPreview);
   [ink(preview?RelayStyle::Accent:outline)setFill];
   NSFrameRectWithWidth(box,.8);
   for(double edge:{x,NSMaxX(box)-1})NSRectFill(NSMakeRect(edge,NSMidY(box)-4,1,8));
@@ -120,6 +153,7 @@ static double laneHeight(unsigned i){
   double frame=(point.x+_first*NSWidth(self.bounds)/_duration)*[self framesPerPoint];
   at=regionFrame(lround(std::max(0.,frame)),rate,[header[@"sampleRate"] doubleValue]);
  }
+ unsigned rawFrame=at;
  at=snapFrame(at,event.modifierFlags&NSEventModifierFlagOption?0:240,header,engine.project.bpm);
  selectRegion(r?@{@"track":track,@"region":r[@"id"]}:nil,repeat);
  NSMenu *menu=colorMenu(track,r[@"id"],!r&&!t[@"regions"]);
@@ -129,6 +163,7 @@ static double laneHeight(unsigned i){
   action.target=self;action.representedObject=@{@"revision":@(documentRevision),@"edit":edit};
  };
  if(r){
+  [self addWarpActions:menu track:track row:r frame:rawFrame tolerance:5*[self framesPerPoint]*[header[@"sampleRate"] doubleValue]/rate];
   unsigned length=[r[@"lengthFrames"] unsignedIntValue];
   unsigned next=[r[@"startFrame"] unsignedIntValue]+length;
   for(NSDictionary *other in t[@"regions"]){

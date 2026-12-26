@@ -127,7 +127,10 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
      fill(box,quiet?RelayStyle::Selected:color);
      // Keep waveform geometry independent of zoom, even below one glyph.
      constexpr CGFloat labelHeight=15;
-     RelayStyle::text(r[@"name"]?:r[@"id"],NSMakeRect(left+3,0,right-left-6,labelHeight),
+     bool warpLabel=r[@"warp"]&&right-left>=105;
+     if(warpLabel)RelayStyle::text(@"WARP",NSMakeRect(right-35,0,32,labelHeight),
+                      9,foreground,true,NSFontWeightSemibold,NSTextAlignmentRight);
+     RelayStyle::text(r[@"name"]?:r[@"id"],NSMakeRect(left+3,0,right-left-6-(warpLabel?36:0),labelHeight),
                       10,foreground,true,NSFontWeightMedium,NSTextAlignmentLeft);
      auto audioBox=band;
      audioBox.origin.y+=labelHeight;audioBox.size.height-=labelHeight;
@@ -239,6 +242,8 @@ static bool interpolatingScale=false;
  BOOL imageQuiet,imageLoop;
  unsigned imageTempo;
  NSDictionary *dragSource,*pendingEdit;
+ NSUInteger warpHandle;
+ NSNumber *warpPreview;
  NSDictionary *midiDrag;
  Playhead *rangeTint;
  NSEvent *rangeDown;
@@ -267,6 +272,10 @@ static bool interpolatingScale=false;
 -(void)cancelRange;
 @end
 static void drawRangeRuler(Timeline view);
+@interface ClipLane (WarpEditing)
+-(void)warpAction:(NSMenuItem*)sender;
+-(void)addWarpActions:(NSMenu*)menu track:(NSString*)track row:(NSDictionary*)r frame:(unsigned)frame tolerance:(double)tolerance;
+@end
 @interface ClipLane (RegionEditing)
 -(NSDictionary*)hitRegion:(NSPoint)p frame:(unsigned*)frame edge:(int*)edge repeat:(uint64_t*)repeat;
 -(BOOL)beginRegion:(NSEvent*)event;

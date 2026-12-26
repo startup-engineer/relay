@@ -8,11 +8,11 @@ The [milestones](https://github.com/startup-engineer/relay/milestones) track del
 
 Relay can arrange, mix, automate and record audio and MIDI. Long arrangement sources stream from disk. The [implementation plan](PLAN.md) prioritizes the following production workflows.
 
-1. **Audio warping and time stretching.** Fit loops to tempo with pitch preserved, then correct individual hits with editable markers.
+1. **Audio warping and time stretching** shipped for placed regions. [Fit loops, move markers and follow tempo](CONTROL.md#audio-warping). Further work includes automatic tempo analysis and listening tests at extreme ratios.
 2. **Advanced MIDI editing.** Edit velocity and timing across selections, quantize with strength and swing, then add repeatable humanization.
 3. **Bounce, export and freeze.** Render a range, mix or stems, bounce to audio and preserve editable originals for unfreeze.
 
-[Project-wide media accounting](docs/media-resources.md) runs alongside this work. Take lanes and comping are deferred.
+[Project-wide media accounting](docs/media-resources.md) is available through `./relay resources`. Budget enforcement is still open. Take lanes and comping are deferred.
 
 ## Baseline
 

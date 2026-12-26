@@ -23,10 +23,9 @@ Six alternating runs informed the comparisons. The candidate missed no deadlines
 
 ### 1. Warp and stretch arrangement audio
 
-- **Timing foundation.** The Rust [warp map](rust/src/warp.rs) pairs original file frames with clip-local ticks. Compile against the absolute placement to avoid drift. Read either direction for seeking and waveform geometry. This module is isolated from playback until the renderer and edit contract are ready.
-- **First audible result.** Fit a known four-bar loop to the project tempo with pitch preserved. Compare candidate stretchers on drums, sustained chords and vocals. Measure transient displacement, pitch drift and stereo alignment, and listen for smearing. Check licensing before choosing a dependency. Preserve the existing unwarped path.
-- **Editing and persistence.** Keep source references and anchors immutable across revisions. Rebuild derived audio off-thread on tempo or marker changes, reject stale results and publish atomically. Share the result across playback, waveform, bounce and export. Test seek, trims, splits, duplication, loops, undo and project reopen at different device rates.
-- **Producer and agent controls.** Expose fit-to-bars, original tempo, warp enable and marker edits through the same revision-checked commands and editor. Test on resident and streamed media.
+[Warp timing](rust/src/warp.rs), [stereo rendering](rust/live/src/stretch.rs), version 7 persistence, tempo follow and native marker gestures are implemented. The [control contract](CONTROL.md#audio-warping) covers the three modes and original source references. Worker-prepared renders share audio and waveform storage with standard regions. Resource accounting includes their temporary backing.
+
+Remaining work includes automatic tempo and downbeat detection, comparing difficult vocals and polyphonic material at extreme ratios, and measuring the cost of rebuilding derived media on reopen. Keep unwarped sources sample-accurate. Use the same prepared schedules for bounce and export.
 
 ### 2. Advanced MIDI editing
 
@@ -62,7 +61,7 @@ Long takes now use bounded disk streaming with the existing one-hour arrangement
 
 ## Work that can proceed in parallel
 
-- Start [resource management](docs/media-resources.md) with unique asset accounting. Include derived warp and freeze files when those land.
+- Extend [resource management](docs/media-resources.md) from accounting to safe loader admission and include future freeze files.
 - Continue [history coverage](https://github.com/startup-engineer/relay/issues/26) for native plug-in gestures and preset replacement. Protect intervening edits on replay.
 - Extend automation target discovery and test safe parameter bindings. Use the take lifecycle for gesture recording once it is stable.
 - Keep collaboration external. Build the typed client and optional MCP adapter over the existing API, followed by reversible audition, attributed batches and repeatable rehearsal. Keep chat and model credentials outside Relay.
