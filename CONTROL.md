@@ -628,6 +628,12 @@ Workers have no window, hardware audio, playback clock or MIDI input. Use `comma
 
 ### Headless mix render
 
+Use `./relay render-check` for the whole song or `./relay render-check START_TICK END_TICK` for a range. The JSON op is `render-check` with optional paired `startTick` and `endTick`. This is a read-only calculation. It creates no files and starts no operation. `project.renderCheck` returns the same whole-song check. `commands.renderLimits` describes the maximum timeline end in seconds, maximum WAV frame count, bytes per frame and headless requirement.
+
+The result includes `revision`, `sampleRate`, `bpm`, the requested start and exclusive end in ticks and frames, and `fits`. The maximum exclusive end for this start is `maxEndFrame`, or `maxEndTick` for explicit tick ranges. The tighter `limit` is `render_horizon` (the first hour from timeline zero) or `wav_capacity` (stereo float WAV payload from the selected start). A false result reports the limiting code, `empty_song` or `invalid_range` in `reason`. Render rejects these ranges synchronously with that code. A song beyond the limit remains editable and its reported length stays intact.
+
+Preflight uses the current session rate. Run it in the target headless worker and use its revision for the export. A positive check covers range and format size only. It cannot predict file permissions, free disk space, media reads or plug-in behavior.
+
 Use `./relay render mix.wav REV` to render the whole song. Omit both ticks on the wire, as in `{"op":"render","path":"/absolute/mix.wav","revision":"REV"}`. The export starts at frame zero and preserves the exact final frame boundary even between ticks. An empty arrangement returns `empty_song`. Use an explicit range to include a longer effect tail.
 
 Use a named worker with a project file independent of any desktop session. For example, with an existing copy at `/path/to/copy.relayproject`, the following renders the first four bars. Substitute the revisions and operation IDs returned by the preceding commands.
@@ -638,6 +644,7 @@ export RELAY_SESSION=bounce
 ./relay project
 ./relay project-open REV /path/to/copy.relayproject
 ./relay wait OPEN_ID
+./relay render-check 0 15360
 ./relay render mix.wav 0 15360 OPEN_REV
 ./relay wait RENDER_ID
 ./relay session-close

@@ -14,7 +14,7 @@ Run `make test-all RELAY_NO_HOST=1` to test the core and desktop bridge without 
 
 The desktop uses the same [transport](src/transport.rs) and [scheduler](src/clip.rs) as offline sessions. The UI owns a controller, and the audio thread owns a render cursor. Playback mode, tempo and rewind generation travel together. The playhead reads a bounded snapshot of the render cursor’s presentation time. Project tempo is persisted separately.
 
-Each track owns a control-side clip publisher and a render-side player. The publisher compiles notes before making an edit available. The player claims the latest complete edit at block start and retains its position between live MIDI events. Scheduled events at a given sample are delivered before keyboard input at that sample. The host routes them to the sampler or AU synchronously. No callback pointer is retained. Both endpoints are allocated before publication and destroyed after the graph has retired them.
+Each track owns a control-side clip publisher and a render-side player. For a lane edit, `Project::replace_prepared` returns the compiled schedule from validation. A cleared pattern publishes silence. The host stages the schedules for a batch before publishing any of them and retires superseded storage outside the render gate. Settings edits keep the existing schedule. The player claims the latest complete edit at block start and retains its position between live MIDI events. Scheduled events at a given sample are delivered before keyboard input at that sample. The host routes them to the sampler or AU synchronously. No callback pointer is retained. Both endpoints are allocated before publication and destroyed after the graph has retired them.
 
 ## Live graph and track lifetime
 
