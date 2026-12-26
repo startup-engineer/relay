@@ -420,7 +420,7 @@ static void checkRegionRateCue(){
  NSString *other=engine.project.tracks[2][@"id"];
  assert(![route isEqual:other]);
  auto original=engine.project.arrangement;
- engine.project.arrangement=@{@"sampleRate":@44100,@"loopFrames":@200000};
+ engine.project.arrangement=linearArrangement(44100);
  assert(submitRegionEdit(@{@"action":@"add",@"id":@"r7680",@"track":other,
                            @"startFrame":@155647,@"lengthFrames":@1000},documentRevision));
  desktopCommand(@{@"op":@"seek",@"tick":@100});
@@ -585,11 +585,12 @@ static void checkRegionGestures(){
  assert(NSHeight(lane.frame)==NSHeight(strip.bounds));
  auto initial=engine.project.document;
  auto action=@{@"action":@"add",@"track":track,@"id":@"a",@"startFrame":@12000,@"lengthFrames":@24000};
- assert(submitRegionEdit(action,documentRevision,@96000));
+ assert(submitRegionEdit(action,documentRevision));
  assert(source.hidden&&NSWidth(name.frame)>NSWidth(originalName)&&NSMaxY(name.frame)<=NSMinY(mixerFace(0)));
- assert(arrangementLength()==3840);
+ assert(arrangementLength()==1440);
  [ruler zoomControl:nil];
- assert(lane.duration==3840);
+ assert(lane.duration==1440);
+ [ruler setViewport:Timeline{0,3840}];
  checkRangeGestures();
  auto mouse=[&](NSEventType type,double frame,int clicks=1){
   NSPoint pt=[lane convertPoint:NSMakePoint(frame*Layout::lane/96000.,35) toView:nil];
@@ -612,20 +613,13 @@ static void checkRegionGestures(){
  assert(engine.transport.advance(128).start==12128);
  space();space();
  assert(engine.transport.advance(128).start==12000);
- // Clicking a different repeat while playing sets the next launch only.
+ // The former second cycle is empty. Clicking it cannot cue a phantom copy.
  [ruler setViewport:Timeline{3840,3840}];
  click(24000);
  assert(engine.transport.advance(128).start==12128);
  assert(documentRevision==revision&&[engine.project.selected isEqual:route]);
- space();space();
- assert(engine.transport.advance(128).start==108000);
- requestTransport(RelayKey::Stop);
- press(findKey(mainWindow.contentView,RelayKey::Play));
- assert(engine.transport.advance(128).start==108000);
- space();
- click(60000);
- space();
- assert(engine.transport.advance(128).start==108128);
+ assert(!regionSelection&&!clipCue.frame());
+ [ruler setViewport:Timeline{0,3840}];
  space();click(26000);
  desktopCommand(@{@"op":@"seek",@"tick":@4800});
  space();
@@ -714,10 +708,10 @@ static void checkRegionGestures(){
  NSDictionary *result=desktopCommand(@{@"op":@"ui",@"action":@"region",@"track":track,@"region":rows()[0][@"id"]});
  assert([result[@"regionSelection"][@"track"] isEqual:track]&&[engine.project.selected isEqual:route]);
  while(history.undo.count)[studio undoArrangement:nil];
- assert([engine.project.document isEqual:initial]&&!engine.voices[0]->regions.loop);
+ assert([engine.project.document isEqual:initial]&&!engine.voices[0]->regions.active);
  assert(!source.hidden&&NSEqualRects(name.frame,originalName));
  [ruler setViewport:Timeline{}];dirty=NO;mainWindow.documentEdited=NO;
- puts("PASS: clip cue via Play and Space, repeated regions, explicit seek override, uninterrupted selection");
+ puts("PASS: clip cue via Play and Space, linear regions, explicit seek override, uninterrupted selection");
  puts("PASS: region gaps, snapped drag, both trims, double-click split, menu duplicate/delete, undo and MIDI isolation");
 }
 

@@ -47,31 +47,6 @@ static void apply(NSMutableDictionary *r,NSDictionary *next,unsigned hz,unsigned
  r[@"lengthFrames"]=old?@(llround(b*scale)-llround(a*scale)):next[@"renderFrames"];
  r[@"warp"]=next;
 }
-// A full-loop sampler conversion uses the clip length as its repeat period.
-// A linear recording lane or a loop shared with unwarped audio keeps its
-// own timebase. Never retime another lane to make a clip fit.
-static NSDictionary *followingHeader(NSDictionary *header,NSArray *tracks,NSDictionary *changes,bool tempo){
- if([header[@"fitContent"] boolValue])return header;
- unsigned loop=[header[@"loopFrames"] unsignedIntValue],end=0;
- bool reachedEnd=false;
- for(NSDictionary *track in tracks){
-  NSArray *before=track[@"regions"];
-  if(!before.count)continue;
-  NSArray *after=changes[track[@"id"]][@"regions"];
-  if(!after||(!tempo&&(before.count!=1||[before[0][@"startFrame"] unsignedIntValue])))return header;
-  for(NSUInteger i=0;i<before.count;i++){
-   if(tempo&&!before[i][@"warp"])return header;
-   unsigned oldEnd=[before[i][@"startFrame"] unsignedIntValue]+[before[i][@"lengthFrames"] unsignedIntValue];
-   reachedEnd|=oldEnd==loop;
-   end=std::max(end,[after[i][@"startFrame"] unsignedIntValue]+[after[i][@"lengthFrames"] unsignedIntValue]);
-  }
- }
- if(!reachedEnd||end==loop)return header;
- NSMutableDictionary *updated=[header mutableCopy];
- updated[@"loopFrames"]=@(end);
- return updated;
-}
-
 struct Prepared {NSMutableDictionary *assets=[NSMutableDictionary dictionary];};
 }
 
@@ -99,8 +74,7 @@ static void warpRegion(NSDictionary *q,MediaCompletion done,NSString *client=nil
   else if(r[@"source"])job.assets[path]=decodeRegionSource(path,deviceRate);
  },^(Warp::Prepared &job){
   checkRevision(revision);
-  auto adjusted=Warp::followingHeader(header,engine.project.tracks,changes,false);
-  commitRegions(adjusted,changes,{client},job.assets);
+  commitRegions(header,changes,{client},job.assets);
  },done);
 }
 
@@ -147,7 +121,6 @@ static void prepareWarpTempo(unsigned bpm,NSString *client,MediaCompletion done)
   }
  },^(Tempo &job){
   checkRevision(revision);
-  auto adjusted=Warp::followingHeader(header,tracks,job.changes,true);
-  commitRegions(adjusted,job.changes,{client},job.assets,bpm);
+  commitRegions(header,job.changes,{client},job.assets,bpm);
  },done);
 }

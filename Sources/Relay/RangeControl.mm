@@ -33,7 +33,7 @@ static ArrangementRange::Plan planRange(uint64_t destination){
    @"audio_collision":@"The destination contains audio.",
    @"midi_collision":@"The destination contains a MIDI clip.",
    @"full_source_loop":@"Convert the full sample loop to regions first.",
-   @"audio_loop_crossing":@"The selection or copy exceeds the audio arrangement loop.",
+   @"audio_range_limit":@"The selection or copy exceeds the arrangement capacity.",
    @"midi_loop_crossing":@"The selection or copy crosses a repeating MIDI lane.",
    @"unplaced_midi":@"Choose Arrange MIDI Clip before duplicating.",
    @"audio_rounding_conflict":@"The destination is one frame too short at this sample rate.",

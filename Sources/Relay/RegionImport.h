@@ -5,7 +5,7 @@ inline RelayProject *importRegions(NSData *bytes){
  NSDictionary *doc=bytes?[NSJSONSerialization JSONObjectWithData:bytes options:0 error:nil]:nil;
  require([doc isKindOfClass:NSDictionary.class]&&validArrangement(doc)&&
          integerIn(doc[@"bpm"],30,300)&&integerIn(doc[@"ppq"],960,960)&&
-         integerIn(doc[@"loopTicks"],1,UINT32_MAX),@"Invalid arrangement timing");
+         integerIn(doc[@"loopFrames"],1,frameLimit(doc))&&integerIn(doc[@"loopTicks"],1,UINT32_MAX),@"Invalid arrangement timing");
  unsigned hz=[doc[@"sampleRate"] unsignedIntValue],bpm=[doc[@"bpm"] unsignedIntValue];
  BeatClock clock{double(hz),double(bpm)};
  unsigned ticks=[doc[@"loopTicks"] unsignedIntValue];
@@ -13,7 +13,7 @@ inline RelayProject *importRegions(NSData *bytes){
  NSArray *tracks=doc[@"tracks"];
  require([tracks isKindOfClass:NSArray.class]&&tracks.count&&tracks.count<=32,@"Expected 1–32 tracks");
  auto p=[RelayProject new];p.bpm=bpm;
- p.arrangement=@{@"sampleRate":@(hz),@"loopFrames":doc[@"loopFrames"]};
+ p.arrangement=linearArrangement(hz);
  for(NSDictionary *t in tracks){
   require([t isKindOfClass:NSDictionary.class]&&regionString(t[@"id"])&&regionString(t[@"name"])&&
           [t[@"source"] isKindOfClass:NSString.class]&&[t[@"source"] isAbsolutePath]&&

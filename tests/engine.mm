@@ -240,7 +240,7 @@ static void checkTakeClock(){
 }
 static void checkLoopAudio(){
  auto &a=*engine.voices[0],&b=*engine.voices[1];
- a.regions.loop=10000;
+ a.regions.active=true;
  a.regions.spans={{100,103,0,3,nullptr},{4194,4196,3,2,nullptr}};
  a.sample.pcm[0]=.5;a.sample.pcm[6]=1;
  b.playing=true;

@@ -104,7 +104,7 @@ static RegionSources *loadRegionSources(NSArray *tracks,double rate,NSDictionary
 struct RegionSchedule {
  struct Span { unsigned start,end,source,count; const SampleData *asset; const StreamReader *reader=nullptr; };
  RegionSources *sources=nil;
- unsigned loop=0;
+ bool active=false;
  std::vector<Span> spans;
  std::vector<const StreamWaveform *> waveforms;
  bool streamed()const{return !waveforms.empty();}
@@ -119,20 +119,14 @@ struct RegionSchedule {
   return std::upper_bound(spans.begin(),spans.end(),frame,[](double f,const Span &s){return f<s.end;});
  }
 
- // Playback and read-ahead use exactly the same trim and wrap arithmetic.
+ // TransportPlan has already split any brace wrap. Visit absolute spans once.
  template<class Visit> void visit(uint64_t frame,unsigned count,Visit consume)const noexcept{
-  unsigned offset=0;
-  if(!loop||spans.empty())return;
-  unsigned at=frame%loop;
-  while(count){
-   unsigned n=std::min(count,loop-at);
-   auto it=firstAfter(at);
-   for(;it!=spans.end()&&it->start<at+n;++it){
-    unsigned begin=std::max(at,it->start),end=std::min(at+n,it->start+it->count);
-    if(begin>=end)continue;
-    consume(*it,it->source+(begin-it->start),offset+(begin-at),end-begin);
-   }
-   offset+=n;count-=n;at=0;
+  if(spans.empty()||frame>=spans.back().end)return;
+  auto limit=frame+count;
+  for(auto it=firstAfter(frame);it!=spans.end()&&it->start<limit;++it){
+   unsigned begin=std::max(unsigned(frame),it->start);
+   unsigned end=std::min(limit,uint64_t(it->start)+it->count);
+   if(begin<end)consume(*it,it->source+(begin-it->start),begin-frame,end-begin);
   }
  }
  // Sequential reads already queue the next two pages. Only discontinuities
@@ -140,14 +134,14 @@ struct RegionSchedule {
  void prefetchEdits(const TransportPlan &plan,unsigned horizon)const noexcept{
   if(plan.end)horizon=unsigned(std::min<uint64_t>(horizon,plan.end-plan.start));
   plan.read(horizon,[&](uint64_t frame,unsigned segment,unsigned count){
-   visit(frame,std::min(count,loop),[&](const Span &span,unsigned source,unsigned offset,unsigned){
+   visit(frame,count,[&](const Span &span,unsigned source,unsigned offset,unsigned){
     if(span.reader&&(segment||offset||source==span.source))span.reader->prefetch(source);
    });
   });
  }
  bool prime(uint64_t frame,unsigned count)const noexcept{
   bool ready=true;
-  visit(frame,std::min(count,loop),[&](const Span &span,unsigned source,unsigned,unsigned n){
+  visit(frame,count,[&](const Span &span,unsigned source,unsigned,unsigned n){
    if(!span.reader)return;
    span.reader->prefetch(source);
    ready&=span.reader->ready(source,n)||span.reader->failed();
@@ -168,12 +162,12 @@ struct RegionSchedule {
 };
 
 static bool regionString(id s){return [s isKindOfClass:NSString.class]&&[s length]>0&&[s length]<=255;}
-static NSDictionary *linearArrangement(unsigned hz){
- return @{@"sampleRate":@(hz),@"loopFrames":@(hz*MediaLimits::arrangementSeconds),@"fitContent":@YES};
-}
+static NSDictionary *linearArrangement(unsigned hz){return @{@"sampleRate":@(hz)};}
 static bool validArrangement(NSDictionary *header){
- return [header isKindOfClass:NSDictionary.class]&&integerIn(header[@"sampleRate"],8000,192000)&&
-        integerIn(header[@"loopFrames"],1,[header[@"sampleRate"] unsignedIntValue]*MediaLimits::arrangementSeconds);
+ return [header isKindOfClass:NSDictionary.class]&&integerIn(header[@"sampleRate"],8000,192000);
+}
+static unsigned frameLimit(NSDictionary *header){
+ return [header[@"sampleRate"] unsignedIntValue]*MediaLimits::arrangementSeconds;
 }
 static unsigned regionFrame(unsigned frame,double from,double to){
  return unsigned(std::llround(double(frame)*to/from));
@@ -182,10 +176,9 @@ static RegionSchedule compileRegions(NSArray *rows,NSDictionary *header,double d
  RegionSchedule plan;
  if(!rows)return plan;
  require(validArrangement(header)&&[rows isKindOfClass:NSArray.class]&&rows.count<=4096,@"Invalid region list or arrangement");
- unsigned hz=[header[@"sampleRate"] unsignedIntValue],loop=[header[@"loopFrames"] unsignedIntValue];
+ unsigned hz=[header[@"sampleRate"] unsignedIntValue],limit=frameLimit(header);
  auto convert=[&](unsigned f){return regionFrame(f,hz,deviceRate);};
- plan.loop=convert(loop);
- require(plan.loop>0,@"Loop too short at the device sample rate");
+ plan.active=true;
  NSMutableSet *ids=[NSMutableSet set];
  NSMutableDictionary *used=[NSMutableDictionary dictionary];
  unsigned previous=0;
@@ -193,12 +186,12 @@ static RegionSchedule compileRegions(NSArray *rows,NSDictionary *header,double d
   require([r isKindOfClass:NSDictionary.class]&&regionString(r[@"id"])&&![ids containsObject:r[@"id"]]&&
           (!r[@"name"]||regionString(r[@"name"])),@"Invalid or duplicate region ID or name");
   [ids addObject:r[@"id"]];
-  require(integerIn(r[@"startFrame"],0,loop-1)&&integerIn(r[@"lengthFrames"],1,loop)&&
+  require(integerIn(r[@"startFrame"],0,limit-1)&&integerIn(r[@"lengthFrames"],1,limit)&&
           integerIn(r[@"sourceOffsetFrames"],0,hz*MediaLimits::arrangementSeconds),@"Invalid region frame coordinates");
   unsigned a=[r[@"startFrame"] unsignedIntValue],b=a+[r[@"lengthFrames"] unsignedIntValue];
   unsigned offset=[r[@"sourceOffsetFrames"] unsignedIntValue];
   require(a>=previous,@"Regions overlap or are out of order");
-  require(b<=loop,@"Region exceeds arrangement loop");
+  require(b<=limit,@"Region exceeds arrangement capacity");
   unsigned start=convert(a),end=convert(b),source=convert(offset);
   require(start<end,@"Region too short at the device sample rate");
   NSString *path=r[@"warp"]?Warp::key(r[@"warp"]):r[@"source"];

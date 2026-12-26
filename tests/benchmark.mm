@@ -113,7 +113,7 @@ void resourceQueries(){
         track->sampler=std::make_unique<Sampler>();
         track->audioLane=true;
         auto &plan=track->regions;
-        plan.loop=regions*frames;
+        plan.active=true;
         NSMutableDictionary *sources=[NSMutableDictionary dictionary];
         for(unsigned j=0;j<regions;++j){
             NSString *key=[@(j%assets) stringValue];

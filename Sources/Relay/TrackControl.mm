@@ -111,7 +111,7 @@ static void editMix(NSDictionary *q,unsigned i,HistoryEdit edit){
  if(q[@"pan"])require(trackNumberIn(q[@"pan"],-1,1),@"Pan must be −1 to 1");
  for(NSString *key in @[@"mute",@"solo",@"loop"])
   if(q[key])require(clipFlag(q[key]),@"Mute, solo and loop require booleans");
- if([q[@"loop"] boolValue])require(!track.regions.loop,@"Remove region mode before enabling the source loop");
+ if([q[@"loop"] boolValue])require(!track.regions.active,@"Remove region mode before enabling the source loop");
  if(q[@"loop"])require(track.sampler&&!track.audioLane,@"Loop requires a sampler track");
 
  NSMutableDictionary *values=[NSMutableDictionary dictionary];

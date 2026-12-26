@@ -87,11 +87,11 @@ static void bounds(){
  auto fits=doc(@[track(@"a",@[region(@"r",0,22)])],44100,390);
  auto result=duplicate(fits,@[@"a"],{0,1,16},0,operation);
  assert(!result.error&&[result.changes[@"a"][@"regions"][1][@"startFrame"] intValue]==368);
- reject(doc(@[track(@"a",@[region(@"r",0,22)])],44100,389),{0,1,16},@"audio_loop_crossing");
+ assert(!duplicate(doc(@[track(@"a",@[region(@"r",0,22)])],44100,389),@[@"a"],{0,1,16},0,operation).error);
  // A rest at the end of a longer destination is also protected.
  reject(doc(@[track(@"a",@[region(@"src",368,22),region(@"dst",757,1)])],44100),{16,17,32},@"audio_collision");
- reject(d,{0,1,20000},@"audio_loop_crossing");
- reject(d,{20000,20001,0},@"audio_loop_crossing");
+ reject(d,{0,1,7000000},@"audio_range_limit");
+ reject(d,{7000000,7000001,0},@"audio_range_limit");
  reject(d,{3,5,40},@"empty_range");
  reject(d,{4,3,40},@"invalid_range");
  reject(d,{1,2,40},@"invalid_range",@[@"a"],120);

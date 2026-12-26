@@ -22,7 +22,7 @@ struct ClipCue {
     auto &plan=voice.regions;
     NSArray *items=row[@"regions"];
     for(NSUInteger j=0;j<items.count&&j<plan.spans.size();++j)
-     if([items[j][@"id"] isEqual:clip])return repeat*plan.loop+plan.spans[j].start;
+     if([items[j][@"id"] isEqual:clip])return plan.spans[j].start;
     return {};
    }
    NSDictionary *lane=row[@"clip"];

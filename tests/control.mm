@@ -464,7 +464,7 @@ static void checkPlacement(NSString *dir){
  assert([engine.project.document isEqual:original]);
  finishOperation(beginOperation(place(path,24000)));
  finishOperation(beginOperation(place(path,36000)));
- assert([projectState()[@"version"] intValue]==4);
+ assert([projectState()[@"version"] intValue]==8);
  assert([trackState(@"t")[@"regionSourceFrames"][path] unsignedIntValue]==48000);
  auto &lane=engine.voices[0]->regions;
  assert(lane.sources.count==1&&lane.spans[1].asset==lane.spans[2].asset&&lane.spans[1].asset);
@@ -485,7 +485,7 @@ static void checkPlacement(NSString *dir){
  engine.stageProject(reopened.staged,reopened.project,&reopened.samples,48000);
  assert([reopened.project.tracks[0][@"clip"][@"placements"][0][@"id"] isEqual:@"section"]);
  success(@{@"op":@"midi-undo",@"revision":revision()});
- assert([projectState()[@"version"] intValue]==4);
+ assert([projectState()[@"version"] intValue]==8);
  auto &saved=reopened.staged[0]->regions;
  assert(saved.spans.size()==4&&saved.sources.count==1&&saved.spans[2].source==7100);
  assert(saved.spans[2].asset&&saved.spans[1].asset==saved.spans[2].asset&&saved.spans[2].asset==saved.spans[3].asset);
@@ -549,7 +549,7 @@ static void checkHistory(NSString *dir){
   RenderAccess::Claim callback(renderAccess);assert(callback);
   rejected(@{@"op":@"project-undo",@"revision":revision()},@"busy");
  }
- assert(!engine.voices[0]->regions.loop&&[engine.project.document isEqual:detached]);
+ assert(!engine.voices[0]->regions.active&&[engine.project.document isEqual:detached]);
  assert([cursor[@"undoDepth"] isEqual:projectState()[@"undoDepth"]]&&[cursor[@"redoDepth"] isEqual:projectState()[@"redoDepth"]]);
  step(@"project-undo");assert([original isEqual:engine.project.document]);
  success(@{@"op":@"ui",@"action":@"fit"});
@@ -566,9 +566,9 @@ static void checkHistory(NSString *dir){
  step(@"project-undo");assert(!engine.voices[0]->playing);
  step(@"project-undo");assert(!dirty&&[saved isEqual:engine.project.document]);
  step(@"project-undo");step(@"project-undo");
- assert([original isEqual:engine.project.document]&&engine.voices[0]->regions.loop);
+ assert([original isEqual:engine.project.document]&&engine.voices[0]->regions.active);
  for(int i=0;i<4;i++)step(@"project-redo");
- assert(engine.voices[0]->playing&&!engine.voices[0]->regions.loop);
+ assert(engine.voices[0]->playing&&!engine.voices[0]->regions.active);
  for(int i=0;i<33;i++)paint(i%2?@"#123456":@"#abcdef");
  assert([projectState()[@"undoDepth"] intValue]==32);
  for(int i=0;i<32;i++)step(@"project-undo");
@@ -652,7 +652,7 @@ static void checkRegionControl(NSString *dir,NSString *sample){
  assert([json(doc) writeToFile:file atomically:YES]);
  auto load=[&]{return @{@"op":@"regions-import",@"path":file,@"revision":revision(),@"discard":@YES};};
  finishOperation(beginOperation(load()));
- assert(!currentPath&&dirty&&[projectState()[@"version"] intValue]==3);
+ assert(!currentPath&&dirty&&[projectState()[@"version"] intValue]==8);
  checkRangeSelection();
  auto initial=engine.project.document;
  auto select=success(@{@"op":@"range-select",@"tracks":@[@"t"],@"revision":revision(),@"startTick":@0,@"endTick":@960});
@@ -697,7 +697,7 @@ static void checkRegionControl(NSString *dir,NSString *sample){
  rejected(split,@"conflict");
  NSString *before=revision();
  rejected(batch(@[@{@"action":@"delete",@"track":@"t",@"region":@"a"},
-                  @{@"action":@"move",@"track":@"t",@"region":@"b",@"startFrame":@95000}]));
+                  @{@"action":@"move",@"track":@"t",@"region":@"b",@"startFrame":@172799999}]));
  assert([revision() isEqual:before]&&[trackState(@"t")[@"regions"] count]==2);
  success(@{@"op":@"regions-undo",@"revision":revision()});
  assert([engine.project.document isEqual:original]&&engine.transport.running());
@@ -712,9 +712,9 @@ static void checkRegionControl(NSString *dir,NSString *sample){
  assert([copy[@"startFrame"] intValue]==48000&&[copy[@"sourceOffsetFrames"] intValue]==6000&&[copy[@"lengthFrames"] intValue]==12000);
  rejected(@{@"op":@"track-mix",@"revision":revision(),@"track":@"t",@"loop":@YES});
  success(batch(@[@{@"action":@"detach",@"track":@"t"}]));
- assert(!engine.voices[0]->regions.loop);
+ assert(!engine.voices[0]->regions.active);
  success(batch(@[@{@"action":@"add",@"track":@"t",@"startFrame":@24000,@"lengthFrames":@12000}]));
- assert(engine.voices[0]->regions.loop);
+ assert(engine.voices[0]->regions.active);
  NSMutableDictionary *bad=[doc mutableCopy];bad[@"tracks"]=@[t,t];
  assert([json(bad) writeToFile:file atomically:YES]);
  before=revision();rejected(load());assert([before isEqual:revision()]&&engine.transport.running());

@@ -374,19 +374,15 @@ Both boundaries must match the rounded absolute tick positions.
 `regions-place TRACK REVISION PATH PATCH` returns an asynchronous operation.
 On the wire send `track`, `revision`, absolute `path` and `startFrame`.
 Optional fields are `sourceOffsetFrames` (default 0), `lengthFrames`, `id`
-and `name`. Coordinates use the arrangement sample rate. Without an existing
-loop the device rate applies and the new loop ends at the end of this region.
-Omit length to use the rest of the file up to the next region or loop end.
+and `name`. Coordinates use the arrangement sample rate. The first placement establishes the project clock at the device rate.
+Omit length to use the rest of the file up to the next region or capacity limit.
 Explicit lengths must fit. This switches off the full-source loop, preserves
 sampler mapping and live MIDI routing, and adds one undoable edit. Re-read
 the project after completion. Missing files, overlaps, invalid offsets and
 stale revisions leave the arrangement untouched.
 
 Projects store extra paths starting in version 4. Use `audio-add` then
-`regions-place` with an absolute path for files up to one hour. The first
-placement on an empty audio lane defaults to a one-hour timeline with a
-content-based zoom extent when there is no arrangement header. Existing
-arrangement loop lengths still constrain placement. Interchange stems
+`regions-place` with an absolute path for files up to one hour. Version 8 stores only the audio clock in the arrangement header. Older projects and interchange files open with one authored pass. A previous loop end never prevents placing later material. The one-hour capacity is independent of the song length. Interchange stems
 over two minutes import as audio lanes. Playable sampler instruments stay
 resident and retain their two-minute limit.
 
@@ -408,8 +404,7 @@ converted EOF can round one frame short. The renderer preserves the source
 start and fills fractional boundary shortages with silence.
 
 `regions-edit` takes `revision` and the patch fields at the top level.
-Set `loopFrames` to create or resize the shared loop (one hour maximum,
-initially at device rate). Supply up to 4096 operations in `edits`.
+Supply 1–4096 operations in `edits`. An old client may include a valid `loopFrames` with edits. It has no playback or placement effect.
 Each takes `track`, `action` and, except for add and detach, `region`.
 Optional `gridTicks` snaps supplied timeline positions to the nearest
 musical grid, default zero. Lengths and offsets are never snapped.
@@ -425,7 +420,7 @@ musical grid, default zero. Lengths and offsets are never snapped.
 | delete | none |
 | detach | clears the lane and returns to sampler mode with full loop off |
 
-Final placements must be non-overlapping, inside the loop and inside the
+Final placements must be non-overlapping, within one hour and inside the
 source, with at most 4096 regions per track. A batch commits once or fails
 as a whole. The reply is updated project state including generated IDs.
 `regions-undo` takes only the current revision. See [arrangement history](#arrangement-history) for replay and retention. A conflict requires
@@ -437,11 +432,11 @@ Relay converts the stem to device rate when loading and rounds absolute
 placement boundaries and offsets once per schedule. A one-frame rounding
 difference at EOF may shift the read one device frame earlier. Intervals
 that collapse to zero frames are rejected. No warp, fade or crossfade is
-applied. The audio loop repeats independently of note clip length.
+applied. Audio regions play once at their absolute positions.
 
 Use `./relay ui region --track TRACK --region ID --revision REV` to select a
 region without changing MIDI focus or interrupting playback. Subsequent
-`play` commands start at the selected region in the first repeat, including
+`play` commands start at the selected region, including
 after pause and stop. A successful `seek` takes precedence until the next
 selection. Omit both target flags to
 clear the selection. The JSON action is `{"op":"ui","action":"region","track":"TRACK","region":"ID","revision":"REV"}`.

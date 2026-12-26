@@ -93,7 +93,7 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
   auto path=stereoPath(asset?*asset:sample,{source.start+skip,end-skip},box,scale,velocity);
   [path drawWithColor:ink(tone)];
  };
- const bool arranged=plan&&plan->loop;
+ const bool arranged=plan&&plan->active;
  const bool audio=sampler&&(arranged||loop);
  NSRect band=bounds;
  // An unsequenced sampler still has a source. Show it once, outside
@@ -105,17 +105,11 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
  }
  if(audio){
   if(midi)band.size.height=h/2;
-  double length=(arranged?plan->loop:frames)/fpt;
-  // Subpixel loops can repeat hundreds of thousands of times per screen.
-  if(w*length<page.duration){
-   fill(band,paper);
-   type(@"Short loop",8,NSMidY(band)-7,muted);
-  }else page.cycles(length,true,[&](double start){
-   if(arranged){
-    auto it=plan->firstAfter((first-start)*fpt);
+  if(arranged){
+    auto it=plan->firstAfter(first*fpt);
     for(;it!=plan->spans.end();++it){
      const auto &span=*it;
-     double a=start+span.start/fpt,b=start+span.end/fpt;
+     double a=span.start/fpt,b=span.end/fpt;
      if(a>=first+page.duration)break;
      NSDictionary *r=rows[it-plan->spans.begin()];
      double left=round(x(a)*scale)/scale,right=round(x(b)*scale)/scale;
@@ -138,12 +132,13 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
      boundary(box,foreground);
      [NSGraphicsContext restoreGraphicsState];
     }
-    return;
-   }
-   cycle(start,length,band,true,[&]{
-    trace(start,{0,frames},band,1,tone);
+  }else{
+   double length=frames/fpt;
+   if(w*length<page.duration)type(@"Short loop",8,NSMidY(band)-7,muted);
+   else page.cycles(length,true,[&](double start){
+    cycle(start,length,band,true,[&]{trace(start,{0,frames},band,1,tone);});
    });
-  });
+  }
   band.origin.y=h/2;
  }
  if(!midi)return;
@@ -277,7 +272,7 @@ static void drawRangeRuler(Timeline view);
 -(void)addWarpActions:(NSMenu*)menu track:(NSString*)track row:(NSDictionary*)r frame:(unsigned)frame tolerance:(double)tolerance;
 @end
 @interface ClipLane (RegionEditing)
--(NSDictionary*)hitRegion:(NSPoint)p frame:(unsigned*)frame edge:(int*)edge repeat:(uint64_t*)repeat;
+-(NSDictionary*)hitRegion:(NSPoint)p frame:(unsigned*)frame edge:(int*)edge;
 -(BOOL)beginRegion:(NSEvent*)event;
 -(void)dragRegion:(NSEvent*)event;
 -(void)finishRegion;
@@ -347,7 +342,7 @@ static void drawRangeRuler(Timeline view);
   if(!images[i])continue;
   double delta=tick-origins[i];
   if(!delta)return images[i];
-  if(track.regions.loop)continue;
+  if(track.regions.active)continue;
   // Reuse only when the grid and all active loops repeat exactly.
   if(std::fmod(delta,_duration)!=0||std::fmod(delta,Timeline{0,_duration}.division())!=0)continue;
   if(imageLoop){
@@ -591,7 +586,7 @@ static NSString *const monitorNames[]={@"Auto",@"In",@"Off"};
 -(void)syncSource{
  auto &v=*engine.voices[_wave.index];
  bool audio=v.route.feed!=AudioFeed::Midi;
- bool hidden=v.isReturn||(!audio&&v.regions.loop!=0);
+ bool hidden=v.isReturn||(!audio&&v.regions.active!=0);
  if(_source.hidden!=hidden){
   _source.hidden=hidden;
   _selectKey.frame=NSInsetRect(trackNameFace(hidden),-2,-4);
@@ -618,7 +613,7 @@ static NSString *const monitorNames[]={@"Auto",@"In",@"Off"};
  auto &v=*engine.voices[_wave.index];
  auto t=engine.project.tracks[_wave.index];
  _selectKey.needsDisplay=YES;
- _wave.toolTip=v.regions.loop?@"Drag to move or trim · Shift-drag to select a range · Double-click to split · Option bypasses snap":@"Shift-drag to select across tracks · Add Option for free timing · Double-click to edit notes";
+ _wave.toolTip=v.regions.active?@"Drag to move or trim · Shift-drag to select a range · Double-click to split · Option bypasses snap":@"Shift-drag to select across tracks · Add Option for free timing · Double-click to edit notes";
  [self syncSource];
  [self syncSends];
  for(int j=0;j<2;j++){
@@ -650,12 +645,10 @@ static NSString *const monitorNames[]={@"Auto",@"In",@"Off"};
 // Repeating sources have no finite end. Fit one pass through the longest.
 static double arrangementLength(){
  BeatClock clock{rate,double(engine.transport.bpm())};
- auto header=engine.project.arrangement;
- bool fitContent=[header[@"fitContent"] isEqual:@YES];
- double end=header&&!fitContent?clock.tick(regionFrame([header[@"loopFrames"] unsignedIntValue],[header[@"sampleRate"] unsignedIntValue],rate)):0;
+ double end=0;
  for(unsigned i=0;i<engine.voices.size();i++){
   auto &track=*engine.voices[i];
-  if(fitContent&&!track.regions.spans.empty())end=std::max(end,clock.tick(track.regions.spans.back().end));
+  if(!track.regions.spans.empty())end=std::max(end,clock.tick(track.regions.spans.back().end));
   if(track.playing)end=std::max(end,clock.tick(track.length()));
   for(NSDictionary *lane in engine.project.tracks[i][@"automation"])
    end=std::max(end,[[lane[@"points"] lastObject][@"tick"] doubleValue]);

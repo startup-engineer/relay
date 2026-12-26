@@ -171,7 +171,7 @@ struct RenderBlock {
    const auto &timeline=plan.block;
    if(timeline.rewind){v.position=0;v.sampler->stop();}
    const bool idle=v.sampler->idle();
-   if(timeline.running&&v.regions.loop){
+   if(timeline.running&&v.regions.active){
     if(v.regions.streamed())v.regions.prefetchEdits(plan,n+8192);
     plan.read(n,[&](uint64_t frame,unsigned offset,unsigned count){
      v.regions.read(v.sample.pcm.data(),frame,a+offset,b+offset,count);
@@ -435,7 +435,7 @@ NSData *saveProject(NSString *path){
 void stageProject(TrackGraph &staged,RelayProject *next,SampleBatch *samples,double sampleRate){
  require(next&&next.tracks.count<=32&&Transport::validTempo(next.bpm),@"Invalid project");
  require(!samples||samples->size()==next.tracks.count,@"Incomplete sample batch");
- require(!next.arrangement||validArrangement(next.arrangement),@"Invalid arrangement loop");
+ require(!next.arrangement||validArrangement(next.arrangement),@"Invalid arrangement clock");
  RegionSources *media=loadRegionSources(next.tracks,sampleRate,next.arrangement,next.bpm);
  for(unsigned i=0;i<next.tracks.count;i++){
   auto voice=prepareTrack(next.tracks[i],samples?&(*samples)[i]:nullptr,sampleRate);

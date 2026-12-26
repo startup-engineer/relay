@@ -7,7 +7,7 @@ static bool submitMidiEdit(NSDictionary *edit,uint64_t revision){
 -(NSRect)midiBand{
  auto &v=*engine.voices[_index];
  NSRect band=self.bounds;
- if(v.regions.loop||v.playing){band.size.height/=2;band.origin.y=band.size.height;}
+ if(v.regions.active||v.playing){band.size.height/=2;band.origin.y=band.size.height;}
  return band;
 }
 -(double)midiTick:(NSPoint)p{

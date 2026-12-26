@@ -1,5 +1,6 @@
 #pragma once
 #import "ClipDocument.h"
+#include "MediaLimits.h"
 #import "TrackColors.h"
 #import <Foundation/Foundation.h>
 #include <atomic>
@@ -202,7 +203,7 @@ static bool validRow(NSDictionary *t,Clip &schedule,bool keepClip=false,bool kee
  if(!relay_project_remove(_core,i))[NSException raise:NSInvalidArgumentException format:@"Invalid removal"];
  _tracks=[next copy];
 }
--(NSNumber *)formatVersion{
+-(NSNumber *)minimumVersion{
  for(NSDictionary *track in _tracks)for(NSDictionary *r in track[@"regions"])if(r[@"warp"])return @7;
  for(NSDictionary *track in _tracks)if(track[@"automation"])return @6;
  for(NSDictionary *track in _tracks)if(track[@"inserts"]||track[@"sends"]||[track[@"kind"] isEqual:@"return"])return @5;
@@ -212,18 +213,26 @@ static bool validRow(NSDictionary *t,Clip &schedule,bool keepClip=false,bool kee
  }
  return self.arrangement?@3:@2;
 }
+-(NSNumber *)formatVersion{return self.arrangement?@8:[self minimumVersion];}
 -(NSDictionary *)document {
  NSMutableDictionary *doc=[@{@"version":self.formatVersion,@"bpm":@(self.bpm),@"tracks":_tracks,@"selected":self.selected} mutableCopy];
  if(self.arrangement)doc[@"arrangement"]=self.arrangement;
  return [doc copy];
 }
 +(instancetype)read:(NSDictionary *)doc {
- if(![doc isKindOfClass:NSDictionary.class]||!integerIn(doc[@"version"],1,7)||
+ if(![doc isKindOfClass:NSDictionary.class]||!integerIn(doc[@"version"],1,8)||
     ![doc[@"tracks"] isKindOfClass:NSArray.class]||[doc[@"tracks"] count]>32)return nil;
  RelayProject *p=[self new];
  if([doc[@"version"] intValue]==3||([doc[@"version"] intValue]>=4&&doc[@"arrangement"])){
   if(![doc[@"arrangement"] isKindOfClass:NSDictionary.class])return nil;
-  p.arrangement=doc[@"arrangement"];
+  NSDictionary *header=doc[@"arrangement"];
+  NSNumber *hz=header[@"sampleRate"];
+  if(!integerIn(hz,8000,192000))return nil;
+  // v3–7 stored a cycle length. Keep the authored pass, never virtual copies.
+  if([doc[@"version"] intValue]<8){
+   if(!integerIn(header[@"loopFrames"],1,hz.unsignedIntValue*MediaLimits::arrangementSeconds))return nil;
+  }else if(header[@"loopFrames"])return nil;
+  p.arrangement=@{@"sampleRate":hz};
  }else if(doc[@"arrangement"])return nil;
  if([doc[@"version"] intValue]>=2){
   if(!integerIn(doc[@"bpm"],30,300))return nil;
@@ -231,7 +240,7 @@ static bool validRow(NSDictionary *t,Clip &schedule,bool keepClip=false,bool kee
  }
  for(NSDictionary *t in doc[@"tracks"])if(![p append:t]||(t[@"regions"]&&!p.arrangement))return nil;
  if(!Automation::validRouting(p.tracks))return nil;
- if([p.formatVersion intValue]>=4&&[doc[@"version"] intValue]<[p.formatVersion intValue])return nil;
+ if([[p minimumVersion] intValue]>=4&&[doc[@"version"] intValue]<[[p minimumVersion] intValue])return nil;
  if(p.tracks.count?![[p.tracks valueForKey:@"id"] containsObject:doc[@"selected"]]:![@"" isEqual:doc[@"selected"]])return nil;
  p.selected=doc[@"selected"];return p;
 }
