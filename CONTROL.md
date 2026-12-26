@@ -2,6 +2,56 @@
 
 Use the running desktop from the active checkout. Run `./relay status` and `./relay commands` first. A running binary from before this change needs a future rebuild and relaunch to serve these commands. The client alone cannot upgrade the host. Never start a second host against a live session.
 
+## First session for an external agent
+
+Read [README.md](README.md) and [AGENTS.md](AGENTS.md). Run from the checkout
+that owns the open desktop. Use the local CLI or `./relay request JSON`.
+No model credentials or MCP server are required. Start with these read-only
+checks. Stop on `no_host` and confirm the checkout and desktop session.
+
+```sh
+./relay status
+./relay commands
+./relay project
+```
+
+Treat the running host's `commands` array as the capability list. Inspect
+`fields`, `requiresRevision`, `clipRevision`, `async`, `conditionalAsync` and
+`uiActions` when present. A newer checkout may document commands the running
+binary lacks. Check the [file protocol](#file-protocol) before implementing
+a direct client. Never launch a second host to resolve a mismatch.
+
+For a compact session inventory, run this from the same directory.
+
+```python
+import json, subprocess
+
+def read(*args):
+    return json.loads(subprocess.check_output(["./relay", *args], text=True))
+
+api = read("commands")
+project = read("project")
+print("API", api["version"], len(api["commands"]), "commands")
+print(project["path"], project["bpm"], "BPM", project["transport"]["transportMode"])
+print("Unsaved", project["dirty"], "revision", project["revision"])
+for track in project["tracks"]:
+    print(track["id"], track["kind"], track["name"])
+```
+
+Before editing, verify the intended project, stable track ID and playback
+state. Use `./relay track TRACK_ID` for one track. Query `./relay list`
+before edits as described in AGENTS.md. It lists **selected AU parameters**.
+“Select an instrument track first” is expected on a sampler. Leave the
+producer's selection alone during discovery.
+
+Protect the starting state. A named `./relay save SLOT` snapshot covers
+the selected AU only. For project work, use [project-save-as](#desktop-commands)
+with a fresh absolute path and wait for completion. This switches the
+active project to the copy. Coordinate that switch with the producer.
+Use the project revision for most edits and the clip revision for
+`clip-set` and `clip-double`. Re-read after edits and verify audio separately.
+A capture replaces the previous `recent.wav`.
+
 ## Request cycle
 
 1. Run `./relay project` and retain its opaque `revision` and stable track IDs. Read `./relay track TRACK` for the current AU parameter catalog and values.

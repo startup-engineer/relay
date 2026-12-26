@@ -6,7 +6,7 @@ Press **A** to edit [arrangement automation](docs/automation.md), or right-click
 
 Local macOS audio host for a producer and a programmatic collaborator. The desktop combines a Rust project core, transport, sequencer and audio backend with an Objective-C++ macOS host, Audio Units v2, Core Audio, Core MIDI and a local JSON control client. Requires Xcode command-line tools, stable Rust with Cargo, Python 3 and the plug-ins used by your projects. Audio input is opt-in. No hosted service, bundled plug-ins or network listener.
 
-See the [complete desktop CLI and JSON interface](CONTROL.md) for project, track, mixer, sampler and async commands. Run `./relay commands` against a compatible desktop build. Set [`RELAY_CLIENT`](CONTROL.md#external-control-attribution) to label external actions in Diagnostics and inspect the latest with `./relay control-state`.
+New agents can start with the [read-only session check](CONTROL.md#first-session-for-an-external-agent). See the [complete desktop CLI and JSON interface](CONTROL.md) for project, track, mixer, sampler and async commands. Run `./relay commands` against a compatible desktop build. Set [`RELAY_CLIENT`](CONTROL.md#external-control-attribution) to label external actions in Diagnostics and inspect the latest with `./relay control-state`.
 
 Rust is the only engine. The desktop bundle and CLI host commands use the same executable, `build/live-relay`. Benchmarks and host tests link the same Rust library. Use `make test RELAY_NO_HOST=1` while a session is active. The [Rust desktop notes](rust/README.md#desktop-integration) describe which pieces run in each language and what still needs hardware testing.
 
