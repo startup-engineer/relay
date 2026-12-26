@@ -18,7 +18,6 @@ extern "C" {
  ClipEndpoints relay_clip_create();
  void relay_clip_destroy(ClipEndpoints);
  bool relay_clip_compile(RustPublisher *,uint32_t,bool,bool,const ProjectNote *,size_t);
- RustPreparedClip *relay_clip_prepare(uint32_t,bool,bool,const ProjectNote *,size_t);
  void relay_clip_publish_prepared(RustPublisher *,RustPreparedClip *);
  void relay_clip_release(RustPreparedClip *);
  bool relay_clip_begin(RustPlayer *,Transport::Block,double,bool,void *,ClipSend);
@@ -43,10 +42,6 @@ struct Clip {
         notes.push_back({tick,duration,uint8_t(key),uint8_t(velocity)});
         ++size;
         return true;
-    }
-    PreparedClip prepare() const {
-        if(!length||length%BeatClock::bar)return {};
-        return PreparedClip(relay_clip_prepare(length/BeatClock::bar,loop,enabled,notes.data(),size));
     }
     bool compile(RustPublisher *publisher=nullptr) const {
         if(!length||length%BeatClock::bar)return false;

@@ -3,6 +3,11 @@ mod publication;
 use crate::{BeatClock, Block, BAR};
 pub use publication::{clip_channel, ClipPublisher, PublishedPlayer};
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static COMPILES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 pub const MAX_NOTES: usize = 256;
 
 #[derive(Clone, Copy, Debug)]
@@ -95,6 +100,8 @@ impl Clip {
         enabled: bool,
         notes: &[Note],
     ) -> Result<Self, ClipError> {
+        #[cfg(test)]
+        COMPILES.with(|n| n.set(n.get() + 1));
         let length = u64::from(bars) * BAR;
         if length == 0 || length > u64::from(u32::MAX) {
             return Err(ClipError::InvalidBars);

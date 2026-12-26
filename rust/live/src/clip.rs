@@ -14,7 +14,7 @@ pub struct Channel {
 
 #[no_mangle]
 pub extern "C" fn relay_clip_create() -> Channel {
-    let (publisher, player) = clip_channel(Clip::compile(1, false, false, &[]).unwrap());
+    let (publisher, player) = clip_channel(silence());
     Channel {
         publisher: Box::into_raw(Box::new(publisher)),
         player: Box::into_raw(Box::new(player)),
@@ -99,20 +99,13 @@ pub unsafe extern "C" fn relay_clip_compile(
 
 pub struct PreparedClip(Option<Clip>);
 
-/// # Safety
-/// Supply count initialized notes for this call. Release a non-null result
-/// exactly once, whether publication succeeds or is cancelled.
-#[no_mangle]
-pub unsafe extern "C" fn relay_clip_prepare(
-    bars: u32,
-    looping: bool,
-    enabled: bool,
-    notes: *const Note,
-    count: usize,
-) -> *mut PreparedClip {
-    match unsafe { compile(bars, looping, enabled, notes, count) } {
-        Some(clip) => Box::into_raw(Box::new(PreparedClip(Some(clip)))),
-        None => std::ptr::null_mut(),
+fn silence() -> Clip {
+    Clip::compile(1, false, false, &[]).unwrap()
+}
+
+impl PreparedClip {
+    pub(super) fn into_handle(schedule: Option<Clip>) -> *mut Self {
+        Box::into_raw(Box::new(Self(Some(schedule.unwrap_or_else(silence)))))
     }
 }
 
@@ -125,7 +118,7 @@ pub extern "C" fn relay_clip_publish_prepared(tx: &mut ClipPublisher, prepared: 
 }
 
 /// # Safety
-/// Pass the unique handle from relay_clip_prepare once, outside the render gate.
+/// Pass the unique handle from relay_project_put once, outside the render gate.
 #[no_mangle]
 pub unsafe extern "C" fn relay_clip_release(prepared: *mut PreparedClip) {
     drop(unsafe { Box::from_raw(prepared) });

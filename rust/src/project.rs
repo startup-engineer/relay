@@ -67,7 +67,7 @@ pub struct Track {
 }
 
 impl Track {
-    fn validate(&self) -> Result<(), Error> {
+    fn validate(&self) -> Result<Option<Clip>, Error> {
         if self.id.is_empty() || self.name.is_empty() || self.source.is_empty() {
             return Err(Error::Identity);
         }
@@ -88,10 +88,12 @@ impl Track {
         if matches!(self.device, Device::Return) && self.clip.is_some() {
             return Err(Error::Clip);
         }
-        if let Some(c) = &self.clip {
-            Clip::compile_lane(c.bars, c.looping, c.enabled, &c.notes).map_err(|_| Error::Clip)?;
-        }
-        Ok(())
+        self.clip
+            .as_ref()
+            .map(|c| {
+                Clip::compile_lane(c.bars, c.looping, c.enabled, &c.notes).map_err(|_| Error::Clip)
+            })
+            .transpose()
     }
 }
 
@@ -176,7 +178,11 @@ impl Project {
         Ok(())
     }
     /// An edit cannot retarget an existing render object to different media.
-    fn validated_target(&mut self, index: usize, track: &Track) -> Result<&mut Track, Error> {
+    fn validated_target(
+        &mut self,
+        index: usize,
+        track: &Track,
+    ) -> Result<(&mut Track, Option<Clip>), Error> {
         self.validate_inserts(index, &track.inserts)?;
         let old = self.tracks.get_mut(index).ok_or(Error::Index)?;
         if old.id != track.id
@@ -185,20 +191,24 @@ impl Project {
         {
             return Err(Error::Identity);
         }
-        track.validate()?;
-        Ok(old)
+        Ok((old, track.validate()?))
     }
     pub fn replace(&mut self, index: usize, track: Track) -> Result<(), Error> {
-        let old = self.validated_target(index, &track)?;
+        self.replace_prepared(index, track).map(drop)
+    }
+    /// Return the exact schedule validated for this edit. An absent pattern
+    /// clears playback. Publication belongs to the owner of the entire batch.
+    pub fn replace_prepared(&mut self, index: usize, track: Track) -> Result<Option<Clip>, Error> {
+        let (old, schedule) = self.validated_target(index, &track)?;
         *old = track;
-        Ok(())
+        Ok(schedule)
     }
     /// The caller omits the unchanged pattern. Move it only after validation.
     pub fn replace_settings(&mut self, index: usize, mut track: Track) -> Result<(), Error> {
         if track.clip.is_some() {
             return Err(Error::Clip);
         }
-        let old = self.validated_target(index, &track)?;
+        let (old, _) = self.validated_target(index, &track)?;
         track.clip = old.clip.take();
         *old = track;
         Ok(())
@@ -220,5 +230,48 @@ impl Project {
             self.selected = self.tracks.first().map(|t| t.id.clone());
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::clip::COMPILES;
+
+    #[test]
+    fn replacement_compiles_once_and_mix_edits_preserve_the_pattern() {
+        let mut project = Project::default();
+        let mut track = Track {
+            id: "keys".into(),
+            name: "Keys".into(),
+            source: "instrument".into(),
+            device: Device::Instrument,
+            inserts: vec![],
+            gain: 0.5,
+            pan: 0.,
+            mute: false,
+            solo: false,
+            clip: None,
+        };
+        project.append(track.clone()).unwrap();
+        let mut edit = track.clone();
+        edit.clip = Some(Pattern {
+            bars: 1,
+            looping: false,
+            enabled: true,
+            notes: Arc::from([Note {
+                tick: 0,
+                duration: 24,
+                key: 60,
+                velocity: 100,
+            }]),
+        });
+        COMPILES.with(|n| n.set(0));
+        assert!(project.replace_prepared(0, edit).unwrap().is_some());
+        track.gain = 0.75;
+        project.replace_settings(0, track.clone()).unwrap();
+        assert!(project.tracks()[0].clip.is_some());
+        assert!(project.replace_prepared(0, track).unwrap().is_none());
+        assert_eq!(COMPILES.with(|n| n.get()), 1);
     }
 }

@@ -28,10 +28,9 @@ static void commitRange(NSDictionary *changes,HistoryEdit edit={},bool take=fals
        hasMidi(patch[@"clip"]),@"Range edits require MIDI placements");
   if(patch[@"regions"])require(before[@"regions"]&&[patch[@"regions"] isKindOfClass:NSArray.class],
        @"Range edits require an audio region lane");
-  Clip schedule;
-  require([next update:i values:patch preparedClip:&schedule],@"Invalid arrangement change");
-  inverse[key]=[before dictionaryWithValuesForKeys:patch.allKeys];
   auto &lane=lanes.emplace_back();
+  require([next update:i values:patch preparedClip:&lane.midi],@"Invalid arrangement change");
+  inverse[key]=[before dictionaryWithValuesForKeys:patch.allKeys];
   lane.index=i;lane.track=engine.voices[i];
   NSDictionary *row=next.tracks[i];
   if(patch[@"regions"]){
@@ -42,11 +41,7 @@ static void commitRange(NSDictionary *changes,HistoryEdit edit={},bool take=fals
    require(lane.audio.active&&current.active&&lane.audio.sources.count==current.sources.count,
            @"Range edits cannot change the loop or source set");
   }
-  if(patch[@"clip"]){
-   lane.midi=schedule.prepare();
-   require(lane.midi!=nullptr,@"Could not prepare MIDI placement schedule");
-   lane.revision=NSUUID.UUID.UUIDString;
-  }
+  if(lane.midi)lane.revision=NSUUID.UUID.UUIDString;
  }
  require(lanes.size()==changes.count,@"Range track no longer exists");
  // Only vector swaps and Rust ownership exchanges run inside the claim.
