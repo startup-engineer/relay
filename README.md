@@ -18,6 +18,14 @@ Use **Create**, right-click the empty space below the tracks or use the buttons 
 
 An empty MIDI track can record and edit notes without a device. It is silent. To hear an AU, create an instrument track. Assigning an AU to an existing empty MIDI track is not supported yet. Projects containing empty MIDI tracks require format version 10.
 
+## Edit with the keyboard
+
+Click a track title, audio region, MIDI clip or piano-roll note. **Edit** names the active target. **Backspace** and **Forward Delete** remove it. Deleting a track requires title focus and confirmation. Selecting a track for playback alone never targets it for deletion. Use **⌘Z** to undo.
+
+- **⌘D** duplicates a selected clip or time range. **⌘R** renames a track or clip.
+- With a track title in focus, **0** toggles mute, **S** solo and **C** record arm. **⌘↑** and **⌘↓** move the track.
+- Text fields retain their editing keys. These commands leave plug-in windows in control of their own keys.
+
 ## Record audio
 
 1. Press **⌘T** or choose **Create → Insert Audio Track**. Click **In** on its strip or right-click the track name and open **Audio Input**.

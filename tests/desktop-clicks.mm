@@ -460,8 +460,8 @@ static void checkRangeGestures(){
  auto revision=documentRevision;
  auto before=engine.project.document;
  auto undo=history.undo.count,redo=history.redo.count;
- NSMenu *menu=[NSMenu new];addRangeItems(menu);
- NSMenuItem *duplicate=menu.itemArray[0],*loop=menu.itemArray[1],*clear=menu.itemArray[2];
+ NSMenu *menu=[NSMenu new];addEditItems(menu);addRangeItems(menu);
+ NSMenuItem *duplicate=[menu itemWithTitle:@"Duplicate"],*loop=[menu itemWithTitle:@"Loop Selection"],*clear=[menu itemWithTitle:@"Clear Range"];
  assert([duplicate.keyEquivalent isEqual:@"d"]&&[loop.keyEquivalent isEqual:@"l"]);
  assert([clear.keyEquivalent isEqual:@"\033"]&&!clear.keyEquivalentModifierMask);
  assert(![studio validateMenuItem:duplicate]&&[studio validateMenuItem:loop]);
@@ -488,6 +488,7 @@ static void checkRangeGestures(){
  auto tint=scroll.rows[1].wave.subviews.lastObject;
  assert([tint isKindOfClass:Playhead.class]&&!tint.hidden&&![tint hitTest:NSZeroPoint]);
  assert([studio validateMenuItem:duplicate]&&[studio validateMenuItem:loop]);
+ assert([duplicate.title isEqual:@"Duplicate Range"]&&!performEditCommand(EditCommand::Delete));
  [ruler setViewport:Timeline{2400,3840}];assert(tint.hidden);
  [ruler setViewport:Timeline{0,3840}];assert(!tint.hidden);
  drag(2,2101,0,731,NSEventModifierFlagShift|NSEventModifierFlagOption);
@@ -1015,7 +1016,7 @@ static void recordingControls(){
 }
 
 #include "create-menu.mm"
-
+#include "edit-keys.mm"
 int main(){@autoreleasepool{
  [NSApplication sharedApplication];
  engine.project=[RelayProject new];studio=[Studio new];NSApp.delegate=studio;
@@ -1049,7 +1050,7 @@ int main(){@autoreleasepool{
  [light tick:1.12];assert(!light.lit);
  assert(![activity isDescendantOf:mainWindow.contentView]);
  puts("PASS: MIDI activity flashes, holds and clears without a footer");
- checkRulerSeek();checkRegionRateCue();checkRegionGestures();checkMidiGestures();
+ checkRulerSeek();checkRegionRateCue();checkRegionGestures();checkMidiGestures();checkEditKeys();
  presentationControls();presentationMotion();
  auto file=projectMenu(studio);
  assert(![file itemWithTitle:@"Insert Audio Track"]);

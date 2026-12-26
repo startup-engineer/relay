@@ -5,8 +5,24 @@ static bool submitRegionEdit(NSDictionary *edit,uint64_t revision){
   checkRevision(revision);
   NSMutableDictionary *q=[@{@"op":@"regions-edit",@"edits":@[edit]} mutableCopy];
   editRegions(q);
+  if([edit[@"action"] isEqual:@"duplicate"]&&edit[@"id"]){
+   selectRegion(@{@"track":edit[@"track"],@"region":edit[@"id"]});
+   focusEdit(EditFocus::Audio,trackIndex(edit),edit[@"id"]);
+  }
   return true;
  }@catch(NSException *e){showIssue(e.reason);NSBeep();return false;}
+}
+static NSDictionary *duplicateRegion(NSDictionary *r,NSDictionary *row){
+ uint64_t length=[r[@"lengthFrames"] unsignedIntValue];
+ uint64_t next=[r[@"startFrame"] unsignedIntValue]+length;
+ for(NSDictionary *other in row[@"regions"]){
+  uint64_t start=[other[@"startFrame"] unsignedIntValue];
+  if(start>=next+length)break;
+  next=std::max<uint64_t>(next,start+[other[@"lengthFrames"] unsignedIntValue]);
+ }
+ if(next+length>frameLimit(engine.project.arrangement))return nil;
+ return @{@"action":@"duplicate",@"track":row[@"id"],@"region":r[@"id"],
+          @"startFrame":@(next),@"id":NSUUID.UUID.UUIDString};
 }
 static double laneHeight(unsigned i){
  return hasMidi(engine.project.tracks[i][@"clip"])?Layout::row/2.:Layout::row;
@@ -38,6 +54,7 @@ static double laneHeight(unsigned i){
  NSDictionary *r=[self hitRegion:p frame:&frame edge:&dragEdge];
  NSString *track=engine.project.tracks[_index][@"id"];
  selectRegion(r?@{@"track":track,@"region":r[@"id"]}:nil);
+ if(r)focusEdit(EditFocus::Audio,_index,r[@"id"]);
  if(!r)return YES;
  if(!r[@"repeatFrames"]&&r[@"warp"]&&p.y>=laneHeight(_index)-10){
   WarpUI::Geometry map(r);
@@ -151,6 +168,7 @@ static double laneHeight(unsigned i){
  unsigned rawFrame=at;
  at=snapFrame(at,event.modifierFlags&NSEventModifierFlagOption?0:240,header,engine.project.bpm);
  selectRegion(r?@{@"track":track,@"region":r[@"id"]}:nil);
+ if(r)focusEdit(EditFocus::Audio,_index,r[@"id"]);
  NSMenu *menu=colorMenu(track,r[@"id"],!r&&!t[@"regions"]);
  [menu addItem:NSMenuItem.separatorItem];
  auto item=[&](NSString *title,NSDictionary *edit){
@@ -161,15 +179,8 @@ static double laneHeight(unsigned i){
   item(@"Loop Clip",@{@"action":@"repeat",@"track":track,@"region":r[@"id"],@"enabled":@(!r[@"repeatFrames"])});
   [menu itemWithTitle:@"Loop Clip"].state=r[@"repeatFrames"]?NSControlStateValueOn:NSControlStateValueOff;
   if(!r[@"repeatFrames"])[self addWarpActions:menu track:track row:r frame:rawFrame tolerance:5*[self framesPerPoint]*[header[@"sampleRate"] doubleValue]/rate];
-  unsigned length=[r[@"lengthFrames"] unsignedIntValue];
-  unsigned next=[r[@"startFrame"] unsignedIntValue]+length;
-  for(NSDictionary *other in t[@"regions"]){
-   unsigned start=[other[@"startFrame"] unsignedIntValue];
-   if(start>=next+length)break;
-   next=std::max(next,start+[other[@"lengthFrames"] unsignedIntValue]);
-  }
   item(@"Split Here",@{@"action":@"split",@"track":track,@"region":r[@"id"],@"atFrame":@(at)});
-  if(next+length<=frameLimit(header))item(@"Duplicate into Next Gap",@{@"action":@"duplicate",@"track":track,@"region":r[@"id"],@"startFrame":@(next)});
+  if(auto copy=duplicateRegion(r,t))item(@"Duplicate into Next Gap",copy);
   item(@"Delete Region",@{@"action":@"delete",@"track":track,@"region":r[@"id"]});
  }else{
   unsigned length=regionFrame(engine.voices[_index]->length(),rate,header?[header[@"sampleRate"] doubleValue]:rate);

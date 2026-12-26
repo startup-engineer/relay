@@ -72,6 +72,17 @@ static bool canStartImport(){
 }
 #include "StereoPath.mm"
 #include "ClipCue.mm"
+// Keyboard edit focus is explicit. MIDI routing and the playback cue alone
+// never authorize an edit. A restored track gets a new port even on undo.
+struct EditFocus {
+ enum Kind {None,Title,Audio,Midi,Note} kind=None;
+ uint64_t port=0;
+ NSString *clip=nil;
+};
+static EditFocus editFocus;
+static void focusEdit(EditFocus::Kind kind,unsigned index,NSString *clip=nil){
+ editFocus={kind,engine.voices[index]->port.id,clip};
+}
 #include "RangeState.mm"
 static bool trackArmed(unsigned i){return i<engine.voices.size()&&engine.voices[i]->armed;}
 #include "RecordingState.mm"
@@ -102,6 +113,8 @@ static NSDictionary *lastExternalAction();
 -(void)importInstrument:(NSString*)source client:(NSString*)client completion:(MediaCompletion)done;
 -(void)importProject:(NSString*)path completion:(MediaCompletion)done;
 -(void)focusRow:(NSInteger)index;
+-(void)performEdit:(NSMenuItem*)item;
+-(void)removeTrack:(id)sender;
 -(BOOL)saveAs:(id)sender;
 -(BOOL)save:(id)sender;
 @end
@@ -213,7 +226,7 @@ static void installProject(PreparedProject &media,uint64_t expectedRevision){
  engine.installGraph(media.project,media.staged);
  engine.deviceInput.close();
  loopBrace=braceState(0,BeatClock::bar,false);refreshBrace();lastRecording.reset();
- history.reset();regionSelection=nil;clipCue={};clearRange();
+ history.reset();editFocus={};regionSelection=nil;clipCue={};clearRange();
  ++documentRevision;
 }
 static void markSaved(NSString *path,NSData *bytes=nil,ProjectFile::Lease file={}){
@@ -243,6 +256,7 @@ static void presentAutomation(NSDictionary *q);
 #include "MidiUI.mm"
 #include "RangeUI.mm"
 #include "DeviceUI.mm"
+#include "EditCommands.mm"
 static void redrawTheme(NSView *view){
  if([view isKindOfClass:RelayLabel.class]){
   RelayLabel *field=(RelayLabel*)view;
@@ -297,7 +311,15 @@ static void redrawTheme(NSView *view){
  [scroll prepareVisibleRows:nil];
  [ruler showTick:displayedFrame()/BeatClock{rate,double(engine.transport.bpm())}.framesPerTick() force:YES];
 }
--(void)selectRow:(id)sender{[self focusRow:[sender tag]];}
+-(void)selectRow:(id)sender{
+ NSInteger i=[sender tag];
+ [self focusRow:i];
+ if(i>=0&&i<scroll.rows.count&&[sender isKindOfClass:RelayButton.class]&&
+    ((RelayButton*)sender).role==RelayKey::Track&&[sender superview]==scroll.rows[i]){
+  selectRegion(nil);
+  focusEdit(EditFocus::Title,i);
+ }
+}
 -(void)focusRow:(NSInteger)index{
  if(index<0||index>=engine.voices.size())return;
  cancelMotion(ruler);cancelMotion(editorPanel);
@@ -307,6 +329,7 @@ static void redrawTheme(NSView *view){
  [strip showSelection:YES];
  [strip scrollRectToVisible:strip.bounds];
  if(index==old)return;
+ editFocus={};
  ++documentRevision;
  engine.project.selected=engine.project.tracks[index][@"id"];
  engine.focusTrack();
@@ -327,11 +350,14 @@ static void redrawTheme(NSView *view){
 }
 -(void)removeTrack:(id)sender{
  NSInteger i=engine.selected();if(i==NSNotFound)return;
+ auto revision=documentRevision;
  NSAlert *a=[NSAlert new];a.messageText=[@"Remove track “" stringByAppendingFormat:@"%@”?",engine.project.tracks[i][@"name"]];
  [a addButtonWithTitle:@"Cancel"];[a addButtonWithTitle:@"Remove"];
  if([a runModal]!=NSAlertSecondButtonReturn)return;
  @try{
+  checkRevision(revision);
   removeProjectTrack(unsigned(i),{});
+  editFocus={};
  }@catch(NSException *e){alert(e.reason);}
 }
 -(void)followTimeline:(id)sender{
@@ -477,7 +503,12 @@ static void redrawTheme(NSView *view){
  @catch(NSException *e){showIssue(e.reason);NSBeep();}
 }
 -(void)editRange:(NSMenuItem*)item{performRangeAction(item.representedObject);}
+-(void)performEdit:(NSMenuItem*)item{
+ auto event=NSApp.currentEvent;
+ if(event.type!=NSEventTypeKeyDown||!event.isARepeat)performEditCommand(EditCommand(item.tag));
+}
 -(BOOL)validateMenuItem:(NSMenuItem*)item{
+ if(item.action==@selector(performEdit:))return validateEditItem(item);
  if(item.action==@selector(toggleAutomation:)){
   item.state=automationMode;
   return !mainWindow.attachedSheet&&![mainWindow.firstResponder isKindOfClass:NSText.class];
@@ -535,6 +566,8 @@ static void redrawTheme(NSView *view){
  return [super performKeyEquivalent:event];
 }
 -(void)sendEvent:(NSEvent*)event{
+ if(event.type==NSEventTypeLeftMouseDown||event.type==NSEventTypeRightMouseDown)editFocus={};
+ if(event.type==NSEventTypeKeyDown&&handleEditKey(event))return;
  if(!motions.empty()&&(event.type==NSEventTypeLeftMouseDown||event.type==NSEventTypeLeftMouseDragged||
                        event.type==NSEventTypeScrollWheel||event.type==NSEventTypeMagnify)){
   auto point=[self.contentView convertPoint:event.locationInWindow fromView:nil];
@@ -814,6 +847,7 @@ static int desktopMain(){
  auto redo=[edit.submenu addItemWithTitle:@"Redo Project Edit" action:@selector(redoArrangement:) keyEquivalent:@"z"];
  redo.target=studio;redo.keyEquivalentModifierMask=NSEventModifierFlagCommand|NSEventModifierFlagShift;
  [edit.submenu addItem:NSMenuItem.separatorItem];
+ addEditItems(edit.submenu);
  addRangeItems(edit.submenu);
  [edit.submenu addItem:NSMenuItem.separatorItem];
  [edit.submenu addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];

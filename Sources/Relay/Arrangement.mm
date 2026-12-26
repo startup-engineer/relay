@@ -305,6 +305,7 @@ static void drawRangeRuler(Timeline view);
 }
 -(NSInteger)tag{return _index;}
 -(void)mouseDown:(NSEvent*)e{
+ editFocus={};
  if(_index>=engine.voices.size()||[self beginRange:e])return;
  [self selectAt:e];
 }
