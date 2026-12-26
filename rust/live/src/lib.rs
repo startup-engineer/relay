@@ -9,6 +9,7 @@ mod loop_replay;
 mod project;
 mod sampler;
 mod stream;
+mod stretch;
 mod transport;
 use relay_engine::mixer::{Channel, MAX_FRAMES};
 #[cfg(target_os = "macos")]
