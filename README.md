@@ -114,6 +114,8 @@ In the piano roll, each placement has its own notes. Click to add a note, drag t
 
 ### Audio regions
 
+Drag one audio file from Finder into a gap on an audio track or a sampler lane already converted to regions. Drop below the last track to create an audio track and place the clip in one undo step. The marker follows the arrangement grid. Hold **Command** to bypass snap. Existing clips stay in place. If the file extends past the next clip, Relay trims the new region to fit the gap. The original file stays intact.
+
 Right-click a sample lane and choose **Convert to Audio Region**. Use **Loop Clip** on a region, then extend its right edge to repeat its source inside the clip. Use **Fit** to fit the arrangement. Click a region to
 select it without changing MIDI focus. Drag its body to move it or an edge
 to trim. Double-click inside to split. Edits follow the arrangement grid.
@@ -256,3 +258,7 @@ Use Command-X/C to cut or copy a clip set or time range. Click a gap and press C
 Delete leaves a gap. Command-D duplicates. Command-E splits at the insertion point or both range
 edges. Shift-Command-M creates a MIDI clip. Left and Right nudge selected clips by one grid step.
 Option-drag a clip body to copy it. Edits that overlap another placement are rejected.
+
+Drag a clip vertically to move between compatible tracks while retaining its exact position.
+Option-drag copies instead. Run `make benchmark-arrangement` to time 2,000-placement edits
+in an isolated offscreen fixture. Each row reports iteration, action and elapsed milliseconds.

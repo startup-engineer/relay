@@ -63,26 +63,33 @@ static NSDictionary *duplicateMidi(NSDictionary *part,NSArray *parts){
  double end=[part[@"startTick"] doubleValue]+midiDurationTicks(part);
  double scale=NSWidth(self.bounds)/_duration;
  midiResize=(end-[self midiTick:p])*scale<std::min(6.,midiDurationTicks(part)*scale*.25);
- midiDrag=part;dragRevision=documentRevision;
+ midiDrag=part;dragRevision=documentRevision;dragToken=selectionToken;dragTrack=nil;
  return YES;
 }
 -(void)dragMidi:(NSEvent*)event{
- double dx=[self convertPoint:event.locationInWindow fromView:nil].x-midiDown;
- if(!midiDestination&&fabs(dx)<2)return;
+ auto pointer=[self convertPoint:event.locationInWindow fromView:nil];
+ double dx=pointer.x-midiDown;
+ if(!midiDestination&&fabs(dx)<2&&(midiResize||(pointer.y>=0&&pointer.y<Layout::row)))return;
  copyDrag=!midiResize&&(event.modifierFlags&NSEventModifierFlagOption);
  ruler.following=NO;
  double start=[midiDrag[@"startTick"] doubleValue];
  double dest=start+dx*_duration/NSWidth(self.bounds)+(midiResize?midiDurationTicks(midiDrag):0);
  unsigned grid=snapGrid(event.modifierFlags);
  auto tick=BeatClock::snap(std::llround(std::max(0.,dest)),grid);
+ if(!midiResize){
+  if(fabs(dx)<2)tick=uint64_t(start);
+  double scale=NSWidth(self.bounds)/_duration;
+  [self previewTransfer:event x:(tick-_first)*scale width:midiDurationTicks(midiDrag)*scale];
+ }
  midiDestination=midiResize?@(std::max(1.,tick-start)):@(tick);
  self.needsDisplay=YES;
 }
 -(void)finishMidi{
- if(midiDestination&&_index<engine.voices.size()){
+ transferPreview.hidden=YES;
+ if(midiDestination&&_index<engine.voices.size()&&dragToken==selectionToken){
   NSString *track=engine.project.tracks[_index][@"id"];
-  if(copyDrag){
-   @try{transferClip(track,midiDestination.unsignedLongLongValue,false,true,dragRevision);}
+  if(!midiResize&&(copyDrag||![track isEqual:dragTrack])){
+   @try{if(dragTrack)transferClip(dragTrack,midiDestination.unsignedLongLongValue,false,copyDrag,dragRevision);}
    @catch(NSException *e){showIssue(e.reason);}
   }else if(midiResize){
    if(midiDestination.unsignedLongLongValue!=midiDurationTicks(midiDrag))

@@ -28,6 +28,7 @@ arguments = {
     "midi-edit": "track revision patch", "midi-undo": "revision",
     "colors": "", "colors-set": "revision patch", "colors-undo": "revision",
     "region-warp": "track revision patch",
+    "regions-place-new": "revision path patch",
     "regions-place": "track revision path patch", "regions-import": "revision path", "regions-edit": "revision patch", "regions-undo": "revision",
     "project-new": "revision", "project-open": "revision path",
     "project-save": "revision", "project-save-as": "revision path",
@@ -159,7 +160,10 @@ def command(op, args):
             q[field] = read_object(value)
         elif field == "patch":
             patch = read_object(q.pop(field))
-            if patch.keys() & {"op", "key", "track", "revision", "client"}:
+            reserved = {"op", "key", "revision", "client"}
+            if op not in ("selection-set", "arrangement-edit"):
+                reserved.add("track")
+            if patch.keys() & reserved:
                 raise ValueError("A patch cannot override command or target fields")
             q.update(patch)
     return q

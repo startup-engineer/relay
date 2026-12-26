@@ -44,7 +44,7 @@ static NSDictionary *resources(){
  assert([before isEqual:result[@"revision"]]&&[before isEqual:projectRevision()]);
  for(NSString *key in result[@"total"]){
   uint64_t sum=0;
-  for(NSString *bucket in @[@"live",@"pendingOnly",@"historyOnly"])
+  for(NSString *bucket in @[@"live",@"pendingOnly",@"historyOnly",@"clipboardOnly"])
    sum+=[result[bucket][key] unsignedLongLongValue];
   assert([result[@"total"][key] unsignedLongLongValue]==sum);
  }
@@ -88,6 +88,8 @@ static void rejected(NSDictionary *q,NSString *code=nil){
 static NSDictionary *addSample(NSString *path){
  return @{@"op":@"track-add",@"kind":@"sample",@"source":path,@"revision":revision()};
 }
+
+#include "audio-drop.mm"
 
 static void checkConflicts(NSString *dir,NSString *sample){
  rejected(@{},@"invalid_request");
@@ -894,6 +896,17 @@ static void checkRangeCommit(NSString *dir,NSString *sample){
  success(action(@"new-midi"));
  assert([engine.project.tracks[0][@"clip"][@"placements"] count]==3);
  replayEdit(false);assert([engine.project.document isEqual:after]);
+ // A body move across two compatible MIDI lanes preserves identity and notes.
+ selectClips(@[clipRef(@"x",@"midi",@"p")]);
+ NSMutableDictionary *move=action(@"move");
+ move[@"track"]=@"y";move[@"tick"]=@7680;
+ success(move);
+ assert([engine.project.tracks[1][@"clip"][@"placements"][2][@"id"] isEqual:@"p"]);
+ replayEdit(false);assert([engine.project.document isEqual:after]);
+ rangeGesture(@[@"x"],7670,7680,0);
+ success(action(@"duplicate"));
+ assert([engine.project.tracks[0][@"clip"][@"placements"][2][@"durationTicks"] intValue]==10);
+ replayEdit(false);assert([engine.project.document isEqual:after]);
  auto gate=@{@"tick":@40,@"duration":@90,@"key":@60,@"velocity":@100};
  auto mid=@{@"startTick":@0,@"bars":@1,@"notes":@[gate]};
  auto right=ArrangementEdit::slice(mid,false,80,160,true);
@@ -1446,7 +1459,7 @@ int main(){@autoreleasepool{
   checkMissingInstrument();
   checkMediaBudget();checkMediaResources(dir);
   checkAutomation(dir,sample);
-  checkMidiOnly();checkArm(sample);checkRecording(dir,sample);checkTakeSegments();checkAudioRecording(dir,sample);checkWarp(dir,sample);
+  checkAudioDrop(sample);checkMidiOnly();checkArm(sample);checkRecording(dir,sample);checkTakeSegments();checkAudioRecording(dir,sample);checkWarp(dir,sample);
   checkSendControl(dir,sample);
   checkParameterHistory();
   checkInstrumentLatency();

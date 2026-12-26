@@ -299,7 +299,7 @@ static void redrawTheme(NSView *view){
  using namespace Layout;
  CGFloat available=NSHeight(scroll.frame);
  CGFloat listWidth=scroll.contentSize.width;
- Canvas *list=[[ArrangementSurface alloc]initWithFrame:NSMakeRect(0,0,listWidth,std::max(available,engine.project.tracks.count*double(row)))];
+ Canvas *list=[[ArrangementSurface alloc]initWithFrame:NSMakeRect(0,0,listWidth,documentHeight(available,engine.project.tracks.count))];
  if(!engine.project.tracks.count)showCreateActions(list);
  NSInteger selected=engine.selected();
  bool solo=anySolo(engine.voices);

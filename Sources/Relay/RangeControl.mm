@@ -3,6 +3,7 @@ static void rangeGesture(NSArray *,uint64_t,uint64_t,unsigned);
 #include "Selection.mm"
 
 static NSDictionary *rangeState();
+static void duplicateSelection(NSString *client);
 #include "ArrangementEdit.mm"
 static NSDictionary *rangeState(){
  return @{@"clipboardId":ArrangementEdit::clipboard.token?:NSNull.null,@"selection":selectionState(),@"revision":projectRevision(),@"loopBrace":loopBrace,@"auditionLoop":activeLoop()?:NSNull.null,@"rangeSelection":rangeSelection?:NSNull.null};
@@ -26,7 +27,7 @@ static void rangeGesture(NSArray *tracks,uint64_t start,uint64_t end,unsigned gr
  refreshRangeUI();
 }
 
-static ArrangementRange::Plan planRange(uint64_t destination){
+static ArrangementRange::Plan planRange(uint64_t destination,bool allowPartial=false){
  auto operation=[[NSUUID alloc]initWithUUIDString:rangeSelection[@"selectionId"]];
  BeatClock clock{rate,double(engine.transport.bpm())};
  NSMutableDictionary *sourceEnds=[NSMutableDictionary dictionary];
@@ -36,7 +37,7 @@ static ArrangementRange::Plan planRange(uint64_t destination){
  }
  auto plan=ArrangementRange::duplicate(engine.project.document,rangeSelection[@"tracks"],
   {[rangeSelection[@"startTick"] unsignedLongLongValue],[rangeSelection[@"endTick"] unsignedLongLongValue],destination},
-  0,operation,sourceEnds);
+  0,operation,sourceEnds,allowPartial?ArrangementEdit::slice:nullptr);
  if(plan.error){
   static NSDictionary *messages=@{
    @"overlapping_ranges":@"The destination overlaps the original selection.",
@@ -58,6 +59,10 @@ static ArrangementRange::Plan planRange(uint64_t destination){
 static void duplicateRange(const ArrangementRange::Plan &plan,NSString *client){
  commitRange(plan.changes,{client});
  rangeGesture(rangeSelection[@"tracks"],plan.ticks.destination,plan.ticks.destinationEnd(),0);
+}
+
+static void duplicateSelection(NSString *client){
+ duplicateRange(planRange([rangeSelection[@"endTick"] unsignedLongLongValue],true),client);
 }
 
 // Editing or toggling a brace does not move the playhead. Only the original
@@ -93,7 +98,7 @@ static void rangeAction(NSString *action){
   return;
  }
  require([action isEqual:@"duplicate"]&&rangeSelection,@"Select a time range first");
- duplicateRange(planRange([rangeSelection[@"endTick"] unsignedLongLongValue]),nil);
+ duplicateSelection(nil);
 }
 
 static NSDictionary *rangeCommand(NSDictionary *q,NSString *client){
