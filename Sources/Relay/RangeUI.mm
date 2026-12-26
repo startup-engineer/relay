@@ -106,7 +106,6 @@ static void addRangeItems(NSMenu *menu){
   item.toolTip=@"Shift-drag across tracks to select a range. Add Option for free timing.";
   return item;
  };
- add(@"Duplicate Range",@"d",@"duplicate");
  add(@"Loop Selection",@"l",@"loop");
  add(@"Clear Range",@"\033",@"clear").keyEquivalentModifierMask=0;
 }
@@ -117,7 +116,6 @@ static bool validateRangeItem(NSMenuItem *item){
  if(rangePreview)return [item.representedObject isEqual:@"clear"];
  if(fileOperationPending())return false;
  if(loop)return !isRecording();
- if([item.representedObject isEqual:@"duplicate"])return rangeSelection;
  return rangeSelection||activeLoop();
 }
 static void performRangeAction(NSString *action){

@@ -1,6 +1,25 @@
 static bool submitMidiEdit(NSDictionary *edit,uint64_t revision){
- @try{checkRevision(revision);editMidi(edit);return true;}
+ @try{
+  checkRevision(revision);editMidi(edit);
+  if([edit[@"action"] isEqual:@"add"]||[edit[@"action"] isEqual:@"duplicate"]){
+   unsigned i=trackIndex(edit);
+   clipCue={ClipCue::Midi,edit[@"track"],engine.voices[i]->editingClip};
+   focusEdit(EditFocus::Midi,i,clipCue.clip);
+  }
+  return true;
+ }
  @catch(NSException *e){showIssue(e.reason);NSBeep();return false;}
+}
+
+static NSDictionary *duplicateMidi(NSDictionary *part,NSArray *parts){
+ uint64_t length=midiDurationTicks(part);
+ uint64_t next=[part[@"startTick"] unsignedLongLongValue]+length;
+ for(NSUInteger i=firstMidiPlacement(parts,next);i<parts.count;i++){
+  NSDictionary *p=parts[i];
+  if([p[@"startTick"] unsignedLongLongValue]>=next+length)break;
+  next=[p[@"startTick"] unsignedLongLongValue]+midiDurationTicks(p);
+ }
+ return @{@"action":@"duplicate",@"id":part[@"id"],@"startTick":@(next)};
 }
 
 @implementation ClipLane (MidiEditing)
@@ -31,6 +50,7 @@ static bool submitMidiEdit(NSDictionary *edit,uint64_t revision){
  self.needsDisplay=YES;
  auto row=engine.project.tracks[_index];
  clipCue={ClipCue::Midi,row[@"id"],part[@"id"]};
+ focusEdit(EditFocus::Midi,_index,part[@"id"]);
 }
 -(BOOL)beginMidi:(NSEvent*)event{
  midiDrag=nil;midiDestination=nil;
@@ -97,14 +117,7 @@ static bool submitMidiEdit(NSDictionary *edit,uint64_t revision){
                                          @"durationTicks":@(length+[part[@"bars"] unsignedIntValue]*BeatClock::bar)});
   if(part[@"durationTicks"])
    item(@"Reset MIDI Length",@{@"action":@"update",@"id":part[@"id"],@"durationTicks":NSNull.null});
-  uint64_t next=[part[@"startTick"] unsignedLongLongValue]+length;
-  for(NSUInteger i=firstMidiPlacement(parts,next);i<parts.count;i++){
-   NSDictionary *p=parts[i];
-   uint64_t start=[p[@"startTick"] unsignedLongLongValue];
-   if(start>=next+length)break;
-   next=start+midiDurationTicks(p);
-  }
-  item(@"Duplicate MIDI Clip",@{@"action":@"duplicate",@"id":part[@"id"],@"startTick":@(next)});
+  item(@"Duplicate MIDI Clip",duplicateMidi(part,parts));
   item(@"Delete MIDI Clip",@{@"action":@"delete",@"id":part[@"id"]});
  }else{
   double tick=[self midiTick:point];
@@ -113,9 +126,6 @@ static bool submitMidiEdit(NSDictionary *edit,uint64_t revision){
 }
 -(void)midiAction:(NSMenuItem*)sender{
  NSDictionary *q=sender.representedObject;
- NSDictionary *edit=q[@"edit"];
- if(!submitMidiEdit(edit,[q[@"revision"] unsignedLongLongValue]))return;
- if([@[@"add",@"duplicate"] containsObject:edit[@"action"]])
-  clipCue={ClipCue::Midi,edit[@"track"],engine.voices[_index]->editingClip};
+ submitMidiEdit(q[@"edit"],[q[@"revision"] unsignedLongLongValue]);
 }
 @end

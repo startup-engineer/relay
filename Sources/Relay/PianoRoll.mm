@@ -36,6 +36,7 @@ inline void text(NSString *value,int left,int top,unsigned color){
 @property(nonatomic) double refreshHz;
 -(void)bind;
 -(NSDictionary*)boundPlacement;
+-(BOOL)hasEditableNote;
 -(void)tick;
 @end
 static PianoRoll *roll;
@@ -217,6 +218,9 @@ static void changeTempo(unsigned bpm,HistoryEdit edit={}){
  if(selection<0)return;
  NSMutableDictionary *n=[doc[@"notes"][selection] mutableCopy];n[@"velocity"]=@(velocity.intValue);[self writeNote:[n copy]];
 }
+-(BOOL)hasEditableNote{
+ return !self.hidden&&!dragging&&[self boundPlacement]&&selection>=0&&selection<[doc[@"notes"] count];
+}
 -(void)remove:(id)sender{[self writeNote:nil];}
 -(int)hit:(NSPoint)p {
  int key=low+Roll::row(p.y),tick=page*Roll::bar+Roll::column(p.x),i=0;
@@ -236,6 +240,7 @@ static void changeTempo(unsigned bpm,HistoryEdit edit={}){
 }
 -(void)mouseDown:(NSEvent*)e{
  auto p=[self convertPoint:e.locationInWindow fromView:nil];if(![self inside:p])return;
+ clearRange();focusEdit(EditFocus::Note,engine.selected());
  selection=[self hit:p];anchor=page*Roll::bar+Roll::column(p.x);
  int key=low+Roll::row(p.y);
  if(selection<0){

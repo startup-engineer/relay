@@ -1,0 +1,99 @@
+// Drive the same input paths as a mouse click, menu command and physical key.
+// Keep the document unchanged for the subsequent presentation fixtures.
+static void checkEditKeys(){
+ auto before=engine.project.document;
+ auto undo=history.undo.count;
+ auto reset=[&]{
+  while(history.undo.count>undo)[studio undoArrangement:nil];
+  assert([engine.project.document isEqual:before]);
+ };
+ auto key=[](NSString *text,NSEventModifierFlags flags=0,bool repeat=false){
+  return [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:flags
+    timestamp:0 windowNumber:mainWindow.windowNumber context:nil characters:text
+    charactersIgnoringModifiers:text isARepeat:repeat keyCode:0];
+ };
+ auto click=[](NSView *view,CGFloat x,CGFloat y){
+  auto p=[view convertPoint:NSMakePoint(x,y) toView:nil];
+  auto mouse=[&](NSEventType type){
+   return [NSEvent mouseEventWithType:type location:p modifierFlags:0 timestamp:0
+           windowNumber:mainWindow.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1];
+  };
+  [view mouseDown:mouse(NSEventTypeLeftMouseDown)];
+  [view mouseUp:mouse(NSEventTypeLeftMouseUp)];
+ };
+ NSMenu *menu=[NSMenu new];addEditItems(menu);
+ auto del=[menu itemWithTitle:@"Delete"];
+ auto title=[&](NSString *expected){
+  assert([studio validateMenuItem:del]&&[del.title isEqual:expected]);
+ };
+ unsigned selected=engine.selected();
+ auto route=engine.project.selected;
+ auto duplicate=key(@"d",NSEventModifierFlagCommand);
+ auto backspace=key(@"\x7f");
+ NSString *track=engine.project.tracks[0][@"id"];
+ auto lane=scroll.rows[0].wave;
+ [ruler setViewport:Timeline{0,3840}];
+ auto audio=@{@"action":@"add",@"track":track,@"id":@"a",@"startFrame":@12000,@"lengthFrames":@24000};
+ assert(submitRegionEdit(audio,documentRevision));
+ click(lane,NSWidth(lane.bounds)*.20,20);
+ title(@"Delete Audio Clip");
+ uint64_t first,last;
+ assert(focusedClipTicks(first,last)&&first==480&&last==1440);
+ assert([menu performKeyEquivalent:duplicate]);
+ auto regions=[]()->NSArray*{return engine.project.tracks[0][@"regions"];};
+ assert(regions().count==2&&[regionSelection[@"region"] isEqual:regions()[1][@"id"]]);
+ renameTarget(editTarget(),@"  Copy  ",documentRevision);
+ assert([regions()[1][@"name"] isEqual:@"Copy"]);
+ [mainWindow sendEvent:key(@"\x7f",0,true)];
+ assert(regions().count==2);
+ [mainWindow sendEvent:backspace];
+ assert(regions().count==1&&![studio validateMenuItem:del]&&[route isEqual:engine.project.selected]);
+ click(lane,NSWidth(lane.bounds)*.8,20);
+ assert(!handleEditKey(backspace));
+ reset();
+ auto midi=@{@"action":@"add",@"track":route,@"id":@"original",@"startTick":@0};
+ editMidi(midi);
+ auto parts=[&]()->NSArray*{return engine.project.tracks[selected][@"clip"][@"placements"];};
+ lane=scroll.rows[selected].wave;
+ click(lane,NSWidth(lane.bounds)*.25,40);
+ title(@"Delete MIDI Clip");
+ [mainWindow sendEvent:duplicate];
+ assert(parts().count==2&&[editTarget().clip[@"id"] isEqual:parts()[1][@"id"]]);
+ renameTarget(editTarget(),@"Alternate",documentRevision);
+ assert([parts()[1][@"name"] isEqual:@"Alternate"]);
+ [mainWindow sendEvent:key(@"\uf728",NSEventModifierFlagFunction)];
+ assert(parts().count==1&&!handleEditKey(backspace));
+ presentEditor(true);
+ click(roll,Roll::x+1,Roll::y+Roll::h*Roll::rows-2);
+ assert([parts()[0][@"notes"] count]==1);
+ title(@"Delete Note");
+ [mainWindow sendEvent:backspace];
+ assert(![parts()[0][@"notes"] count]&&parts().count==1&&!handleEditKey(backspace));
+ presentEditor(false);reset();
+ press(findKey(scroll.rows[selected],RelayKey::Track,selected));
+ title(@"Delete Track");
+ auto field=[[NSTextView alloc]initWithFrame:NSMakeRect(0,0,80,25)];
+ [mainWindow.contentView addSubview:field];
+ assert([mainWindow makeFirstResponder:field]);
+ assert(!handleEditKey(backspace)&&!handleEditKey(key(@"s"))&&![studio validateMenuItem:del]);
+ [mainWindow makeFirstResponder:nil];[field removeFromSuperview];
+ auto stale=editTarget();auto revision=documentRevision;
+ renameTarget(stale,@"Bass",revision);
+ @try{renameTarget(stale,@"Stale",revision);assert(false);}
+ @catch(NSException *e){assert([controlError(e)[@"code"] isEqual:@"conflict"]);}
+ [mainWindow sendEvent:key(@"0")];[mainWindow sendEvent:key(@"s")];
+ auto row=engine.project.tracks[selected];
+ assert([row[@"name"] isEqual:@"Bass"]&&[row[@"solo"] boolValue]&&[row[@"mute"] boolValue]);
+ [mainWindow sendEvent:key(@"c")];assert(trackArmed(selected));
+ [mainWindow sendEvent:key(@"c")];assert(!trackArmed(selected));
+ [mainWindow sendEvent:key(@"\uf700",NSEventModifierFlagCommand|NSEventModifierFlagFunction)];
+ assert(engine.selected()==selected-1&&[route isEqual:engine.project.selected]);
+ [mainWindow sendEvent:key(@"\uf701",NSEventModifierFlagCommand)];
+ assert(engine.selected()==selected);
+ reset();
+ [studio focusRow:0];[studio focusRow:selected];
+ assert(!handleEditKey(backspace)&&![studio validateMenuItem:del]);
+ [ruler setViewport:Timeline{}];
+ dirty=NO;mainWindow.documentEdited=NO;
+ puts("PASS: title focus, duplicate, stale rename, Delete clip/note, arm, mute, solo, reorder, text isolation and undo");
+}
