@@ -39,6 +39,11 @@ static void checkEditKeys(){
  title(@"Delete Audio Clip");
  uint64_t first,last;
  assert(focusedClipTicks(first,last)&&first==480&&last==1440);
+ auto audioCue=clipCue.frame();
+ [mainWindow sendEvent:key(@"z")];
+ assert(ruler.first==480&&ruler.duration==960&&clipCue.frame()==audioCue);
+ [mainWindow sendEvent:key(@"x")];
+ assert(!ruler.first&&ruler.duration==3840);
  assert([menu performKeyEquivalent:duplicate]);
  auto regions=[]()->NSArray*{return engine.project.tracks[0][@"regions"];};
  assert(regions().count==2&&[regionSelection[@"region"] isEqual:regions()[1][@"id"]]);
@@ -59,6 +64,10 @@ static void checkEditKeys(){
  title(@"Delete MIDI Clip");
  [mainWindow sendEvent:duplicate];
  assert(parts().count==2&&[editTarget().clip[@"id"] isEqual:parts()[1][@"id"]]);
+ auto midiCue=clipCue.frame();
+ [mainWindow sendEvent:key(@"z")];
+ assert(ruler.first==3840&&ruler.duration==3840&&clipCue.frame()==midiCue);
+ [mainWindow sendEvent:key(@"x")];
  renameTarget(editTarget(),@"Alternate",documentRevision);
  assert([parts()[1][@"name"] isEqual:@"Alternate"]);
  [mainWindow sendEvent:key(@"\uf728",NSEventModifierFlagFunction)];
