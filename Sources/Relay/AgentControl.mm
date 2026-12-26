@@ -158,7 +158,7 @@ static bool fileOperationPending(){
  return [operations.lastObject[@"status"] isEqual:@"pending"];
 }
 
-static NSDictionary *scheduleOperation(NSString *op,NSString *client,void (^start)(MediaCompletion)){
+static NSDictionary *scheduleOperation(NSString *op,NSString *client,void (^start)(MediaCompletion),NSDictionary *(^result)()=nil){
  if(!operations)operations=[NSMutableArray array];
  if(operations.count>=64)[operations removeObjectAtIndex:0];
  NSString *token=NSUUID.UUID.UUIDString;
@@ -173,7 +173,11 @@ static NSDictionary *scheduleOperation(NSString *op,NSString *client,void (^star
   r[@"revision"]=projectRevision();
   if(engine.audio.restartError)r[@"audioRestartError"]=@(engine.audio.restartError);
   if(error)[r addEntriesFromDictionary:controlError(error)];
-  else{r[@"selected"]=engine.project.selected;r[@"path"]=currentPath?:@"";}
+  else{
+   r[@"selected"]=engine.project.selected;
+   r[@"path"]=currentPath?:@"";
+   if(result)r[@"result"]=result();
+  }
   operations[operations.count-1]=[r copy];
  };
  dispatch_async(dispatch_get_main_queue(),^{
@@ -229,9 +233,31 @@ static void saveFromAgent(NSString *path,bool create,MediaCompletion finish){
  });
 }
 
+// Only the operation log is accessed from the main thread during a bounce.
+// The worker owns the graph until completion, including plug-in state capture.
+static NSDictionary *renderCommand(NSDictionary *q,NSString *client){
+ checkFields(q,@[@"path",@"startTick",@"endTick"]);
+ NSString *path=textField(q,@"path");
+ require(integerIn(q[@"startTick"],0,UINT32_MAX)&&integerIn(q[@"endTick"],1,UINT32_MAX),
+         @"Expected integer startTick and endTick");
+ auto first=[q[@"startTick"] longLongValue],last=[q[@"endTick"] longLongValue];
+ __block NSDictionary *result=nil;
+ return scheduleOperation(@"render",client,^(MediaCompletion done){
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{
+   @autoreleasepool{
+    NSException *error=nil;
+    @try{result=offlineRender(path,first,last);}
+    @catch(NSException *e){error=e;}
+    dispatch_async(dispatch_get_main_queue(),^{done(error);});
+   }
+  });
+ },^NSDictionary *{return result;});
+}
+
 static NSDictionary *fileCommand(NSDictionary *q,NSString *client){
  NSString *op=q[@"op"];
  expect(canStartImport()&&!mainWindow.attachedSheet,@"busy",@"File selection or loading is in progress");
+ if([op isEqual:@"render"])return renderCommand(q,client);
  if([op isEqual:@"region-warp"]){
   checkFields(q,@[@"region",@"enabled",@"bars",@"bpm",@"markers",@"mode"]);
   return scheduleOperation(op,client,^(MediaCompletion done){warpRegion(q,done,client);});
@@ -345,6 +371,9 @@ static NSDictionary *audioCommand(NSDictionary *q,NSString *client){
 #include "MediaResources.mm"
 static id dispatchDesktop(NSDictionary *q,NSString *client){
  NSString *op=textField(q,@"op");
+ if(headless&&fileOperationPending()&&[operations.lastObject[@"command"] isEqual:@"render"])
+  expect([@[@"operation",@"commands",@"control-state"] containsObject:op],@"busy",@"Wait for the render operation");
+ if(!headless)expect(![op isEqual:@"render"],@"requires_headless",@"Render in a named headless worker");
  static NSArray *liveOnly=@[@"ui",@"play",@"pause",@"stop",@"seek",@"capture",@"sampler-preview",
                             @"audio-input",@"record-start",@"record-stop",@"record-cancel",@"record-commit"];
  if(headless)expect(![liveOnly containsObject:op],@"requires_desktop",@"This command requires a live desktop session");
@@ -353,17 +382,24 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
   expect(!dirty,@"unsaved",@"Save the project before closing the session");
  }
  NSArray *files=@[@"region-warp",@"regions-place",@"regions-import",@"project-new",@"project-open",@"project-save",@"project-save-as",@"track-add"];
+ if(headless)files=[files arrayByAddingObject:@"render"];
  NSArray *edits=@[@"audio-add",@"audio-route",@"audio-input",@"record-mode",@"record-start",@"record-stop",@"record-cancel",@"record-commit",@"track-arm",@"automation-edit",@"automation-reset",@"return-add",@"device-edit",@"range-select",@"range-clear",@"range-preview",@"range-duplicate",@"range-loop",@"project-undo",@"project-redo",@"midi-edit",@"midi-undo",@"colors-set",@"colors-undo",@"regions-edit",@"regions-undo",@"track-rename",@"track-remove",@"track-move",@"track-mix",@"send-set",@"sampler-set",@"sampler-preview"];
  NSArray *legacy=@[@"status",@"tracks",@"seek",@"play",@"pause",@"stop",@"tempo",@"panic",@"select",@"clip",@"clip-set",@"clip-double",
                    @"list",@"get",@"set",@"save",@"restore",@"capture",@"quit"];
  if([op isEqual:@"commands"]){
   NSMutableArray *names=[@[@"commands",@"resources",@"record-take",@"record-state",@"automation-targets",@"effects",@"device",@"range-state",@"control-state",@"colors",@"project",@"track",@"operation",@"ui"] mutableCopy];
   [names addObjectsFromArray:files];[names addObjectsFromArray:edits];[names addObjectsFromArray:legacy];
-  if(headless)[names removeObjectsInArray:liveOnly];
-  return @{@"instance":instanceInfo(),@"commands":names,@"async":files,@"conditionalAsync":@[@"audio-input",@"record-start",@"record-stop",@"device-edit",@"project-undo",@"project-redo"],@"requiresRevision":[files arrayByAddingObjectsFromArray:edits],
+  NSArray *conditional=@[@"audio-input",@"record-start",@"record-stop",@"device-edit",@"project-undo",@"project-redo"];
+  if(headless){
+   [names removeObjectsInArray:liveOnly];
+   NSMutableArray *supported=[edits mutableCopy];
+   [supported removeObjectsInArray:liveOnly];edits=supported;
+   conditional=@[@"device-edit",@"project-undo",@"project-redo"];
+  }
+  return @{@"instance":instanceInfo(),@"commands":names,@"async":files,@"conditionalAsync":conditional,@"requiresRevision":[files arrayByAddingObjectsFromArray:edits],
            @"clipRevision":@[@"clip-set",@"clip-double"],@"version":@1,
            @"client":@{@"optional":@YES,@"pattern":clientPattern},
-           @"uiActions":uiFields(),@"fields":@{@"automation-targets":@[@"track",@"target?"],
+           @"uiActions":headless?@{}:uiFields(),@"fields":@{@"render":@[@"path",@"startTick",@"endTick"],@"automation-targets":@[@"track",@"target?"],
              @"automation-edit":@[@"track",@"action?",@"target?",@"points?",@"enabled?",@"edits?"],
              @"automation-reset":@[@"track"],@"return-add":@[@"name"],@"effects":@[],@"device":@[@"track",@"device",@"id?"],
              @"device-edit":@[@"track",@"action",@"device?",@"name?",@"type?",@"subtype?",@"manufacturer?",@"index?",@"bypass?",@"id?",@"value?"],

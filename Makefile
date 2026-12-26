@@ -75,11 +75,12 @@ test-core: test-rust test-live build/paint-test build/waveform-test build/stream
 	./build/waveform-test
 	./build/paint-test
 
-test-live: build/live-audio-input build/live-effect build/live-automation-au build/live-clip build/live-project build/live-ranges build/live-midi build/live-engine build/live-sampler build/live-control build/live-concurrency test-live-regions
+test-live: build/live-offline-render build/live-audio-input build/live-effect build/live-automation-au build/live-clip build/live-project build/live-ranges build/live-midi build/live-engine build/live-sampler build/live-control build/live-concurrency test-live-regions
 	$(CARGO) test --manifest-path rust/live-midi/Cargo.toml --offline --locked --release
 	$(CARGO) test --manifest-path rust/live-au/Cargo.toml --offline --locked --release
 	$(CARGO) test --manifest-path rust/live/Cargo.toml --offline --locked --release
 	python3 tests/engine.py build/live-engine
+	./build/live-offline-render
 	./build/live-audio-input
 	./build/live-effect
 	./build/live-automation-au

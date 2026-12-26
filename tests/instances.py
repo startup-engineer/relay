@@ -1,4 +1,5 @@
 """Black-box control against disposable named workers. Never address the live checkout."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -6,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+import wave
 
 env = {k: v for k, v in os.environ.items() if not k.startswith("RELAY_")}
 
@@ -60,6 +62,28 @@ with tempfile.TemporaryDirectory() as folder:
         edit("beta", "project-open", project)
         assert len(command("beta", "status")["tracks"]) == 1
         assert command("alpha", "status")["path"] != command("beta", "status")["path"]
+        # Put a short pulse on one lane. Render both projects independently.
+        source = root / "source.wav"
+        with wave.open(str(source), "wb") as out:
+            out.setparams((1, 2, 48000, 0, "NONE", ""))
+            out.writeframes(b"\x00\x40" * 2400)
+        track = command("alpha", "status")["tracks"][0]["id"]
+        placement = command("alpha", "regions-place", track, revision("alpha"), source, '{"startFrame":0}')
+        command("alpha", "wait", placement["operation"])
+        rev = revision("alpha")
+        dest = root / "mix.wav"
+        def render(name, path):
+            job = command(name, "render", path, 0, 3840, revision(name))["operation"]
+            return command(name, "wait", job)["result"]
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            mix, silent = pool.map(render, workers, [dest, root / "silent.wav"])
+        assert mix["peak"] > 0 and silent["peak"] == 0 and mix["frames"] == silent["frames"]
+        assert revision("alpha") == rev and dest.read_bytes()[:4] == b"RIFF"
+        original = dest.read_bytes()
+        token = command("alpha", "render", dest, 0, 100, rev)["operation"]
+        command("alpha", "wait", token, error="invalid_request")
+        assert dest.read_bytes() == original
     finally:
         for name in workers:
             if command(name, "status")["dirty"]:
@@ -71,4 +95,4 @@ with tempfile.TemporaryDirectory() as folder:
             time.sleep(.05)
         assert not call("sessions")
         assert not (root / ".local/session").exists()
-print("PASS isolated sessions, command routing, revision and close protection")
+print("PASS isolated sessions, project ownership, concurrent rendering and close protection")
