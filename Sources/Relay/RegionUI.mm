@@ -72,17 +72,18 @@ static double laneHeight(unsigned i){
   unsigned at=snapFrame(frame,snapGrid(event.modifierFlags),engine.project.arrangement,engine.project.bpm);
   submitRegionEdit(@{@"action":@"split",@"track":track,@"region":r[@"id"],@"atFrame":@(at)},documentRevision);
  }else{
-  dragRevision=documentRevision;dragSource=r;downX=p.x;
+  dragRevision=documentRevision;dragSource=r;downX=p.x;dragToken=selectionToken;dragTrack=nil;
  }
  return YES;
 }
 -(void)dragRegion:(NSEvent*)event{
  if(documentRevision!=dragRevision||![dragSource[@"id"] isEqual:regionSelection[@"region"]]||
     ![regionSelection[@"track"] isEqual:engine.project.tracks[_index][@"id"]]){
-  dragSource=nil;pendingEdit=nil;warpHandle=0;warpPreview=nil;self.needsDisplay=YES;showIssue(@"Selection changed. Drag again.");return;
+  transferPreview.hidden=YES;dragSource=nil;pendingEdit=nil;warpHandle=0;warpPreview=nil;self.needsDisplay=YES;showIssue(@"Selection changed. Drag again.");return;
  }
- double dx=[self convertPoint:event.locationInWindow fromView:nil].x-downX;
- if(!pendingEdit&&!warpPreview&&fabs(dx)<2)return;
+ auto pointer=[self convertPoint:event.locationInWindow fromView:nil];
+ double dx=pointer.x-downX;
+ if(!pendingEdit&&!warpPreview&&fabs(dx)<2&&(dragEdge||warpHandle||(pointer.y>=0&&pointer.y<Layout::row)))return;
  ruler.following=NO;
  auto header=engine.project.arrangement;
  double hz=[header[@"sampleRate"] doubleValue],limit=frameLimit(header);
@@ -100,6 +101,11 @@ static double laneHeight(unsigned i){
  double raw=(dragEdge>0?end:start)+dx*[self framesPerPoint]*hz/rate;
  unsigned grid=snapGrid(event.modifierFlags);
  auto value=snapFrame(lround(std::clamp(raw,0.,limit)),grid,header,engine.project.bpm);
+ if(!dragEdge){
+  if(fabs(dx)<2)value=unsigned(start);
+  double scale=NSWidth(self.bounds)/(_duration*ArrangementEdit::clock().framesPerTick());
+  [self previewTransfer:event x:(value-_first*ArrangementEdit::clock().framesPerTick())*scale width:length*scale];
+ }
  copyDrag=!dragEdge&&(event.modifierFlags&NSEventModifierFlagOption);
  previewStart=dragEdge>0?start:value;
  previewEnd=dragEdge<0?end:dragEdge>0?value:value+length;
@@ -118,8 +124,10 @@ static double laneHeight(unsigned i){
   }
  }
  warpHandle=0;warpPreview=nil;
- if(pendingEdit&&copyDrag){
-  @try{transferClip(pendingEdit[@"track"],previewStart,true,true,dragRevision);}
+ transferPreview.hidden=YES;
+ if(dragToken!=selectionToken)pendingEdit=nil;
+ if(pendingEdit&&!dragEdge&&(copyDrag||![dragTrack isEqual:pendingEdit[@"track"]])){
+  @try{if(dragTrack)transferClip(dragTrack,previewStart,true,copyDrag,dragRevision);}
   @catch(NSException *e){showIssue(e.reason);}
  }else if(pendingEdit)submitRegionEdit(pendingEdit,dragRevision);
  dragSource=nil;pendingEdit=nil;self.needsDisplay=YES;

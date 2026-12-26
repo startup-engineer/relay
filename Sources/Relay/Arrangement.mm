@@ -3,6 +3,10 @@ namespace Layout {
 // The default width is only for initial construction and offscreen fixtures.
 constexpr int width=1060,sidebar=212,lane=width-sidebar,row=60,top=136,editorHeight=287;
 constexpr int zoomTools=170;
+// Keep a drop target below full-height track lists.
+static CGFloat documentHeight(CGFloat available,NSUInteger count){
+ return std::max(available,CGFloat(row*(count+(count<32))));
+}
 constexpr int minWidth=992,minHeight=top+2*row+editorHeight;
 constexpr unsigned paper=RelayStyle::Surface,casework=RelayStyle::Surface,graphite=RelayStyle::Text,muted=RelayStyle::Secondary;
 static void fill(NSRect r,unsigned color){[ink(color)setFill];NSRectFill(r);}
@@ -253,12 +257,15 @@ static bool interpolatingScale=false;
  unsigned rangeGrid;
  double midiDown;
  BOOL midiResize,copyDrag;
+ NSString *dragTrack,*dragToken;
+ Playhead *transferPreview;
  NSNumber *midiDestination;
  double downX,previewStart,previewEnd;
  int dragEdge;
  uint64_t dragRevision;
 }
 -(void)paintPage:(CGFloat)scale at:(double)tick;
+-(void)previewTransfer:(NSEvent*)event x:(double)x width:(double)width;
 -(void)seedImage:(CGImageRef)image scale:(CGFloat)scale;
 @property unsigned index;
 @property double first;
@@ -300,6 +307,23 @@ static void drawRangeRuler(Timeline view,CGFloat width);
 -(instancetype)initWithFrame:(NSRect)frame{
  if((self=[super initWithFrame:frame]))_duration=Timeline::span;
  return self;
+}
+-(void)previewTransfer:(NSEvent*)event x:(double)x width:(double)width{
+ NSView *surface=self.enclosingScrollView.documentView;
+ auto point=[surface convertPoint:event.locationInWindow fromView:nil];
+ NSInteger row=NSInteger(floor(point.y/Layout::row));
+ dragTrack=nil;transferPreview.hidden=YES;
+ if(row<0||row>=engine.voices.size())return;
+ dragTrack=engine.project.tracks[row][@"id"];
+ if(row==_index)return;
+ if(!transferPreview){
+  transferPreview=playhead(surface,0,Layout::row,RelayStyle::Accent);
+  transferPreview.alphaValue=.25;
+ }
+ double left=std::max(0.,x),right=std::min(NSWidth(self.bounds),x+width);
+ if(right<=left)return;
+ transferPreview.frame=NSMakeRect(Layout::sidebar+left,row*Layout::row,right-left,Layout::row);
+ transferPreview.hidden=NO;
 }
 -(NSInteger)tag{return _index;}
 -(void)mouseDown:(NSEvent*)e{
@@ -743,7 +767,7 @@ static void bindSendColumns(){
 }
 -(void)sizeDocument{
  NSSize size=self.contentSize;
- size.height=std::max(size.height,double(self.rows.count*Layout::row));
+ size.height=Layout::documentHeight(size.height,self.rows.count);
  [self.documentView setFrameSize:size];
  [self prepareVisibleRows:nil];
 }

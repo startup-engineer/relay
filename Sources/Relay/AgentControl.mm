@@ -279,7 +279,7 @@ static NSDictionary *fileCommand(NSDictionary *q,NSString *client){
   checkFields(q,@[@"region",@"enabled",@"bars",@"bpm",@"markers",@"mode"]);
   return scheduleOperation(op,client,^(MediaCompletion done){warpRegion(q,done,client);});
  }
- if([op isEqual:@"regions-place"]){
+ if([op isEqual:@"regions-place"]||[op isEqual:@"regions-place-new"]){
   checkFields(q,@[@"path",@"startFrame",@"sourceOffsetFrames",@"lengthFrames",@"id",@"name"]);
   return scheduleOperation(op,client,^(MediaCompletion done){placeRegion(q,done,client);});
  }
@@ -352,9 +352,8 @@ static NSDictionary *audioCommand(NSDictionary *q,NSString *client){
  if(midi||[op isEqual:@"audio-add"]){
   checkFields(q,@[]);
   require(!q[@"track"]&&engine.voices.size()<32,@"Insert a track within the 32-track limit");
-  NSMutableDictionary *row=[[RelayProject newTrack:midi?@"relay:midi":audioLaneSource kind:midi?@"midi":@"sample"] mutableCopy];
-  row[@"name"]=[NSString stringWithFormat:@"%@ %u",midi?@"MIDI":@"Audio",engine.voices.size()+1];
-  row[@"gain"]=@1;
+  NSString *name=[NSString stringWithFormat:@"%@ %u",midi?@"MIDI":@"Audio",engine.voices.size()+1];
+  auto row=arrangementTrackRow(midi,name);
   insertProjectTrack(row,engine.prepareTrack(row),{client});
  }else if([op isEqual:@"audio-input"]){
   checkFields(q,@[@"enabled"]);
@@ -399,7 +398,7 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
   expect(!fileOperationPending()&&canStartImport()&&!recording,@"busy",@"Finish the active operation before closing");
   expect(!dirty,@"unsaved",@"Save the project before closing the session");
  }
- NSArray *files=@[@"region-warp",@"regions-place",@"regions-import",@"project-new",@"project-open",@"project-save",@"project-save-as",@"track-add"];
+ NSArray *files=@[@"region-warp",@"regions-place",@"regions-place-new",@"regions-import",@"project-new",@"project-open",@"project-save",@"project-save-as",@"track-add"];
  if(headless)files=[files arrayByAddingObject:@"render"];
  NSArray *edits=@[@"midi-add",@"audio-add",@"audio-route",@"audio-input",@"record-mode",@"record-start",@"record-stop",@"record-cancel",@"record-commit",@"track-arm",@"automation-edit",@"automation-reset",@"return-add",@"device-edit",@"arrangement-edit",@"selection-set",@"range-select",@"range-clear",@"range-preview",@"range-duplicate",@"loop-set",@"range-loop",@"project-undo",@"project-redo",@"midi-edit",@"midi-undo",@"colors-set",@"colors-undo",@"regions-edit",@"regions-undo",@"track-rename",@"track-remove",@"track-move",@"track-mix",@"send-set",@"sampler-set",@"sampler-preview"];
  NSArray *legacy=@[@"status",@"tracks",@"seek",@"play",@"pause",@"stop",@"tempo",@"panic",@"select",@"clip",@"clip-set",@"clip-double",
@@ -423,6 +422,7 @@ static id dispatchDesktop(NSDictionary *q,NSString *client){
              @"automation-reset":@[@"track"],@"return-add":@[@"name"],@"effects":@[],@"device":@[@"track",@"device",@"id?"],
              @"device-edit":@[@"track",@"action",@"device?",@"name?",@"type?",@"subtype?",@"manufacturer?",@"index?",@"bypass?",@"id?",@"value?"],
              @"control-state":@[],@"resources":@[],@"region-warp":@[@"track",@"region",@"enabled?",@"bars?",@"bpm?",@"mode?",@"markers?"],
+             @"regions-place-new":@[@"path",@"startFrame",@"sourceOffsetFrames?",@"lengthFrames?",@"id?",@"name?"],
              @"regions-place":@[@"track",@"path",@"startFrame",@"sourceOffsetFrames?",@"lengthFrames?",@"id?",@"name?"],
              @"arrangement-edit":@[@"action",@"selectionId",@"track?",@"tick?",@"clipboardId?"],@"selection-set":@[@"selectionId",@"track?",@"tick?",@"clips?",@"all?"],@"range-state":@[],@"range-select":@[@"tracks",@"startTick",@"endTick",@"gridTicks?"],
              @"loop-set":@[@"loopId",@"enabled",@"startTick?",@"endTick?"],

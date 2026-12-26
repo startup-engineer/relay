@@ -501,10 +501,11 @@ void moveTrack(unsigned from,unsigned to){
 }
 // Prepare the document separately so a validation or output-stop failure
 // never leaves the Rust graph and project at different revisions.
-void restoreTrack(NSDictionary *row,unsigned index,NSString *selection,std::unique_ptr<Track> track){
+void restoreTrack(NSDictionary *row,unsigned index,NSString *selection,std::unique_ptr<Track> track,NSDictionary *initialClock=nil){
  require(track&&index<=voices.size(),@"Invalid restored track");
  RelayProject *old __attribute__((objc_precise_lifetime))=project;
  auto next=[old draft];
+ if(initialClock)next.arrangement=initialClock;
  require([next append:row],@"Invalid restored track document");
  unsigned last=voices.size();
  if(index!=last)[next move:last to:index];
@@ -520,11 +521,16 @@ void restoreTrack(NSDictionary *row,unsigned index,NSString *selection,std::uniq
   focusTrack();
  });
 }
-void removeTrack(NSInteger i,NSString *selection=nil){
+void removeTrack(NSInteger i,NSString *selection=nil,bool removeClock=false){
  require(i>=0&&i<voices.size(),@"Unknown track");
  RelayProject *old __attribute__((objc_precise_lifetime))=project;
  auto next=[old draft];
  [next remove:unsigned(i)];
+ if(removeClock){
+  for(NSDictionary *row in next.tracks)
+   require(!row[@"regions"],@"Other audio regions still use the arrangement clock");
+  next.arrangement=nil;
+ }
  require(Automation::validRouting(next.tracks),@"Remove sends and automation to this return first");
  if(selection)next.selected=selection;
  auto nodes=routeNodes(voices);

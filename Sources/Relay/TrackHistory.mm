@@ -2,10 +2,14 @@
 // track is absent. A restored track gets a fresh MIDI endpoint and AU.
 static void removeProjectTrack(unsigned index,HistoryEdit edit);
 
-static void insertProjectTrack(NSDictionary *row,std::unique_ptr<Track> track,HistoryEdit edit){
- auto inverse=@{@"track":row[@"id"],@"selected":engine.project.selected};
- if(edit.entry)
-  engine.restoreTrack(row,[edit.entry[@"index"] unsignedIntValue],edit.entry[@"selected"],std::move(track));
+// A first audio placement can create the document clock and a populated
+// track together. Replay both changes in the same graph publication.
+static void insertProjectTrack(NSDictionary *row,std::unique_ptr<Track> track,HistoryEdit edit,NSDictionary *initialClock=nil){
+ NSMutableDictionary *inverse=[@{@"track":row[@"id"],@"selected":engine.project.selected} mutableCopy];
+ if(initialClock)inverse[@"initialClock"]=initialClock;
+ if(edit.entry||initialClock)
+  engine.restoreTrack(row,edit.entry?[edit.entry[@"index"] unsignedIntValue]:engine.voices.size(),
+                      edit.entry[@"selected"]?:row[@"id"],std::move(track),initialClock);
  else engine.appendTrack(row,std::move(track));
  history.commit(edit,@"track",inverse,@"Added track",[](HistoryEdit e){
   removeProjectTrack(trackIndex(e.entry),e);
@@ -18,14 +22,15 @@ static void restoreSource(HistoryEdit edit){
  RegionAsset *primary=edit.entry[@"primary"];
  require(primary!=nil||![row[@"kind"] isEqual:@"sample"],@"Missing track audio");
  auto track=engine.prepareTrack(row,nullptr,rate,primary);
- if(primary)track->regions=compileRegions(row[@"regions"],engine.project.arrangement,rate,track->length(),edit.entry[@"sources"]);
- insertProjectTrack(row,std::move(track),edit);
+ NSDictionary *clock=edit.entry[@"initialClock"];
+ if(primary)track->regions=compileRegions(row[@"regions"],clock?:engine.project.arrangement,rate,track->length(),edit.entry[@"sources"]);
+ insertProjectTrack(row,std::move(track),edit,clock);
 }
 
 static void restoreInstrument(HistoryEdit edit,MediaCompletion done){
  const auto revision=documentRevision;
  const double sampleRate=rate;
- NSDictionary *arrangement=engine.project.arrangement;
+ NSDictionary *arrangement=edit.entry[@"initialClock"]?:engine.project.arrangement;
  struct Pending { NSDictionary *row=nil; std::unique_ptr<Track> track; };
  loadMedia<Pending>(@"Restoring instrument…",^(Pending &job){
   job.row=[NSPropertyListSerialization propertyListWithData:edit.entry[@"archive"] options:0 format:nil error:nil];
@@ -35,7 +40,7 @@ static void restoreInstrument(HistoryEdit edit,MediaCompletion done){
   if(primary)job.track->regions=compileRegions(job.row[@"regions"],arrangement,sampleRate,job.track->length(),edit.entry[@"sources"]);
  },^(Pending &job){
   checkRevision(revision);
-  insertProjectTrack(job.row,std::move(job.track),edit);
+  insertProjectTrack(job.row,std::move(job.track),edit,edit.entry[@"initialClock"]);
  },done);
 }
 
@@ -74,7 +79,8 @@ static void removeProjectTrack(unsigned index,HistoryEdit edit){
   require(archive.length,@"Cannot retain instrument snapshot");
   inverse[@"archive"]=archive;
  }
- engine.removeTrack(index,edit.entry[@"selected"]);
+ inverse[@"initialClock"]=edit.entry[@"initialClock"];
+ engine.removeTrack(index,edit.entry[@"selected"],inverse[@"initialClock"]!=nil);
  regionSelection=nil;clipCue={};clearRange();
  history.commit(edit,@"track",inverse,@"Removed track",replay,assets,archive.length);
  [studio refresh];

@@ -44,7 +44,7 @@ build/live-clip build/live-midi build/live-sampler build/live-concurrency: build
 
 build/desktop-clicks: tests/create-menu.mm tests/edit-keys.mm tests/resize.mm tests/navigation-keys.mm
 
-build/live-control: tests/track-history.mm tests/automation-control.mm tests/recording-control.mm tests/warp-control.mm
+build/live-control: tests/audio-drop.mm tests/track-history.mm tests/automation-control.mm tests/recording-control.mm tests/warp-control.mm
 
 build/live-%: tests/%.mm $(HOST_SOURCES) $(LIVE_LIB)
 	@mkdir -p build
@@ -54,7 +54,7 @@ build/sample-file-test: tests/sample-file.mm $(HOST_SOURCES) $(LIVE_LIB) Makefil
 	@mkdir -p build
 	$(CXX) $(FLAGS) $< $(CONTROLS) $(LIVE_LIB) -o $@
 
-build/benchmark build/lane-redraw build/desktop-clicks: build/%: tests/%.mm $(HOST_SOURCES) $(LIVE_LIB) Makefile
+build/benchmark build/lane-redraw build/desktop-clicks build/arrangement-edits: build/%: tests/%.mm $(HOST_SOURCES) $(LIVE_LIB) Makefile
 	@mkdir -p build
 	$(CXX) $(FLAGS) $< $(CONTROLS) $(LIVE_LIB) -o $@
 
@@ -139,7 +139,9 @@ thread-check: $(LIVE_LIB)
 	python3 tests/sanitizer.py thread
 .PHONY: sanitize undefined-check address-check thread-check
 
-.PHONY: benchmark
+.PHONY: benchmark benchmark-arrangement
+benchmark-arrangement: build/arrangement-edits
+	./build/arrangement-edits
 benchmark: $(BENCH)
 	./$(BENCH)
 

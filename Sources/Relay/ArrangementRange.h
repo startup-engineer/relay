@@ -22,13 +22,14 @@ struct Plan {
  NSDictionary<NSString*,NSArray*> *copies=nil;
 };
 
+using Slice=NSDictionary*(*)(NSDictionary*,bool,uint64_t,uint64_t,bool);
 namespace Detail {
 // Each lane is already sorted and non-overlapping. Reserve the entire target,
 // including rests. Insert all copies at one index without sorting or shifting
 // the original array once per clip. Frame arithmetic stays source-relative.
 struct Bounds {uint64_t start,end,destination,destinationEnd;};
 inline NSString *copyLane(NSArray *items,Bounds range,NSString *prefix,
-                          NSMutableDictionary *patch,NSMutableArray *ids,NSDictionary *clip=nil){
+                          NSMutableDictionary *patch,NSMutableArray *ids,NSDictionary *clip=nil,Slice slice=nullptr){
  const bool midi=clip!=nil;
  auto start=[&](NSDictionary *item){return [item[midi?@"startTick":@"startFrame"] unsignedLongLongValue];};
  auto end=[&](NSDictionary *item){
@@ -54,12 +55,14 @@ inline NSString *copyLane(NSArray *items,Bounds range,NSString *prefix,
   NSDictionary *item=items[i];
   uint64_t a=start(item),b=end(item);
   if(a>=range.end)break;
-  if(midi&&(a<range.start||b>range.end))return @"partial_midi";
+  bool partial=midi&&(a<range.start||b>range.end);
+  if(partial&&!slice)return @"partial_midi";
   uint64_t first=std::max(a,range.start),length=std::min(b,range.end)-first;
   uint64_t at=range.destination+(first-range.start);
   // Equal tick spans can differ by one frame at a fractional rate. Never
   // drop a source frame to force a copy into a shorter destination.
   if(at+length>range.destinationEnd)return @"audio_rounding_conflict";
+  if(partial)item=slice(item,false,first,first+length,false);
   NSMutableDictionary *copy=[item mutableCopy];
   copy[@"id"]=[prefix stringByAppendingFormat:@"-%lu",(unsigned long)copies.count];
   if(midi)copy[@"startTick"]=@(at);
@@ -89,7 +92,7 @@ inline NSString *copyLane(NSArray *items,Bounds range,NSString *prefix,
 }
 
 inline Plan duplicate(NSDictionary *document,NSArray<NSString*> *trackIDs,Range requested,
-                      unsigned gridTicks,NSUUID *operation,NSDictionary *sourceEndTicks=nil){
+                      unsigned gridTicks,NSUUID *operation,NSDictionary *sourceEndTicks=nil,Slice slice=nullptr){
  constexpr uint64_t lastTick=UINT32_MAX/BeatClock::bar*BeatClock::bar;
  auto fail=[](NSString *error,NSString *track=nil){return Plan{{},nil,error,track};};
  if(!operation||!trackIDs.count||trackIDs.count>32||gridTicks>16*BeatClock::bar||
@@ -134,7 +137,7 @@ inline Plan duplicate(NSDictionary *document,NSArray<NSString*> *trackIDs,Range 
   NSDictionary *clip=midiLaneForTrack(row);
   if(clip[@"placements"]){
    Detail::Bounds bounds{ticks.start,ticks.end,ticks.destination,ticks.destinationEnd()};
-   NSString *error=Detail::copyLane(clip[@"placements"],bounds,[prefix stringByAppendingString:@"-m"],patch,ids,clip);
+   NSString *error=Detail::copyLane(clip[@"placements"],bounds,[prefix stringByAppendingString:@"-m"],patch,ids,clip,slice);
    if(error)return fail(error,key);
   }
   if(patch.count){changes[key]=[patch copy];copies[key]=[ids copy];}

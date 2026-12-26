@@ -27,11 +27,7 @@ static NSMenu *createMenu(){
  return menu;
 }
 
-@interface ArrangementSurface:Canvas
-@end
-@implementation ArrangementSurface
--(NSMenu*)menuForEvent:(NSEvent*)event{return createMenu();}
-@end
+#include "AudioDrop.mm"
 
 static void showCreateActions(NSView *list){
  label(list,@"Create a track",NSMakeRect(30,19,500,36),24,Layout::graphite);

@@ -4,13 +4,14 @@ Run `./relay resources` or send `{"op":"resources"}` for a read-only snapshot. D
 
 ## Ownership
 
-The command counts each nonempty media allocation once, even when multiple tracks, recordings or edits retain it. Different allocations for the same path still count separately. Each field in `total` is the sum of the same field in three disjoint buckets.
+The command counts each nonempty media allocation once, even when multiple tracks, recordings or edits retain it. Different allocations for the same path still count separately. Each field in `total` is the sum of the same field in four disjoint buckets.
 
 | Bucket | Media counted |
 |---|---|
 | `live` | Current sampler primaries and region sources |
 | `pendingOnly` | Media retained by an uncommitted take outside the live graph |
-| `historyOnly` | Media retained solely by undo or redo |
+| `historyOnly` | Media retained by history outside the live graph and pending take |
+| `clipboardOnly` | Media retained only by the project clipboard |
 
 For example, deleting a track with a shared source moves only its private assets into `historyOnly`. Undo can move those back to `live` without increasing `total`. Read `undoArchiveBytes` and `redoArchiveBytes` separately for serialized history archives. Add these two fields to `total.memoryBudgetBytes` for the combined media and archive budget. The project’s existing `historyMediaBytes` includes shared assets and archives and would double-count them here.
 

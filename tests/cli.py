@@ -119,6 +119,10 @@ with tempfile.TemporaryDirectory() as tmp:
     brace = {"loopId": "L", "enabled": False, "startTick": 20, "endTick": 1920}
     check(["loop-set", "0001", json.dumps(brace)], [({"op": "loop-set", **rev, **brace}, rev)])
     token = {"selectionId": "S"}
+    point = dict(token, track="t", tick=960)
+    check(["selection-set", "0001", json.dumps(point)], [({"op": "selection-set", **rev, **point}, rev)])
+    transfer = dict(point, action="move")
+    check(["arrangement-edit", "0001", json.dumps(transfer)], [({"op": "arrangement-edit", **rev, **transfer}, rev)])
     check(["range-loop", "0001", json.dumps(dict(token, enabled=True))], [({"op": "range-loop", **rev, **token, "enabled": True}, rev)])
     check(["range-duplicate", "0001", json.dumps(token)], [({"op": "range-duplicate", **rev, **token}, rev)])
     check(["range-preview", "0001", json.dumps(token)], [({"op": "range-preview", **rev, **token}, rev)])
@@ -151,6 +155,8 @@ with tempfile.TemporaryDirectory() as tmp:
         (["project-open", "0001", "One.relayproject"], project),
         (["project-open", "--discard", "0001", "One.relayproject"], {**project, "discard": True}),
         (["region-warp", "abc", "0001", '{"region":"r","bars":4}'], {**track, "region":"r", "bars":4}),
+        (["regions-place-new", "0001", "second.wav", '{"startFrame":123}'],
+         {**rev, "path": str(home / "second.wav"), "startFrame": 123}),
         (["regions-place", "abc", "0001", "second.wav", '{"startFrame":123}'],
          {**track, "path": str(home / "second.wav"), "startFrame": 123}),
         (["regions-import", "0001", "arrangement.json"], {**rev, "path": str(home / "arrangement.json")}),

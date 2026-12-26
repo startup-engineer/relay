@@ -192,8 +192,10 @@ static void commitRegions(NSDictionary *header,NSDictionary *changes,HistoryEdit
 // A placement is an ordinary add with a prepared asset. Decoding never
 // touches the live graph. Intervening desktop edits invalidate the request.
 static void placeRegion(NSDictionary *q,MediaCompletion done,NSString *client=nil){
- unsigned i=trackIndex(q);
- require(engine.voices[i]->sampler!=nullptr,@"Regions require a sampler track");
+ bool create=[q[@"op"] isEqual:@"regions-place-new"];
+ if(create)require(!q[@"track"]&&engine.voices.size()<32,@"Insert a track within the 32-track limit");
+ unsigned i=create?0:trackIndex(q);
+ require(create||engine.voices[i]->sampler!=nullptr,@"Regions require a sampler track");
  NSString *path=textField(q,@"path");
  require(path.isAbsolutePath,@"Provide an absolute audio file path");
  NSDictionary *header=engine.project.arrangement;
@@ -203,7 +205,7 @@ static void placeRegion(NSDictionary *q,MediaCompletion done,NSString *client=ni
  require(integerIn(q[@"startFrame"],0,limit-1)&&integerIn(q[@"sourceOffsetFrames"]?:@0,0,hz*MediaLimits::arrangementSeconds)&&
          integerIn(q[@"lengthFrames"]?:@1,1,limit),@"Invalid placement coordinates");
  unsigned start=[q[@"startFrame"] unsignedIntValue],offset=[q[@"sourceOffsetFrames"] unsignedIntValue];
- NSDictionary *track=engine.project.tracks[i];
+ NSDictionary *track=create?nil:engine.project.tracks[i];
  unsigned end=limit;
  for(NSDictionary *region in track[@"regions"]){
   unsigned at=[region[@"startFrame"] unsignedIntValue];
@@ -224,11 +226,22 @@ static void placeRegion(NSDictionary *q,MediaCompletion done,NSString *client=ni
   unsigned frames=regionFrame(primary?:job.asset->sample.frames(),deviceRate,hz);
   require(offset<frames,@"Offset exceeds source audio");
   NSNumber *length=q[@"lengthFrames"]?:@(std::min(frames-offset,end-start));
-  NSMutableDictionary *edit=[@{@"action":@"add",@"track":q[@"track"],@"startFrame":@(start),
+  NSString *name=q[@"name"]?:path.lastPathComponent.stringByDeletingPathExtension;
+  NSMutableDictionary *row=create?arrangementTrackRow(false,name):nil;
+  NSMutableDictionary *edit=[@{@"action":@"add",@"track":create?row[@"id"]:q[@"track"],@"startFrame":@(start),
     @"sourceOffsetFrames":@(offset),@"lengthFrames":length,
-    @"name":q[@"name"]?:path.lastPathComponent.stringByDeletingPathExtension} mutableCopy];
+    @"name":name} mutableCopy];
   if(q[@"id"])edit[@"id"]=q[@"id"];
   if(job.asset)edit[@"source"]=path;
-  editRegions(@{@"op":@"regions-edit",@"edits":@[edit]},{client},job.asset?@{path:job.asset}:nil,linearArrangement(hz));
+  RegionSources *sources=job.asset?@{path:job.asset}:nil;
+  NSDictionary *clock=header?:linearArrangement(hz);
+  if(create){
+   NSMutableArray *regions=[NSMutableArray array];
+   applyRegionEdit(regions,edit,clock,engine.project.bpm,0);
+   row[@"regions"]=regions;
+   auto voice=engine.prepareTrack(row);
+   voice->regions=compileRegions(regions,clock,rate,0,sources);
+   insertProjectTrack(row,std::move(voice),{client},header?nil:clock);
+  }else editRegions(@{@"op":@"regions-edit",@"edits":@[edit]},{client},sources,clock);
  },done);
 }

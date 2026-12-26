@@ -389,6 +389,8 @@ sampler mapping and live MIDI routing, and adds one undoable edit. Re-read
 the project after completion. Missing files, overlaps, invalid offsets and
 stale revisions leave the arrangement untouched.
 
+`regions-place-new REVISION PATH PATCH` creates an audio track and places a file on it in a single undoable operation, like dropping a Finder file below the last track. Supply the same placement fields as `regions-place`, omitting `track`. The optional `name` sets both the track and clip name. Wait for the asynchronous receipt and read `selected` for the new track ID. Failure leaves no empty track or changed project clock.
+
 Projects store extra paths starting in version 4. Use `audio-add` then
 `regions-place` with an absolute path for files up to one hour. Version 8 stores only the audio clock in the arrangement header. Older projects and interchange files open with one authored pass. A previous loop end never prevents placing later material. The one-hour capacity is independent of the song length. Interchange stems
 over two minutes import as audio lanes. Playable sampler instruments stay

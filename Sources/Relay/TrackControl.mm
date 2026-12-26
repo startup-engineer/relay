@@ -1,6 +1,12 @@
 static unsigned trackIndex(NSDictionary *q);
 #include "TrackHistory.mm"
 
+static NSMutableDictionary *arrangementTrackRow(bool midi,NSString *name){
+ NSMutableDictionary *row=[[RelayProject newTrack:midi?@"relay:midi":audioLaneSource kind:midi?@"midi":@"sample"] mutableCopy];
+ row[@"name"]=name;row[@"gain"]=@1;
+ return row;
+}
+
 // Capture only fields this action owns. NSNull restores omitted legacy keys.
 static NSDictionary *inverseFields(unsigned i,NSDictionary *values){
  NSDictionary *row=engine.project.tracks[i];

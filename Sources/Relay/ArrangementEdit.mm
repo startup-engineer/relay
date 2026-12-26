@@ -197,7 +197,7 @@ static void place(Draft &draft,const Clipboard &data,unsigned row,uint64_t tick,
 static void execute(NSString *action,NSString *client=nil,NSDictionary *target=nil,std::optional<uint64_t> frame={}){
  expect(!fileOperationPending()&&!isRecording(),@"busy",@"Finish recording or loading first");
  Draft draft;
- auto originalRange=rangeSelection;
+ if([action isEqual:@"duplicate"]&&!target&&rangeSelection){duplicateSelection(client);return;}
  if([action isEqual:@"paste"]){
   auto point=target?:insertion;
   require(point,@"Choose a paste position");
@@ -223,7 +223,6 @@ static void execute(NSString *action,NSString *client=nil,NSDictionary *target=n
   auto data=collect(draft,move||erase||cut,split);
   if(copy){clipboard=std::move(data);return;}
   if(move||duplicate){
-   if(duplicate&&!target&&rangeSelection)require(data.end+data.end-data.first<=UINT32_MAX,@"Destination outside the arrangement");
    require(!move||target,@"Choose a move destination");
    place(draft,data,target?trackIndex(target):data.row,target?[target[@"tick"] unsignedIntValue]:data.end,move,frame);
   }
@@ -235,10 +234,7 @@ static void execute(NSString *action,NSString *client=nil,NSDictionary *target=n
   }
  }
  draft.commit(client);
- if(originalRange&&[action isEqual:@"duplicate"]&&!target){
-  uint64_t start=[originalRange[@"endTick"] unsignedLongLongValue];
-  rangeGesture(originalRange[@"tracks"],start,start+start-[originalRange[@"startTick"] unsignedLongLongValue],0);
- }else if(draft.result.count)selectClips(draft.result);
+ if(draft.result.count)selectClips(draft.result);
 }
 static NSDictionary *command(NSDictionary *q,NSString *client){
  checkFields(q,@[@"action",@"selectionId",@"clipboardId",@"tick"]);
