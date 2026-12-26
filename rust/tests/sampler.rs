@@ -156,7 +156,7 @@ fn native_sampler_parity() {
 
 #[test]
 #[cfg(target_os = "macos")]
-fn native_loop_wrap_pause_resume_and_rewind() {
+fn native_source_end_pause_resume_and_rewind() {
     let reference = common::reference("loop");
     let mut expected = reference.split_whitespace();
     let mut sampler = Sampler::new(
@@ -184,7 +184,7 @@ fn native_loop_wrap_pause_resume_and_rewind() {
             .render_track(&block, i != 5, &mut output, &[], false)
             .unwrap();
         assert_eq!(
-            sampler.loop_cursor(),
+            sampler.source_cursor(),
             expected.next().unwrap().parse::<usize>().unwrap()
         );
         for value in output.into_iter().flatten() {
@@ -195,7 +195,7 @@ fn native_loop_wrap_pause_resume_and_rewind() {
 }
 
 #[test]
-fn loop_and_live_hit_have_independent_lifetimes() {
+fn source_and_live_hit_have_independent_lifetimes() {
     let source = [[1., -1.]; 8];
     let mut sampler = Sampler::new(&source, SliceMap::divide(8, 48, 1).unwrap(), 0).unwrap();
     let (mut control, mut cursor) = relay_engine::transport();
@@ -220,14 +220,14 @@ fn loop_and_live_hit_have_independent_lifetimes() {
         .render_track(&cursor.advance(2, 0), true, &mut output, &[], true)
         .unwrap();
     assert_eq!(output, source[..2]);
-    assert_eq!(sampler.loop_cursor(), 2);
+    assert_eq!(sampler.source_cursor(), 2);
     control.stop();
     let state = sampler
         .render_track(&cursor.advance(2, 0), true, &mut output, &[], true)
         .unwrap();
     assert_eq!(output, [[0.; 2]; 2]);
     assert_eq!(state, State::default());
-    assert_eq!(sampler.loop_cursor(), 0);
+    assert_eq!(sampler.source_cursor(), 0);
 }
 
 #[test]

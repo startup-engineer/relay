@@ -326,7 +326,7 @@ static void redrawTheme(NSView *view){
   if(v.isReturn||v.regions.active)return;
   applyMix(unsigned(b.tag),@{@"loopEnabled":@(!v.playing)},{});
   [scroll.rows[b.tag] syncMix];
-  activity.stringValue=v.playing?@"Full loop enabled":@"Full loop disabled   /   Keyboard chops remain active";
+  activity.stringValue=v.playing?@"Source enabled":@"Source disabled   /   Keyboard chops remain active";
  }
 }
 -(void)removeTrack:(id)sender{

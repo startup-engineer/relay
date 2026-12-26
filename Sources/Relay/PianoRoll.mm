@@ -30,7 +30,7 @@ inline void text(NSString *value,int left,int top,unsigned color){
  NSUInteger placementIndex;
  NSTextField *heading,*timeLabel,*pageLabel,*velocityLabel,*hint;
  NSPopUpButton *tempo,*bars,*snap;
- NSButton *enabled,*loop,*follow;
+ NSButton *enabled,*follow;
  NSSlider *velocity;
 }
 @property(nonatomic) double refreshHz;
@@ -42,7 +42,10 @@ static PianoRoll *roll;
 static RelayButton *editorSwitch,*samplerTab;
 static void prepareWarpTempo(unsigned bpm,NSString *client,MediaCompletion done);
 static bool needsWarpTempo(unsigned bpm){
- return bpm!=engine.project.bpm&&[engine.project.formatVersion intValue]>=7;
+ if(bpm==engine.project.bpm)return false;
+ for(NSDictionary *row in engine.project.tracks)
+  for(NSDictionary *region in row[@"regions"])if(region[@"warp"])return true;
+ return false;
 }
 static void changeTempo(unsigned bpm,HistoryEdit edit={}){
  unsigned previous=engine.transport.bpm();
@@ -71,7 +74,7 @@ static void changeTempo(unsigned bpm,HistoryEdit edit={}){
  m.target=self;m.action=action;[self addSubview:m];return m;
 }
 -(NSButton*)check:(NSString*)title at:(int)x{
- return toggleKey(self,title,NSMakeRect(x,5, [title isEqual:@"Loop"]?62:84,28),@selector(options:));
+ return toggleKey(self,title,NSMakeRect(x,5,84,28),@selector(options:));
 }
 -(instancetype)initWithFrame:(NSRect)frame {
  if(!(self=[super initWithFrame:frame]))return nil;
@@ -87,8 +90,8 @@ static void changeTempo(unsigned bpm,HistoryEdit edit={}){
  for(int i=1;i<=16;i++)[bars addItemWithTitle:[NSString stringWithFormat:@"%d bar%@",i,i==1?@"":@"s"]];
  snap=[self menuAt:365 width:112 action:@selector(redraw:)];
  [snap addItemsWithTitles:@[@"Grid  1/8",@"Grid  1/16",@"Grid  1/32"]];[snap selectItemAtIndex:1];
- enabled=[self check:@"Enabled" at:490];loop=[self check:@"Loop" at:580];
- follow=[self check:@"Follow" at:646];follow.action=@selector(tick:);follow.state=NSControlStateValueOn;
+ enabled=[self check:@"Enabled" at:490];
+ follow=[self check:@"Follow" at:580];follow.action=@selector(tick:);follow.state=NSControlStateValueOn;
  [self control:@"‹" x:742 y:4 width:44 action:@selector(page:)].tag=-1;
  pageLabel=label(self,@"",NSMakeRect(796,13,91,20),12,white);pageLabel.alignment=NSTextAlignmentCenter;
  [self control:@"›" x:878 y:4 width:44 action:@selector(page:)].tag=1;
@@ -133,8 +136,7 @@ static void changeTempo(unsigned bpm,HistoryEdit edit={}){
  heading.stringValue=v?(doc[@"name"]?:engine.project.tracks[engine.selected()][@"name"]):@"Select a track in Relay";
  [tempo selectItemAtIndex:engine.transport.bpm()-30];
  [bars selectItemAtIndex:[doc[@"bars"] intValue]-1];
- enabled.state=[doc[@"enabled"] boolValue];loop.state=[(lane?:doc)[@"loop"] boolValue];
- loop.toolTip=parts?@"Repeat the whole MIDI lane":@"Repeat clip";
+ enabled.state=[doc[@"enabled"] boolValue];
  page=std::min(page,[doc[@"bars"] intValue]-1);
  self.needsDisplay=YES;[self tick];
 }
@@ -153,9 +155,9 @@ static void changeTempo(unsigned bpm,HistoryEdit edit={}){
   lastRoot=v->slices.root;lastSlices=v->slices.count;self.needsDisplay=YES;
  }
  int count=[doc[@"bars"] intValue];
- if(loop.state)pos=fmod(pos,[(lane?:doc)[@"bars"] doubleValue]*Roll::bar);
  pos-=[doc[@"startTick"] doubleValue];
- if(pos<0||pos>=count*Roll::bar){moveLine(line,-1);return;}
+ if(pos<0||pos>=midiDurationTicks(doc)){moveLine(line,-1);return;}
+ pos=fmod(pos,count*Roll::bar);
  if(follow.state&&engine.transport.running()&&!dragging){
   int next=std::min(int(pos/Roll::bar),count-1);
   if(page!=next){page=next;self.needsDisplay=YES;}
@@ -181,8 +183,8 @@ static void changeTempo(unsigned bpm,HistoryEdit edit={}){
   if(lane[@"placements"]){
    NSMutableArray *parts=[lane[@"placements"] mutableCopy];
    parts[placementIndex]=value;
-   uint64_t end=[value[@"startTick"] unsignedLongLongValue]+[value[@"bars"] unsignedIntValue]*Roll::bar;
-   next=@{@"placements":parts,@"enabled":lane[@"enabled"],@"loop":@(loop.state==NSControlStateValueOn),
+   uint64_t end=[value[@"startTick"] unsignedLongLongValue]+midiDurationTicks(value);
+   next=@{@"placements":parts,@"enabled":lane[@"enabled"],@"loop":@NO,
           @"bars":@(std::max<uint64_t>([lane[@"bars"] unsignedIntValue],(end+Roll::bar-1)/Roll::bar))};
   }
   commitMidi(i,next,v->editingClip);
@@ -192,7 +194,7 @@ static void changeTempo(unsigned bpm,HistoryEdit edit={}){
 }
 -(void)options:(id)sender {
  NSMutableDictionary *m=[doc mutableCopy];m[@"bars"]=@(bars.indexOfSelectedItem+1);
- m[@"enabled"]=@(enabled.state==NSControlStateValueOn);if(!lane[@"placements"])m[@"loop"]=@(loop.state==NSControlStateValueOn);
+ m[@"enabled"]=@(enabled.state==NSControlStateValueOn);
  [self commit:[m copy] index:selection];
 }
 -(void)page:(NSButton*)b{

@@ -179,8 +179,8 @@ struct RenderBlock {
    }else if(timeline.running&&v.playing.load()){
     unsigned cursor=0;
     plan.read(n,[&](uint64_t frame,unsigned offset,unsigned count){
-     cursor=relay_loop(v.sample.pcm.data(),v.length(),frame,a+offset,b+offset,count);
-     if(frame+count==plan.end)cursor=unsigned(plan.start%v.length());
+     cursor=relay_source(v.sample.pcm.data(),v.length(),frame,a+offset,b+offset,count);
+     if(frame+count==plan.end)cursor=unsigned(std::min<uint64_t>(plan.start,v.length()));
     });
     v.position=2*cursor;
    }else if(idle&&v.chain.empty()){

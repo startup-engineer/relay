@@ -28,7 +28,7 @@ Audio replaces only the interval covered. The most recent pass at each point win
 3. Turn on **+** beside Record for **MIDI Arrangement Overdub**. You'll hear existing MIDI and earlier passes as you layer notes. Leave **+** off for **Replace**. Replace silences the armed sequence during recording and writes the last visit to each point, including rests. An entirely empty performance changes nothing.
 4. Press **F9** or click Record to start or join playback. The header shows the mode, pass and number of attacks. Press **F9** again to finish and keep playing, or pause or stop. Double-click the resulting clip to edit. Undo reverses one complete take across tracks.
 
-A repeating pattern changes everywhere it repeats. Align the recording range within one pattern cycle or use **Play MIDI Lane Once**. If placement fails, pause, move the playhead to free space and choose **At cursor** to lay out all passes in order. **Retry** uses the original position. **Discard** requires confirmation. Resolve the take before saving or closing.
+Recording into a repeated MIDI placement separates its passes into independent clips so only the recorded interval changes. If placement fails, pause, move the playhead to free space and choose **At cursor** to lay out all passes in order. **Retry** uses the original position. **Discard** requires confirmation. Resolve the take before saving or closing.
 
 Sustain extends recorded notes. Pitch bends, controller lanes and persistent take lanes remain future work. The [control API](CONTROL.md#midi-recording) can read the last committed performance pass by pass until another take replaces it or the project closes.
 
@@ -49,7 +49,7 @@ The app and its chooser are signed together. macOS may ask for Documents access 
 Double-click Relay.app in the checkout. Keep the bundle here so the local control client and app share .local/session. Pin the app to the Dock for quick access. Developers can build it with `make app` after closing Relay. The default app and CLI share one host lock. For parallel projects, see [named sessions](CONTROL.md#named-sessions).
 
 - Choose an installed AUv2 instrument and click **+ Instrument**. Open its editor from the track. Armed tracks monitor all connected MIDI sources. With no tracks armed, selecting an instrument or sampler routes MIDI to that instrument or its chops for audition. Panic releases notes and resets sustain. The counters show received note-on and note-off totals, including velocity-zero releases. Panic does not reset totals.
-- **+ Sample** loads up to two minutes of WAV, AIFF or CAF audio per track into memory. Click **Loop off** to enable the full loop and start playback. Play, Pause and Stop share a sample clock for all enabled loops. Stop rewinds and silences sample voices. Keyboard triggering works independently of transport. Full sample loops keep their recorded speed when BPM changes. Time warping is not yet available.
+- **+ Sample** loads up to two minutes of WAV, AIFF or CAF audio per track into memory. Click **Source off** to enable one pass of the full sample from arrangement zero and start transport. The source plays at its recorded speed, then falls silent. Use the transport loop brace for repeated listening. Keyboard triggering works independently.
 - Up to 32 tracks share a stereo output. Each has level, pan, mute and solo. The stereo Master meter shows the loudest pre-clamp sample per channel between updates and turns red at full scale. Keep levels low. Desktop capture writes the mixed output.
 - Press **Space** in the main window to play or pause. Press **Shift+Space** to resume from pause without changing the selected clip start. Holding Space toggles once. Text editing keeps normal keyboard input.
 - The **File** menu contains New (⌘N), Open (⌘O), Save (⌘S) and Save As (⇧⌘S).
@@ -70,33 +70,31 @@ Select a track and click **FX**, or choose **View → Devices** (⇧⌘D). **+ A
 
 ## Timeline and sequencer
 
-The timeline starts at eight bars. **Fit** shows one pass of the longest looping sample or populated sequencer clip. **−** and **+** zoom around the center. Pinch, Option-scroll, or drag down on the ruler to zoom into a particular time. Drag up to zoom out. The closest view spans one beat. Scroll horizontally over the tracks or drag the ruler to pan freely. Shift-scroll works with a mouse wheel. Select a clip to make Play and Space start at the beginning of the repeat you clicked, including after Pause or Stop. Selection alone leaves the current position and playback uninterrupted. Clicking a gap clears the clip start. A ruler click or `seek` overrides the clip start until you select again. Click the ruler to cue playback on a sixteenth, or Option-click for free placement. Press Space to play from the cue. During playback a click jumps immediately. Stop returns to zero. Double-click to center the new playhead position. Playback leaves your view in place, and vertical scrolling moves the tracks without a scrollbar. Navigation preserves playback, selection and project state. Continuous lanes show the entire clip duration including rests. Thin vertical seams mark repeats. An unsequenced sampler with its loop off shows a single labeled source preview. Full-file loops show stereo audio at the decoded duration and can drift against the beat grid when tempos differ. Sequenced chops show the triggered portion of each waveform. Instrument clips show MIDI notes. If both are active, each has its own strip. Track meters show post-fader stereo peaks. M and S control mute and solo.
+The timeline starts at eight bars. **Fit** shows the authored arrangement. **−** and **+** zoom around the center. Pinch, Option-scroll, or drag down on the ruler to zoom into a particular time. Drag up to zoom out. The closest view spans one beat. Scroll horizontally over the tracks or drag the ruler to pan freely. Shift-scroll works with a mouse wheel. Select a clip to make Play and Space start at the start of the selected clip, including after Pause or Stop. Selection alone leaves the current position and playback uninterrupted. Clicking a gap clears the clip start. A ruler click or `seek` overrides the clip start until you select again. Click the ruler to cue playback on a sixteenth, or Option-click for free placement. Press Space to play from the cue. During playback a click jumps immediately. Stop returns to zero. Double-click to center the new playhead position. Playback leaves your view in place, and vertical scrolling moves the tracks without a scrollbar. Navigation preserves playback, selection and project state. Continuous lanes show the entire clip duration including rests.  An unsequenced sampler with Source off shows a single labeled source preview. Full sources show stereo audio at the decoded duration and can drift against the beat grid when tempos differ. Sequenced chops show the triggered portion of each waveform. Instrument clips show MIDI notes. If both are active, each has its own strip. Track meters show post-fader stereo peaks. M and S control mute and solo.
 
 ### Select, duplicate and audition a section
 
 Drag from a gap or **Shift-drag** across clips to select time across tracks. The selection snaps to sixteenth notes. Hold **Option** during the drag for single-tick precision.
 
-- **⌘D** copies the section immediately after itself, including rests, and selects the copy. Use **⌘Z** once to undo the whole edit. Occupied destinations are protected. Audio can be trimmed at the selection boundaries. Select entire MIDI placements and stay within the first cycle of repeating lanes.
+- **⌘D** copies the section immediately after itself, including rests, and selects the copy. Use **⌘Z** once to undo the whole edit. Occupied destinations are protected. Audio can be trimmed at the selection boundaries. Select entire MIDI placements.
 - **⌘L** sets the loop brace to your selection. Press **Space** to play. With the same selection or no selection, **⌘L** toggles the brace. The **Loop** button always toggles the current brace independently of selection or playback.
 - Drag the brace above the ruler numbers to move it. Drag an end to resize it, or drag across a free part of the upper edge to define a new loop. Hold **Option** to bypass sixteenth-note snap. Orange means enabled. Gray keeps the bounds ready to reuse. Click below the brace to seek.
 - **Escape** clears the range and releases audition. The Edit menu exposes all three actions. See [multitrack time ranges](CONTROL.md#multitrack-time-ranges) for agent commands.
 
 ### Edit individual clips
 
-Audio regions can be moved, trimmed and split on the timeline. Select a track to edit below it. AU instruments show the piano roll directly. For a sampler choose **Sequencer**. Right-click the timeline to add independent MIDI clips, or choose **Arrange MIDI Clip** to place an existing pattern at the start. Drag a placement to move it (Option bypasses snapping), double-click to edit it and right-click to duplicate or delete. Conversion keeps the pattern’s loop setting. New lanes play once by default. Saving placements requires project format 4.
+Audio regions can be moved, trimmed and split on the timeline. Select a track to edit below it. AU instruments show the piano roll directly. For a sampler choose **Sequencer**. Right-click the timeline to add independent MIDI clips, or choose **Arrange MIDI Clip** to place an existing pattern at the start. Drag a placement to move it (Option bypasses snapping), double-click to edit it and right-click to duplicate or delete. Drag a placement’s right edge to trim or extend it. Extension repeats the source only up to that edge. Right-click **Reset MIDI Length** for a single source pass.
 
-In the piano roll, each placement has its own notes. Click to add a note, drag to move, drag the right edge to resize, or right-click to delete. The slider sets selected or new note velocity. Use the arrows to page by bar and − / + to shift pitch range. Follow tracks the playhead. Sampler rows show the currently mapped cut. Unmapped keys make no sound. Turn the full sample loop off to hear just the sequenced slices.
+In the piano roll, each placement has its own notes. Click to add a note, drag to move, drag the right edge to resize, or right-click to delete. The slider sets selected or new note velocity. Use the arrows to page by bar and − / + to shift pitch range. Follow tracks the playhead. Sampler rows show the currently mapped cut. Unmapped keys make no sound. Turn source playback off to hear just the sequenced slices.
 
 - Set 30–300 integer BPM in 4/4. A tempo change stops and rewinds the shared transport. The editor snaps to eighths, sixteenths or thirty-seconds. Clip storage uses 960 ticks per quarter. Bars and beats display from 1, ticks from 0.
-- A clip has 1–16 bars and up to 256 notes. Enabled controls clip playback separately from full audio loops. With Loop off, each clip plays once at its placement. A legacy clip starts at transport zero. Pause, replacement and stop release sequenced notes. Resume waits for the next onset. A sequenced sampler note ends at its gate or the slice end, whichever comes first. Choke still applies across the track. Live keyboard hits retain one-shot behavior.
+- A clip has 1–16 bars and up to 256 notes. Enabled controls clip playback separately from source playback. The bars selector sets the source length. A placement can be shorter or longer than that source. A legacy clip starts at transport zero. Pause, replacement and stop release sequenced notes. Resume waits for the next onset. A sequenced sampler note ends at its gate or the slice end, whichever comes first. Choke still applies across the track. Live keyboard hits retain one-shot behavior.
 - Sequenced AU input uses MIDI channel 16. Use an omni or channel 16 patch and avoid live input on that channel. Plugin handling of channels, pedals and release tails varies. The host schedules sample offsets but does not provide plugin tempo sync.
 - Save As writes version 7 for warped regions, version 6 for automation, version 5 for insert effects or returns, version 4 for MIDI placements or regions referencing additional files, version 3 for other arrangements with a shared audio loop and version 2 otherwise. Relay reads version 1 as 120 BPM with empty clips, since legacy projects have no stored tempo. Set the correct tempo before adding notes. Keep a version 1 copy for older builds.
 
 ### Audio regions
 
-Right-click a sample lane and choose **Convert to Audio Region**. The first
-conversion sets the shared loop to the sample length. Later conversions fit
-within that loop. Use **Fit** to fit the arrangement. Click a region to
+Right-click a sample lane and choose **Convert to Audio Region**. Use **Loop Clip** on a region, then extend its right edge to repeat its source inside the clip. Use **Fit** to fit the arrangement. Click a region to
 select it without changing MIDI focus. Drag its body to move it or an edge
 to trim. Double-click inside to split. Edits snap to sixteenths unless you
 hold Option. Right-click for duplicate into the next available gap, delete,
@@ -106,7 +104,7 @@ beyond the source are rejected.
 
 Right-click a gap and choose **Place Audio File Here…** to add another file
 to the same track. Relay uses as much of the file as fits before the next
-region or loop boundary. On a sampler lane, **Create Region from Audio File…**
+region or the one-hour capacity limit. On a sampler lane, **Create Region from Audio File…**
 starts at frame zero. Keyboard chops and the note clip still play the original
 sample. The new audio uses the same track mix and can be split or trimmed
 independently. Projects reference files by absolute path. Keep every source
@@ -127,7 +125,7 @@ reopening. Leave room for expansion as clips cannot overlap. See the
 [warp controls](CONTROL.md#audio-warping) for exact marker and tempo semantics.
 
 The arrangement repeats in elapsed time, independent of the 16-bar note limit. See [region control](CONTROL.md#audio-regions)
-for import, exact frame edits, loop length, selection and readback.
+for import, exact frame edits, selection and readback.
 
 Rebuild with `make app` after closing the old desktop, then reopen Relay.
 For offline acceptance, set `RELAY_REGIONS_FIXTURE` to the absolute path of
@@ -139,7 +137,7 @@ the synthetic schedule, interaction and control tests still run.
 
 Use the active desktop session. Run `./relay tracks` to find stable IDs. `./relay clip TRACK` returns the clip, a revision token, trigger count, sampler mapping and loop status. `./relay clip-set TRACK REVISION FILE` takes the clip object alone as JSON, or use a dash for stdin. `./relay clip-double TRACK REVISION` appends one copy in place. Read back after edits. A stale revision fails, including after reopening a project. Review the newest clip before merging. Commands do not save to disk.
 
-The clip object has integer bars, boolean enabled and loop, and a notes array. Each note has integer tick (zero-based start), duration (positive ticks), key (0–127) and velocity (1–127). Same-key overlaps and notes extending beyond the clip are rejected. `./relay tempo BPM`, `./relay play`, `./relay pause` and `./relay stop` use the same transport as the editor. Status includes bar, beat, tick and BPM. Transport changes reach audio at the next callback.
+The clip object has integer bars, boolean enabled, loop set to false, and a notes array. Each note has integer tick (zero-based start), duration (positive ticks), key (0–127) and velocity (1–127). Same-key overlaps and notes extending beyond the clip are rejected. `./relay tempo BPM`, `./relay play`, `./relay pause` and `./relay stop` use the same transport as the editor. Status includes bar, beat, tick and BPM. Transport changes reach audio at the next callback.
 
 Clip compilation, sorting and validation happen on the control thread. The renderer exchanges preallocated snapshots at block boundaries, rounds absolute ticks to frames, and merges scheduled events with live MIDI per destination. Tests exercise timing, publication, silent sample gates, document migration, editor geometry and command conflicts. Offline plugin state probes do not establish audible sequencer playback or hardware latency.
 
@@ -218,9 +216,9 @@ The default output buffer measured 512 frames, about 11.6 ms of scheduling lookb
 
 Load a sample, select its track and choose **4**, **8**, **16** or **32** to divide the entire file equally. Reset restores a single region. Option-click inside the large waveform to split, drag a marker to move it, or right-click a marker to merge. Click inside a region to audition. Sampler Undo is available when the latest shared action belongs to that sampler.
 
-The first key defaults to MIDI 48 (C3 with middle C named C4). The following chromatic keys play successive chops. Press a key and click **Use last key** to remap, or choose the first key from the menu. Each velocity-sensitive trigger plays through to its end with short edge fades. Enable **Choke** in a sampler to have each mapped key or waveform audition replace its previous chop with a roughly 1 ms fade. This switch is saved per sampler and leaves full loops, other tracks and instruments alone. With Choke off (the default), up to 16 hits can overlap per track. Additional hits replace the oldest. Edits stop active hits on the affected track. Loop mode is independent and can layer full-file playback with keyboard hits.
+The first key defaults to MIDI 48 (C3 with middle C named C4). The following chromatic keys play successive chops. Press a key and click **Use last key** to remap, or choose the first key from the menu. Each velocity-sensitive trigger plays through to its end with short edge fades. Enable **Choke** in a sampler to have each mapped key or waveform audition replace its previous chop with a roughly 1 ms fade. This switch is saved per sampler and leaves full loops, other tracks and instruments alone. With Choke off (the default), up to 16 hits can overlap per track. Additional hits replace the oldest. Edits stop active hits on the affected track. Source playback is independent and can layer full-file playback with keyboard hits.
 
-Projects store normalized boundaries, first key and the loop switch. Older samples open as a single chop. Keep source files in place. The transport starts stopped on reopen. For a local WAV acceptance test, build with `make build/sample-file-test` and run `build/sample-file-test /path/to/sample.wav`. This checks saved and reopened slices without opening an output device. It requires at least 16 decoded frames.
+Projects store normalized boundaries, first key and the Source switch. Older samples open as a single chop. Keep source files in place. The transport starts stopped on reopen. For a local WAV acceptance test, build with `make build/sample-file-test` and run `build/sample-file-test /path/to/sample.wav`. This checks saved and reopened slices without opening an output device. It requires at least 16 decoded frames.
 
 ## Performance and observability
 

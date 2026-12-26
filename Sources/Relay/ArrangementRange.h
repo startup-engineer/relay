@@ -2,6 +2,8 @@
 #import <Foundation/Foundation.h>
 #include "BeatClock.h"
 #include "MediaLimits.h"
+#include "RegionWindow.h"
+#include "ClipDocument.h"
 #include <algorithm>
 
 // Pure preview over a committed, immutable RelayProject document. The caller
@@ -30,7 +32,7 @@ inline NSString *copyLane(NSArray *items,Bounds range,NSString *prefix,
  const bool midi=clip!=nil;
  auto start=[&](NSDictionary *item){return [item[midi?@"startTick":@"startFrame"] unsignedLongLongValue];};
  auto end=[&](NSDictionary *item){
-  return start(item)+(midi?[item[@"bars"] unsignedLongLongValue]*BeatClock::bar:
+  return start(item)+(midi?midiDurationTicks(item):
                            [item[@"lengthFrames"] unsignedLongLongValue]);
  };
  // Sparse selections can miss thousands of placements. Only changed lanes
@@ -64,7 +66,7 @@ inline NSString *copyLane(NSArray *items,Bounds range,NSString *prefix,
   else{
    copy[@"startFrame"]=@(at);
    copy[@"lengthFrames"]=@(length);
-   copy[@"sourceOffsetFrames"]=@([item[@"sourceOffsetFrames"] unsignedLongLongValue]+(first-a));
+   shiftRegionSource(copy,first-a);
   }
   [ids addObject:copy[@"id"]];
   [copies addObject:[copy copy]];
@@ -128,8 +130,6 @@ inline Plan duplicate(NSDictionary *document,NSArray<NSString*> *trackIDs,Range 
   NSDictionary *clip=row[@"clip"];
   if([clip[@"placements"] count]||[clip[@"notes"] count]){
    uint64_t length=[clip[@"bars"] unsignedLongLongValue]*BeatClock::bar;
-   if([clip[@"loop"] boolValue]&&std::max(ticks.end,ticks.destinationEnd())>length)
-    return fail(@"midi_loop_crossing",key);
    if(!clip[@"placements"]&&std::min(ticks.start,ticks.destination)<length)
     return fail(@"unplaced_midi",key);
    Detail::Bounds bounds{ticks.start,ticks.end,ticks.destination,ticks.destinationEnd()};

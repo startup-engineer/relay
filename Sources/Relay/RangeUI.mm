@@ -53,9 +53,9 @@ static void refreshRangeUI(){
   NSDictionary *clip=engine.project.tracks[_index][@"clip"];
   if((voice.regions.active||voice.playing)&&p.y<laneHeight(_index)){
    unsigned frame;int edge;
-   if(voice.playing||[self hitRegion:p frame:&frame edge:&edge])return NO;
+   if(hitsSource(voice,_first+p.x*_duration/Layout::lane)||[self hitRegion:p frame:&frame edge:&edge])return NO;
   }else if([self midiPart:p]||(!clip[@"placements"]&&[clip[@"notes"] count]&&
-     ([clip[@"loop"] boolValue]||_first+p.x*_duration/Layout::lane<[clip[@"bars"] doubleValue]*BeatClock::bar)))return NO;
+     _first+p.x*_duration/Layout::lane<midiDurationTicks(clip)))return NO;
  }
  rangeDown=event;dragRevision=documentRevision;rangeToken=rangeSelection[@"selectionId"];
  auto x=[self convertPoint:event.locationInWindow fromView:nil].x;

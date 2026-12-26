@@ -18,33 +18,31 @@ static bool submitMidiEdit(NSDictionary *edit,uint64_t revision){
  NSDictionary *lane=engine.project.tracks[_index][@"clip"];
  NSArray *parts=lane[@"placements"];
  if(!parts.count)return nil;
- double period=[lane[@"bars"] doubleValue]*BeatClock::bar;
  double tick=[self midiTick:p];
- if([lane[@"loop"] boolValue])tick=fmod(tick,period);
  NSUInteger index=firstMidiPlacement(parts,tick);
  if(index>=parts.count||[parts[index][@"startTick"] doubleValue]>tick)return nil;
  return parts[index];
 }
--(void)selectMidi:(NSDictionary*)part at:(NSPoint)p{
+-(void)selectMidi:(NSDictionary*)part{
  selectRegion(nil);
  auto &track=*engine.voices[_index];
  track.editingClip=part[@"id"];
  [studio focusRow:_index];[roll bind];
  self.needsDisplay=YES;
  auto row=engine.project.tracks[_index];
- double period=[row[@"clip"][@"bars"] doubleValue]*BeatClock::bar;
- uint64_t repeat=uint64_t([self midiTick:p]/period);
- clipCue={ClipCue::Midi,row[@"id"],part[@"id"],repeat};
+ clipCue={ClipCue::Midi,row[@"id"],part[@"id"]};
 }
 -(BOOL)beginMidi:(NSEvent*)event{
  midiDrag=nil;midiDestination=nil;
  NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
  NSDictionary *part=[self midiPart:p];
  if(!part)return NO;
- [self selectMidi:part at:p];
+ [self selectMidi:part];
  if(event.clickCount==2){presentEditor(true);return YES;}
  midiDown=p.x;
- midiOrigin=clipCue.repeat*[engine.project.tracks[_index][@"clip"][@"bars"] doubleValue]*BeatClock::bar;
+ double end=[part[@"startTick"] doubleValue]+midiDurationTicks(part);
+ double scale=NSWidth(self.bounds)/_duration;
+ midiResize=(end-[self midiTick:p])*scale<std::min(6.,midiDurationTicks(part)*scale*.25);
  midiDrag=part;dragRevision=documentRevision;
  return YES;
 }
@@ -52,41 +50,41 @@ static bool submitMidiEdit(NSDictionary *edit,uint64_t revision){
  double dx=[self convertPoint:event.locationInWindow fromView:nil].x-midiDown;
  if(!midiDestination&&fabs(dx)<2)return;
  ruler.following=NO;
- double dest=[midiDrag[@"startTick"] doubleValue]+dx*_duration/NSWidth(self.bounds);
+ double start=[midiDrag[@"startTick"] doubleValue];
+ double dest=start+dx*_duration/NSWidth(self.bounds)+(midiResize?midiDurationTicks(midiDrag):0);
  unsigned grid=event.modifierFlags&NSEventModifierFlagOption?1:240;
- midiDestination=@(BeatClock::snap(std::llround(std::max(0.,dest)),grid));
+ auto tick=BeatClock::snap(std::llround(std::max(0.,dest)),grid);
+ midiDestination=midiResize?@(std::max(1.,tick-start)):@(tick);
  self.needsDisplay=YES;
 }
 -(void)finishMidi{
- if(midiDestination&&![midiDestination isEqual:midiDrag[@"startTick"]]&&_index<engine.voices.size())
-  submitMidiEdit(@{@"track":engine.project.tracks[_index][@"id"],@"action":@"move",
-                   @"id":midiDrag[@"id"],@"startTick":midiDestination},dragRevision);
+ if(midiDestination&&_index<engine.voices.size()){
+  NSString *track=engine.project.tracks[_index][@"id"];
+  if(midiResize){
+   if(midiDestination.unsignedLongLongValue!=midiDurationTicks(midiDrag))
+    submitMidiEdit(@{@"track":track,@"action":@"update",@"id":midiDrag[@"id"],@"durationTicks":midiDestination},dragRevision);
+  }else if(![midiDestination isEqual:midiDrag[@"startTick"]])
+   submitMidiEdit(@{@"track":track,@"action":@"move",@"id":midiDrag[@"id"],@"startTick":midiDestination},dragRevision);
+ }
  midiDrag=nil;midiDestination=nil;self.needsDisplay=YES;
 }
 -(void)drawMidiSelection{
  if(_index>=engine.voices.size()||engine.selected()!=_index)return;
- NSDictionary *lane=engine.project.tracks[_index][@"clip"];
  NSDictionary *active=[roll boundPlacement];
  if(!active)return;
  NSRect band=[self midiBand];
  double scale=NSWidth(band)/_duration;
- double width=scale*[active[@"bars"] doubleValue]*BeatClock::bar;
+ double width=scale*(midiDestination&&midiResize?midiDestination.doubleValue:midiDurationTicks(active));
  if(width<2)return;
- auto outline=[&](double start,unsigned color){
-  [ink(color)setFill];
-  NSFrameRectWithWidth(NSMakeRect((start-_first)*scale,NSMinY(band),width,NSHeight(band)),.8);
- };
- if(midiDestination){outline(midiOrigin+midiDestination.doubleValue,RelayStyle::Accent);return;}
- Timeline page{_first,_duration};
- page.cycles([lane[@"bars"] doubleValue]*BeatClock::bar,[lane[@"loop"] boolValue],[&](double origin){
-  outline(origin+[active[@"startTick"] doubleValue],Layout::graphite);
- });
+ double start=midiDestination&&!midiResize?midiDestination.doubleValue:[active[@"startTick"] doubleValue];
+ [ink(midiDestination?RelayStyle::Accent:Layout::graphite)setFill];
+ NSFrameRectWithWidth(NSMakeRect((start-_first)*scale,NSMinY(band),width,NSHeight(band)),.8);
 }
 -(void)addMidiActions:(NSMenu*)menu at:(NSPoint)point{
  NSDictionary *t=engine.project.tracks[_index],*lane=t[@"clip"];
  NSDictionary *part=[self midiPart:point];
  NSArray *parts=lane[@"placements"];
- if(part)[self selectMidi:part at:point];
+ if(part)[self selectMidi:part];
  [menu addItem:NSMenuItem.separatorItem];
  auto item=[&](NSString *title,NSDictionary *values){
   NSMutableDictionary *edit=[values mutableCopy];edit[@"track"]=t[@"id"];
@@ -97,24 +95,23 @@ static bool submitMidiEdit(NSDictionary *edit,uint64_t revision){
   item(@"Arrange MIDI Clip",@{@"action":@"arrange"});return;
  }
  if(part){
-  uint64_t length=[part[@"bars"] unsignedIntValue]*BeatClock::bar;
+  uint64_t length=midiDurationTicks(part);
+  item(@"Repeat MIDI Source Once More",@{@"action":@"update",@"id":part[@"id"],
+                                         @"durationTicks":@(length+[part[@"bars"] unsignedIntValue]*BeatClock::bar)});
+  if(part[@"durationTicks"])
+   item(@"Reset MIDI Length",@{@"action":@"update",@"id":part[@"id"],@"durationTicks":NSNull.null});
   uint64_t next=[part[@"startTick"] unsignedLongLongValue]+length;
   for(NSUInteger i=firstMidiPlacement(parts,next);i<parts.count;i++){
    NSDictionary *p=parts[i];
    uint64_t start=[p[@"startTick"] unsignedLongLongValue];
    if(start>=next+length)break;
-   next=start+[p[@"bars"] unsignedIntValue]*BeatClock::bar;
+   next=start+midiDurationTicks(p);
   }
   item(@"Duplicate MIDI Clip",@{@"action":@"duplicate",@"id":part[@"id"],@"startTick":@(next)});
   item(@"Delete MIDI Clip",@{@"action":@"delete",@"id":part[@"id"]});
  }else{
   double tick=[self midiTick:point];
-  if(parts&&[lane[@"loop"] boolValue])tick=fmod(tick,[lane[@"bars"] doubleValue]*BeatClock::bar);
   item(@"New MIDI Clip Here",@{@"action":@"add",@"startTick":@(BeatClock::snap(std::llround(tick),240))});
- }
- if(parts){
-  auto repeat=[lane[@"loop"] boolValue];
-  item(repeat?@"Play MIDI Lane Once":@"Loop MIDI Lane",@{@"action":@"lane",@"loop":@(!repeat)});
  }
 }
 -(void)midiAction:(NSMenuItem*)sender{
@@ -122,6 +119,6 @@ static bool submitMidiEdit(NSDictionary *edit,uint64_t revision){
  NSDictionary *edit=q[@"edit"];
  if(!submitMidiEdit(edit,[q[@"revision"] unsignedLongLongValue]))return;
  if([@[@"add",@"duplicate",@"arrange"] containsObject:edit[@"action"]])
-  clipCue={ClipCue::Midi,edit[@"track"],engine.voices[_index]->editingClip,0};
+  clipCue={ClipCue::Midi,edit[@"track"],engine.voices[_index]->editingClip};
 }
 @end

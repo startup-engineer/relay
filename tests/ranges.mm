@@ -106,13 +106,13 @@ static void bounds(){
  puts("PASS: absolute rounding, fractional overrun, reserved rests, invalid ranges, stable track lookup and loops");
 }
 static void placements(){
- auto loop=doc(@[track(@"a",nil,lane(@[part(@"late",bar)],2,true))]);
+ auto loop=doc(@[track(@"a",nil,lane(@[part(@"late",bar)],2))]);
  auto back=duplicate(loop,@[@"a"],{bar,2*bar,0},0,operation);
  NSDictionary *clip=back.changes[@"a"][@"clip"];
- assert([clip[@"loop"] boolValue]&&[clip[@"bars"] intValue]==2&&[clip[@"placements"] count]==2);
+ assert(![clip[@"loop"] boolValue]&&[clip[@"bars"] intValue]==2&&[clip[@"placements"] count]==2);
  assert([clip[@"placements"][0][@"startTick"] intValue]==0&&[clip[@"placements"][1][@"id"] isEqual:@"late"]);
- reject(loop,{bar,2*bar,2*bar},@"midi_loop_crossing");
- reject(loop,{2*bar,3*bar,0},@"midi_loop_crossing");
+ assert(!duplicate(loop,@[@"a"],{bar,2*bar,2*bar},0,operation).error);
+ reject(loop,{2*bar,3*bar,0},@"empty_range");
  reject(loop,{bar+1,2*bar,0},@"partial_midi");
  reject(loop,{bar,2*bar-1,0},@"partial_midi");
  reject(loop,{0,bar,bar},@"midi_collision");

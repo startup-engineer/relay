@@ -58,7 +58,7 @@ fn compare(backend: &str, data: &[u8]) {
             mute: pipe.flag(),
             solo: pipe.flag(),
         };
-        let full_loop = pipe.flag();
+        let source_enabled = pipe.flag();
         let choke = pipe.flag();
         let bars = pipe.word() as u8;
         let looping = pipe.flag();
@@ -72,14 +72,14 @@ fn compare(backend: &str, data: &[u8]) {
             })
             .collect();
         let clip = Clip::compile(bars, looping, enabled, &notes).unwrap();
-        settings.push((map, channel, full_loop, choke, clip));
+        settings.push((map, channel, source_enabled, choke, clip));
     }
     let (mut control, mut graph) = Session::new(rate.into(), Mixer::default()).unwrap();
     assert!(control.set_tempo(bpm as u16));
-    for (source, (map, channel, full_loop, choke, clip)) in sources.iter().zip(settings) {
+    for (source, (map, channel, source_enabled, choke, clip)) in sources.iter().zip(settings) {
         let mut track = Track::new(Sampler::new(source, map, (rate / 1000) as u16).unwrap());
         track.channel = channel;
-        track.full_loop = full_loop;
+        track.source_enabled = source_enabled;
         track.choke = choke;
         graph.add(track, clip).unwrap();
     }

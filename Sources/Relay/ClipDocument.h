@@ -14,6 +14,8 @@ static bool clipFlag(id x){
 // schedule uses absolute ticks. Non-overlap and the per-clip density bound
 // keep the maximum event count per audio block independent of song length.
 static constexpr unsigned maxLaneBars=UINT32_MAX/BeatClock::bar;
+// One hour at the maximum tempo, independent of sparse placement offsets.
+static constexpr unsigned maxSourcePasses=4500;
 static bool appendNotes(NSDictionary *part,unsigned start,Clip &clip){
  if(!integerIn(part[@"bars"],1,16)||!clipFlag(part[@"enabled"]))return false;
  unsigned length=[part[@"bars"] unsignedIntValue]*BeatClock::bar;
@@ -28,12 +30,34 @@ static bool appendNotes(NSDictionary *part,unsigned start,Clip &clip){
  }
  return true;
 }
+static inline unsigned midiDurationTicks(NSDictionary *part){
+ return part[@"durationTicks"]?[part[@"durationTicks"] unsignedIntValue]:[part[@"bars"] unsignedIntValue]*BeatClock::bar;
+}
+static bool placeNotes(NSDictionary *part,unsigned start,unsigned duration,Clip &clip){
+ unsigned period=[part[@"bars"] unsignedIntValue]*BeatClock::bar;
+ bool enabled=[part[@"enabled"] isEqual:@YES];
+ if(enabled&&duration==period)return appendNotes(part,start,clip);
+ Clip source;source.length=period;
+ if(!appendNotes(part,0,source))return false;
+ if(!enabled)return source.compile();
+ if(!source.size)return true;
+ // Reject unbounded expansion before allocating the projected notes.
+ constexpr unsigned maxProjected=maxSourcePasses*Clip::limit;
+ uint64_t reserve=((uint64_t(duration)+period-1)/period)*source.size;
+ if(clip.size+reserve>maxProjected)return false;
+ clip.notes.resize(clip.size+reserve);
+ size_t n=relay_clip_place(source.notes.data(),source.size,period/BeatClock::bar,start,duration,
+                          clip.notes.data()+clip.size,reserve);
+ if(n>reserve)return false;
+ clip.size+=unsigned(n);clip.notes.resize(clip.size);
+ return true;
+}
 static bool decodeClip(NSDictionary *doc,Clip &clip,bool compile=true){
- if(![doc isKindOfClass:NSDictionary.class]||!clipFlag(doc[@"enabled"])||!clipFlag(doc[@"loop"]))return false;
+ if(![doc isKindOfClass:NSDictionary.class]||!clipFlag(doc[@"enabled"])||!clipFlag(doc[@"loop"])||[doc[@"loop"] boolValue]||doc[@"durationTicks"])return false;
  NSArray *parts=doc[@"placements"];
  if(!integerIn(doc[@"bars"],1,parts?maxLaneBars:16))return false;
  clip.length=[doc[@"bars"] unsignedIntValue]*BeatClock::bar;
- clip.enabled=[doc[@"enabled"] boolValue];clip.loop=[doc[@"loop"] boolValue];
+ clip.enabled=[doc[@"enabled"] boolValue];clip.loop=false;
  if(!parts)return appendNotes(doc,0,clip)&&(!compile||clip.compile());
  if(doc[@"notes"]||![parts isKindOfClass:NSArray.class]||!parts.count)return false;
  NSMutableSet *ids=[NSMutableSet set];
@@ -44,17 +68,15 @@ static bool decodeClip(NSDictionary *doc,Clip &clip,bool compile=true){
      ![part[@"name"] isKindOfClass:NSString.class]||![part[@"name"] length]||
      !integerIn(part[@"startTick"],end,clip.length-1)||!integerIn(part[@"bars"],1,16))return false;
   [ids addObject:part[@"id"]];
-  unsigned start=[part[@"startTick"] unsignedIntValue],length=[part[@"bars"] unsignedIntValue]*BeatClock::bar;
-  if(length>clip.length-start)return false;
+  unsigned start=[part[@"startTick"] unsignedIntValue];
+  if(part[@"durationTicks"]&&!integerIn(part[@"durationTicks"],1,std::min(clip.length-start,maxSourcePasses*BeatClock::bar)))return false;
+  unsigned length=midiDurationTicks(part);
+  if(length>clip.length-start||!placeNotes(part,start,length,clip))return false;
   end=start+length;
-  if([part[@"enabled"] isEqual:@NO]){
-   Clip silent;silent.length=length;
-   if(!appendNotes(part,0,silent)||!silent.compile())return false;
-  }else if(!appendNotes(part,start,clip))return false;
  }
  return !compile||clip.compile();
 }
 static inline bool hasMidi(NSDictionary *doc){return [doc[@"placements"] count]||[doc[@"notes"] count];}
 static inline NSDictionary *emptyClip(){
- return @{@"bars":@1,@"enabled":@YES,@"loop":@YES,@"notes":@[]};
+ return @{@"bars":@1,@"enabled":@YES,@"loop":@NO,@"notes":@[]};
 }

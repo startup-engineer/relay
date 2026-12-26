@@ -9,7 +9,7 @@ static unsigned snapFrame(unsigned f,unsigned grid,NSDictionary *header,unsigned
 static void applyRegionEdit(NSMutableArray *rows,NSDictionary *edit,NSDictionary *header,unsigned bpm,unsigned grid){
  NSString *action=textField(edit,@"action");
  NSDictionary *fields=@{@"add":@[@"source",@"id",@"name",@"startFrame",@"sourceOffsetFrames",@"lengthFrames"],
-  @"move":@[@"startFrame"],@"duplicate":@[@"startFrame",@"id"],@"split":@[@"atFrame",@"id"],
+  @"repeat":@[@"enabled",@"lengthFrames"],@"move":@[@"startFrame"],@"duplicate":@[@"startFrame",@"id"],@"split":@[@"atFrame",@"id"],
   @"trim":@[@"startFrame",@"endFrame"],@"rename":@[@"name"],@"delete":@[]};
  require(fields[action],@"Unknown region action");
  bool add=[action isEqual:@"add"];
@@ -40,13 +40,25 @@ static void applyRegionEdit(NSMutableArray *rows,NSDictionary *edit,NSDictionary
    long long at=frame(@"atFrame");
    require(a<at&&at<b,@"Split inside a region");
    NSMutableDictionary *left=[rows[i] mutableCopy];left[@"lengthFrames"]=@(at-a);rows[i]=left;
-   r[@"startFrame"]=@(at);r[@"lengthFrames"]=@(b-at);r[@"sourceOffsetFrames"]=@(offset+at-a);
+   r[@"startFrame"]=@(at);r[@"lengthFrames"]=@(b-at);shiftRegionSource(r,at-a);
   }else if([action isEqual:@"trim"]){
    require(edit[@"startFrame"]||edit[@"endFrame"],@"Provide a trim edge");
    long long start=edit[@"startFrame"]?frame(@"startFrame"):a;
    long long end=edit[@"endFrame"]?frame(@"endFrame"):b;
-   require(start<end&&offset+start>=a,@"Trim exceeds source or crosses opposite edge");
-   r[@"startFrame"]=@(start);r[@"sourceOffsetFrames"]=@(offset+start-a);r[@"lengthFrames"]=@(end-start);
+   require(start<end&&(r[@"repeatFrames"]||offset+start>=a),@"Trim exceeds source or crosses opposite edge");
+   r[@"startFrame"]=@(start);shiftRegionSource(r,start-a);r[@"lengthFrames"]=@(end-start);
+  }else if([action isEqual:@"repeat"]){
+   require(clipFlag(edit[@"enabled"]),@"Expected boolean enabled");
+   if([edit[@"enabled"] boolValue]){
+    if(!r[@"repeatFrames"])r[@"repeatFrames"]=r[@"lengthFrames"];
+    if(edit[@"lengthFrames"])r[@"lengthFrames"]=edit[@"lengthFrames"];
+   }else{
+    require(r[@"repeatFrames"]&&!edit[@"lengthFrames"],@"Choose an active repeat");
+    unsigned phase=[r[@"phaseFrames"] unsignedIntValue];
+    r[@"sourceOffsetFrames"]=@(offset+phase);
+    r[@"lengthFrames"]=@(std::min([r[@"lengthFrames"] unsignedIntValue],[r[@"repeatFrames"] unsignedIntValue]-phase));
+    [r removeObjectForKey:@"repeatFrames"];[r removeObjectForKey:@"phaseFrames"];
+   }
   }else if([action isEqual:@"rename"])r[@"name"]=textField(edit,@"name");
   else r[@"startFrame"]=@(frame(@"startFrame"));
  }

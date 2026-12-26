@@ -1,4 +1,4 @@
-//! Full-loop and one-shot playback of borrowed, decoded stereo samples.
+//! Finite source and one-shot playback of borrowed, decoded stereo samples.
 use crate::{clip::Event, Block};
 
 pub const MAX_SLICES: usize = 32;
@@ -177,7 +177,7 @@ impl Playback {
 }
 
 pub struct Sampler<'a> {
-    loop_cursor: usize,
+    source_cursor: usize,
     source: &'a [[f32; 2]],
     map: SliceMap,
     fade: usize,
@@ -197,7 +197,7 @@ impl<'a> Sampler<'a> {
                 ..Playback::default()
             },
             fade: fade.into(),
-            loop_cursor: 0,
+            source_cursor: 0,
         })
     }
 
@@ -224,9 +224,9 @@ impl<'a> Sampler<'a> {
         self.voices().render(output, hits, choke)
     }
 
-    /// Next source frame of the full loop. Pause retains it, rewind resets it.
-    pub fn loop_cursor(&self) -> usize {
-        self.loop_cursor
+    /// Next source frame of the finite source. Pause retains it, rewind resets it.
+    pub fn source_cursor(&self) -> usize {
+        self.source_cursor
     }
 
     /// Fill one track's scratch buffer from transport time, then overlay hits.
@@ -234,20 +234,20 @@ impl<'a> Sampler<'a> {
     pub fn render_track(
         &mut self,
         block: &Block,
-        loop_enabled: bool,
+        source_enabled: bool,
         output: &mut [[f32; 2]],
         hits: &[Hit],
         choke: bool,
     ) -> Result<State, Error> {
         Self::validate(output.len(), hits)?;
-        Ok(self.render_prepared(&(*block).into(), loop_enabled, output, hits, choke))
+        Ok(self.render_prepared(&(*block).into(), source_enabled, output, hits, choke))
     }
 
     // Either validated as one complete batch, or merged in offset order by Session.
     pub(crate) fn render_prepared(
         &mut self,
         plan: &crate::Plan,
-        loop_enabled: bool,
+        source_enabled: bool,
         output: &mut [[f32; 2]],
         hits: &[Hit],
         choke: bool,
@@ -256,36 +256,33 @@ impl<'a> Sampler<'a> {
         let block = &plan.block;
         if block.rewind {
             self.playback.voices.fill(Voice::default());
-            self.loop_cursor = 0;
+            self.source_cursor = 0;
         }
-        if block.running && loop_enabled {
-            // Source cannot be empty because the validated map has a nonempty slice.
-            let mut position = (block.start % self.source.len() as u64) as usize;
-            let mut until_wrap = plan
-                .window
-                .end
-                .checked_sub(block.start)
-                .filter(|&n| n > 0)
-                .unwrap_or(u64::MAX);
+        if block.running && source_enabled {
+            let mut frame = block.start;
             let mut remaining = &mut output[..];
             while !remaining.is_empty() {
-                let count = remaining
-                    .len()
-                    .min(self.source.len() - position)
-                    .min(until_wrap as usize);
+                let to_boundary = plan
+                    .window
+                    .end
+                    .checked_sub(frame)
+                    .filter(|n| *n > 0)
+                    .unwrap_or(u64::MAX);
+                let count = remaining.len().min(to_boundary as usize);
                 let (dst, rest) = remaining.split_at_mut(count);
-                dst.copy_from_slice(&self.source[position..position + count]);
+                let offset = frame.min(self.source.len() as u64) as usize;
+                let available = count.min(self.source.len() - offset);
+                dst[..available].copy_from_slice(&self.source[offset..offset + available]);
+                dst[available..].fill([0.; 2]);
                 remaining = rest;
-                position += count;
-                until_wrap -= count as u64;
-                if until_wrap == 0 {
-                    position = (plan.window.start % self.source.len() as u64) as usize;
-                    until_wrap = plan.window.end - plan.window.start;
-                } else if position == self.source.len() {
-                    position = 0;
-                }
+                frame = if count as u64 == to_boundary {
+                    plan.window.start
+                } else {
+                    frame.saturating_add(count as u64)
+                };
             }
-            self.loop_cursor = position;
+            let position = frame.min(self.source.len() as u64) as usize;
+            self.source_cursor = position;
         } else {
             output.fill([0.; 2]);
         }

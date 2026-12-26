@@ -20,13 +20,13 @@ fn compare_native_mix_and_meter_drain() {
         .split_whitespace()
         .map(|s| s.parse::<f32>().unwrap());
     let mut mixer = Mixer::default();
-    let mut tracks: [Track; TRACKS] =
-        std::array::from_fn(|_| track(&[[-1., 0.], [0., 0.5], [1., 1.]]));
+    let source = [[-1., 0.], [0., 0.5], [1., 1.]].repeat(19);
+    let mut tracks: [Track; TRACKS] = std::array::from_fn(|_| track(&source));
     let (mut control, mut cursor) = transport();
     control.play();
     for b in 0..8 {
         for (i, track) in tracks.iter_mut().enumerate() {
-            track.full_loop = true;
+            track.source_enabled = true;
             track.channel = Channel {
                 gain: (i % 5) as f32 / 4.,
                 pan: ((i % 9) as f32 - 4.) / 4.,
@@ -149,7 +149,7 @@ fn track_and_master_meters_drain_independently_across_threads() {
         .unwrap(),
     );
     let mut tracks = [track];
-    tracks[0].full_loop = true;
+    tracks[0].source_enabled = true;
     tracks[0].channel.gain = 1.;
     tracks[0].channel.pan = 0.25;
     let (mut control, mut cursor) = transport();

@@ -139,7 +139,7 @@ Prefix each entry with `./relay`. TRACK is an ID, REV a project revision, CLIP_R
 | track-move TRACK REV INDEX | track, revision, index | Move to zero-based final position, retaining object identity and selection |
 | send-set TRACK REV JSON | track, revision, target, gain | Set a post-fader send to a return. Zero removes this send. |
 | track-arm TRACK REV JSON | track, revision, armed, optional additive | Arm and focus one MIDI destination. Use `{"armed":true,"additive":true}` to keep other tracks armed. Disarm with `{"armed":false}`. |
-| track-mix TRACK REV JSON | track, revision and patch fields | Set one or more of gain (linear 0–1), pan (−1–1), mute, solo and loop (booleans). Enabling a sampler loop starts transport |
+| track-mix TRACK REV JSON | track, revision and patch fields | Set one or more of gain (linear 0–1), pan (−1–1), mute, solo and loop (booleans). The legacy `loop` flag toggles one pass of the full sampler source from frame zero. Enabling it starts transport |
 | sampler-set TRACK REV JSON | track, revision and patch fields | Set cuts or divisions, rootKey and/or choke |
 | sampler-preview TRACK REV SLICE | track, revision, slice | Queue a zero-based slice audition. Rapid pending requests coalesce |
 | request JSON | complete request excluding key | Send raw JSON through the same client locking and error handling |
@@ -194,13 +194,13 @@ Use stable track IDs from `project` and absolute integer ticks (960 per quarter 
 
 Read the returned `rangeSelection.selectionId` after selecting. Preview, duplicate and clear compare both the document revision and this token because a gesture can replace the selection without editing the project. On conflict, read state again before deciding whether to retry.
 
-Duplication preserves gaps, trims intersecting audio to the selection and requires whole placed MIDI clips. The destination must be empty across the selected lanes, including gaps. Repeating lane boundaries and full-source loops cannot be crossed. One project undo reverses the entire copy. The selection itself remains independent of undo.
+Duplication preserves gaps, trims intersecting audio to the selection and requires whole placed MIDI clips. The destination must be empty across the selected lanes, including gaps. Convert full sources to regions first. One project undo reverses the entire copy. The selection itself remains independent of undo.
 
 The desktop transport owns a single loop brace shared by playback and recording. Read `loopBrace` in `range-state`, `status`, `project` or `ui state`. Its `id` changes on brace edits, independently of the project revision. `auditionLoop` is the active brace or null when disabled. Project open and New reset the brace to one disabled bar at zero. Stop, edits and selection changes preserve it. Tempo changes preserve the ticks unless the new loop would be shorter than 4096 output frames, in which case looping turns off. Seeking past the end permits linear playback. Loop boundaries have no automatic crossfade or reconstruction of MIDI notes held from before the loop. Headless export ignores the brace and rejects playback controls.
 
 ## Arrangement history
 
-The Edit menu and control channel share up to 32 actions across both directions. Each committed region or color batch, file placement, MIDI lane or piano roll edit contributes one step. This includes `clip-set` and `clip-double`. Mixer edits (including source loop), sampler mappings and choke, track creation, removal, renaming and reordering also participate. A fader drag contributes one step while each update advances the revision. Replaying loop state leaves transport alone. The sampler Undo button only replays the latest step if it belongs to that sampler. Changing tempo, including replay, stops and rewinds playback and releases audition. Repeating the current tempo is a no-op.
+The Edit menu and control channel share up to 32 actions across both directions. Each committed region or color batch, file placement, MIDI lane or piano roll edit contributes one step. This includes `clip-set` and `clip-double`. Mixer edits (including source playback), sampler mappings and choke, track creation, removal, renaming and reordering also participate. A fader drag contributes one step while each update advances the revision. Replaying source state leaves transport alone. The sampler Undo button only replays the latest step if it belongs to that sampler. Changing tempo, including replay, stops and rewinds playback and releases audition. Repeating the current tempo is a no-op.
 
 A desktop AU `set` records one parameter step if readback or explicit override membership changed. Repeating the same explicit value adds no step. Replay targets the original track even if focus has moved. If the plug-in reports a different current value, replay returns `conflict` and leaves the cursor in place. Check the live value before retrying. A `rollback_failed` error means Relay could not verify recovery after a rejected write. Inspect the instrument before proceeding.
 
@@ -242,7 +242,7 @@ History is session-local. Shared decoded assets stay available for both directio
 | open NAME, offline NAME, probe NAME | client only | Standalone host or probe commands. Use project-open for desktop projects. Do not run these during a live session |
 | --help | client only | Print all CLI signatures |
 
-A clip contains bars (1–16), boolean enabled and loop, and notes (up to 256). Each note contains integer tick, duration, key and velocity. Ticks start at zero with 960 per quarter and four quarters per bar. Duration must be positive, keys 0–127, velocities 1–127. Keep notes inside the clip and avoid same-key overlap. See the [sequencer notes](README.md#timeline-and-sequencer).
+A clip contains bars (1–16), boolean enabled, loop set to false, and notes (up to 256). Each note contains integer tick, duration, key and velocity. Ticks start at zero with 960 per quarter and four quarters per bar. Duration must be positive, keys 0–127, velocities 1–127. Keep notes inside the clip and avoid same-key overlap. See the [sequencer notes](README.md#timeline-and-sequencer).
 
 ## Safety and concurrency
 
@@ -377,7 +377,7 @@ On the wire send `track`, `revision`, absolute `path` and `startFrame`.
 Optional fields are `sourceOffsetFrames` (default 0), `lengthFrames`, `id`
 and `name`. Coordinates use the arrangement sample rate. The first placement establishes the project clock at the device rate.
 Omit length to use the rest of the file up to the next region or capacity limit.
-Explicit lengths must fit. This switches off the full-source loop, preserves
+Explicit lengths must fit. This switches off source playback, preserves
 sampler mapping and live MIDI routing, and adds one undoable edit. Re-read
 the project after completion. Missing files, overlaps, invalid offsets and
 stale revisions leave the arrangement untouched.
@@ -414,12 +414,13 @@ musical grid, default zero. Lengths and offsets are never snapped.
 | --- | --- |
 | add | startFrame, lengthFrames, optional sourceOffsetFrames (default 0), name, id and source (already loaded on this lane, use `regions-place` for new media) |
 | move | startFrame |
+| repeat | enabled (boolean). When enabling, optionally set lengthFrames to the desired placement length. When disabling, keep the remainder of the current source pass. |
 | trim | startFrame and/or exclusive endFrame, preserving source alignment |
 | split | atFrame inside region, optional id for right side |
 | duplicate | startFrame and optional new id |
 | rename | name |
 | delete | none |
-| detach | clears the lane and returns to sampler mode with full loop off |
+| detach | clears the lane and returns to sampler mode with Source off |
 
 Final placements must be non-overlapping, within one hour and inside the
 source, with at most 4096 regions per track. A batch commits once or fails
@@ -494,11 +495,7 @@ the nearest power-of-two beat count at the current tempo. Use explicit bars
 or source BPM when that estimate is wrong. Modes are `beats` (default,
 transient-aware), `stretch` (continuous pitch-preserving) and `re-pitch`
 (speed changes pitch). Disable with `enabled:false` alone to recover the
-original timing of the visible span. A single region spanning a sampler loop
-sets its repeat period when resized. On tempo changes, a loop filled to
-the end with only warped regions follows their extent. Linear timelines
-and loops shared with unwarped audio keep their length. Overlaps and
-exceeding a fixed boundary reject the edit. Make room before lengthening a clip.
+original timing of the visible span. Tempo changes rescale warped regions. Overlaps and edits exceeding the arrangement capacity are rejected. Make room before lengthening a clip.
 
 Warped projects use version 7. Each region keeps its original source path
 or primary sample reference. Its `warp` dictionary stores the render ID,
@@ -521,14 +518,16 @@ Read `./relay project` for the project revision and `./relay clip TRACK` for the
 | action | Required fields | Optional fields |
 | --- | --- | --- |
 | arrange | Populated legacy clip | Converts it to ID `original` at tick zero |
-| add | startTick | id, name, bars, enabled, notes |
+| add | startTick | id, name, bars, durationTicks, enabled, notes |
 | move | id, startTick | |
 | duplicate | id, startTick | newId, name |
-| update | id | name, bars, enabled, notes (replaces all local notes) |
+| update | id | name, bars, durationTicks, enabled, notes (replaces all local notes) |
 | delete | id | |
-| lane | At least one of bars, loop, enabled | |
+| lane | At least one of bars, enabled | loop (false only) |
 
-The version 4 lane holds `bars`, `loop`, `enabled` and sorted, non-overlapping `placements`. Each placement has a unique string ID, name, absolute startTick (960 ticks per beat), 1–16 bars, enabled flag and up to 256 notes with local ticks. New clips default to one enabled, empty bar named after the track. Adding to a populated legacy clip preserves it as `original`. The lane grows to fit edits. Use `lane` to shorten it without cutting off clips. Deleting the final placement clears the lane. Use duplicate in place of legacy `clip-double`. MIDI and region edits share the arrangement undo stack.
+MIDI lanes are linear. For `clip-set`, supply `loop:false`. Set the optional placement field `durationTicks` to a positive integer up to 4,500 bars. A short placement trims playback without removing source notes. A longer placement repeats the source up to its exclusive end and clips the last note there. For example, `{"action":"update","id":"phrase","durationTicks":15360}` plays a one-bar phrase for four bars. Send `durationTicks:null` with `update` to restore the default source length. The compiled expansion budget is 1,152,000 notes per lane.
+
+A lane holds `bars`, `loop`, `enabled` and sorted, non-overlapping `placements`. Each placement has a unique string ID, name, absolute startTick (960 ticks per beat), 1–16 bars, enabled flag and up to 256 notes with local ticks. New clips default to one enabled, empty bar named after the track. Adding to a populated legacy clip preserves it as `original`. The lane grows to fit edits. Use `lane` to shorten it without cutting off clips. Deleting the final placement clears the lane. Use duplicate in place of legacy `clip-double`. MIDI and region edits share the arrangement undo stack.
 
 ## Arrangement automation
 
@@ -580,7 +579,7 @@ Recording starts at the cursor or joins playback. Set `loop-set` before starting
 
 Record-take and valid pending takes include startTick, lengthTicks, passes and notes with tick relative to the start of the continuous performance. Add startTick before wrapping into the reported loop. Only the most recent committed performance is retained in memory until project replacement or quit. Save persists the resulting clips. Relocating a pending take places every pass sequentially into empty space.
 
-Editing a repeating pattern affects every repetition. Crossing separate pattern cycles, disabled clips, concurrent MIDI edits or capacity conflicts can leave a take pending. Resolve before retrying. The editor requires whole-bar placements up to 16 bars and 256 notes each. A sustained note across a required split retriggers. Recover oversized takes through record-state. Pending takes live in memory only. Commit or cancel before saving, replacing the project or quitting.
+Editing source notes affects every repetition in the same placement. Recording into a repeated placement separates its passes to keep the punch local. Disabled clips, concurrent MIDI edits or capacity conflicts can leave a take pending. Resolve before retrying. The editor requires whole-bar placements up to 16 bars and 256 notes each. A sustained note across a required split retriggers. Recover oversized takes through record-state. Pending takes live in memory only. Commit or cancel before saving, replacing the project or quitting.
 
 ## Audio recording
 
@@ -591,7 +590,7 @@ Audio uses the same revision checks, track arms, transport, audition loop and ta
 | `audio-add REV` | Insert a region-only audio lane, initially External with Auto monitoring. Read the new selected ID. The document uses kind `sample`, source `relay:audio` and explicit region sources. |
 | `audio-input REV '{"enabled":true}'` | Explicitly enable the default input, requesting macOS permission if needed. Use false to close it. When an operation token is returned, wait for completion. |
 | `audio-route TRACK REV '{"source":"external","monitor":"auto"}'` | Route a sampler or audio lane. Sources are `external` (first pair), `left`, `right`, `resample` (master) or `midi` (sampler only). Monitor is `in`, `auto` or `off`. Resample requires Off. MIDI requires Auto. Read back `input`, `monitor` and `audioLane` on the track. |
-| `track-arm TRACK REV '{"armed":true}'` | Arm the destination. Use additive for multiple audio lanes. Record audio and MIDI in separate takes. Disable any full-source loop on the destination. |
+| `track-arm TRACK REV '{"armed":true}'` | Arm the destination. Use additive for multiple audio lanes. Record audio and MIDI in separate takes. Disable full-source playback on the destination. |
 | `record-start REV [JSON]` | Start or join transport after writer preparation. Optional loopId checks the active audition loop. Omit MIDI mode. Wait for the operation. |
 | `record-state` | Read recording state, frames, sampleRate, destination files and failure status. Audio adds preparing and finalizing to the MIDI states. |
 | `record-stop REV` | Stop capture and keep transport running. Wait for the operation before using the recorded regions. Pause and Stop finalize automatically. |
@@ -642,3 +641,10 @@ unset RELAY_SESSION
 Wire request for the same export is `{"op":"render","path":"/absolute/mix.wav","startTick":0,"endTick":15360,"revision":"OPEN_REV"}`. The half-open range uses integer ticks, 960 per quarter, within the first hour. The worker processes from zero to reconstruct notes, automation and effect tails, then trims graph latency. To include a trailing decay, extend the end. Timeline placement and clip loops follow playback. The audition loop is ignored.
 
 On success the receipt’s `result` contains `path`, `sampleRate` (48000), `channels` (2), `frames`, `peak` (linear), `startTick` and `endTick`. The top-level path still identifies the project. The master mix is a stereo 32-bit float WAV with no normalization. Existing files are never replaced. The operation leaves the revision unchanged. While rendering, only `commands`, `operation` (including `wait`) and `control-state` are available in that worker. Use a separate session for concurrent editing. A worker needs access to all referenced media and plug-ins. Dynamic latency, unsupported offline plug-ins, stream errors and invalid samples can fail a render. Check the final receipt before consuming a file. No cancellation, stem splitting, hardware inserts or distributed scheduling yet.
+
+
+### Finite clip repetition
+
+On an audio region, right-click **Loop Clip** then drag its right edge. The source window repeats only inside the placement. The `repeat` action of `regions-edit` uses the same rule. Readback reports the window length (`repeatFrames`), optional phase within it (`phaseFrames`, default zero) and placement length (`lengthFrames`). Splitting, trimming and copying part of a region preserve phase. Set warp markers before enabling repetition. Tempo follow scales a warped repeat.
+
+Project version 9 stores bounded audio and MIDI repetitions. Opening older projects retains one authored pass of each previously repeating lane. The legacy sampler `loop` flag now enables a single full-source pass from zero. Explicitly extend clips to recreate any additional cycles you intended. Use Save As to retain the previous file.

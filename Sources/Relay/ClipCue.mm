@@ -1,12 +1,11 @@
 #include <optional>
 
 // Main-thread launch intent, independent of the current transport cursor.
-// Keep stable IDs and a repeat ordinal so edits, tempo and rate changes
+// Keep stable IDs so edits, tempo and rate changes
 // resolve against the current schedule when the producer presses Play.
 struct ClipCue {
  enum Kind {None,Region,Midi,Source} kind=None;
  NSString *track=nil,*clip=nil;
- uint64_t repeat=0;
 
  std::optional<uint64_t> frame()const{
   if(kind==None)return {};
@@ -15,7 +14,7 @@ struct ClipCue {
    if(![row[@"id"] isEqual:track])continue;
    auto &voice=*engine.voices[i];
    if(kind==Source){
-    if(voice.playing&&voice.length())return repeat*voice.length();
+    if(voice.playing&&voice.length())return 0;
     return {};
    }
    if(kind==Region){
@@ -27,11 +26,10 @@ struct ClipCue {
    }
    NSDictionary *lane=row[@"clip"];
    if(!hasMidi(lane))return {};
-   uint64_t tick=[lane[@"loop"] boolValue]?repeat*[lane[@"bars"] unsignedLongLongValue]*BeatClock::bar:0;
    BeatClock clock{rate,double(engine.transport.bpm())};
-   if(!clip&&!lane[@"placements"])return clock.frame(tick);
+   if(!clip&&!lane[@"placements"])return 0;
    for(NSDictionary *part in lane[@"placements"])
-    if([part[@"id"] isEqual:clip])return clock.frame(tick+[part[@"startTick"] unsignedLongLongValue]);
+    if([part[@"id"] isEqual:clip])return clock.frame([part[@"startTick"] unsignedLongLongValue]);
    return {};
   }
   return {};

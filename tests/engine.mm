@@ -22,12 +22,16 @@ static bool laneContained(){
  auto &voice=*engine.voices[0];
  SampleData fixture;
  BeatClock clock{rate,double(engine.transport.bpm())};
- fixture.pcm.resize(2*clock.frame(3*BeatClock::bar));
+ fixture.pcm.resize(2*clock.frame(24*BeatClock::bar));
  fixture.waveform.build(fixture.pcm);
  std::swap(voice.sample,fixture);
  bool playing=voice.playing.exchange(true);
- engine.updateTrack(0,@{@"clip":@{@"bars":@3,@"loop":@YES,@"enabled":@YES,
-                  @"notes":@[@{@"key":@48,@"tick":@0,@"duration":@480,@"velocity":@96}]}});
+ auto pattern=@{@"id":@"phrase",@"name":@"Pattern",@"startTick":@0,@"bars":@3,@"enabled":@YES,
+                @"durationTicks":@(9*BeatClock::bar),
+                @"notes":@[@{@"key":@48,@"tick":@0,@"duration":@480,@"velocity":@96}]};
+ NSMutableDictionary *next=[pattern mutableCopy];
+ next[@"id"]=@"continuation";next[@"startTick"]=@(9*BeatClock::bar);next[@"durationTicks"]=@(15*BeatClock::bar);
+ engine.updateTrack(0,@{@"clip":@{@"bars":@24,@"loop":@NO,@"enabled":@YES,@"placements":@[pattern,next]}});
  auto lane=[[CountingLane alloc]initWithFrame:NSMakeRect(0,0,Layout::lane,height)];
  lane.first=Timeline::span;
  std::vector<uint32_t> pixels(width*height);
@@ -89,13 +93,13 @@ static bool laneContained(){
   assert(pixels[width*y+pad+20]);
   assert(pixels[width*y+pad+Layout::lane-1]);
  }
- for(int y:{0,height/2,height-1}){
+ for(int y:{0,height/2-1,height-1}){
   auto row=pixels.data()+width*y+pad;
   int seam=int(round(Layout::lane/8.));
-  // Repeated clips inherit one color. Only the shared edge is marked.
+  // MIDI has a seam at the placement boundary. The source spans it.
   assert(row[20]==row[100]&&row[20]==row[370]);
   assert(row[seam-1]==row[20]&&row[seam+1]==row[20]);
-  assert(row[seam]!=row[20]&&row[seam]!=row[100]);
+  assert((row[seam]!=row[20])==(y<height/2));
  }
  for(int i=0;i<width*height;i++)
   if((i%width<pad||i%width>=width-pad)&&pixels[i])return false;
@@ -244,7 +248,9 @@ static void checkLoopAudio(){
  a.regions.spans={{100,103,0,3,nullptr},{4194,4196,3,2,nullptr}};
  a.sample.pcm[0]=.5;a.sample.pcm[6]=1;
  b.playing=true;
- for(unsigned i=0;i<b.length();++i)b.sample.pcm[2*i+1]=float(i)/64;
+ auto original=b.sample.pcm;
+ b.sample.pcm.resize(2*112);
+ for(unsigned i=0;i<b.length();++i)b.sample.pcm[2*i+1]=float(i)/128;
  float l[8192],r[8192];
  struct {UInt32 count;AudioBuffer ch[2];} buf={2,{{1,sizeof(l),l},{1,sizeof(r),r}}};
  assert(engine.transport.setLoop(100,4196));
@@ -253,13 +259,14 @@ static void checkLoopAudio(){
  for(unsigned i=0;i<8192;++i){
   unsigned frame=100+(4094+i)%4096;
   assert(l[i]==(frame==4194?.6f:frame==100?.3f:0.f));
-  assert(r[i]==.6f*float(frame%b.length())/64);
+  assert(r[i]==(frame<b.length()?.6f*float(frame)/128:0));
  }
  assert(engine.transport.position()==4194);
  assert(engine.masterPeak==.6f&&a.mix.peak==.6f);
  assert(engine.masterMeters[0].drain()==.6f&&engine.masterMeters[1].drain()>0);
  assert(!mixTracks(nullptr,nullptr,2,(AudioBufferList*)&buf));
- assert(b.position==2*(100%b.length()));
+ assert(b.position==2*100);
+ b.sample.pcm=std::move(original);
  assert(engine.transport.seek(4194));
  // A live hit spanning the wrap must play through to its natural end.
  input.receive(0x2090307f,0,0);
@@ -282,14 +289,14 @@ static void checkLoopAudio(){
  for(unsigned i=0;i<b.length();++i)b.sample.pcm[2*i+1]=0;
  b.playing=false;
  for(auto &m:engine.masterMeters)m.drain();
- puts("PASS: sample-accurate region and file wraps, peaks, live keyboard continuity");
+ puts("PASS: transport wrap and finite source padding, peaks, live keyboard continuity");
 }
 
 // Exercise the real C++ / Rust boundary with deterministic stereo processors.
 static void testInsertOrder(){
  Track track(1);
  track.sampler=std::make_unique<Sampler>();
- track.sample.pcm={.125f,-.25f};
+ for(unsigned i=0;i<blockLimit;++i)track.sample.pcm.insert(track.sample.pcm.end(),{.125f,-.25f});
  track.playing=true;
  AudioTimeStamp ts{};
  ts.mSampleTime=23;
@@ -358,7 +365,7 @@ static void testMixAutomation(){
  TrackGraph graph;
  auto source=std::make_unique<Track>(1);
  source->sampler=std::make_unique<Sampler>();
- source->sample.pcm={.5f,.5f};
+ source->sample.pcm.assign(2*51,.5f);
  source->playing=true;
  source->mix.mute=true;
  graph.append(std::move(source));
@@ -429,7 +436,8 @@ static void testReturnGraph(){
  automated.automate(1,mixLane(@"gain",1,0),0);
  automated.automate(0,mixLane(@"gain",.5,0),0);
  plan.swap(automated);
- graph[1]->sample.pcm={.5f,0,0,0};
+ graph[1]->sample.pcm.assign(2*27,0);
+ graph[1]->sample.pcm[2*24]=.5f;
  graph[1]->playing=true;
  block.plan.block.start=24;
  assert(frame()==0);
@@ -448,7 +456,8 @@ static void testReturnGraph(){
  for(unsigned i=3;i<32;i++){
   auto track=std::make_unique<Track>(11+i);
   track->sampler=std::make_unique<Sampler>();
-  track->sample.pcm={.125f,0};
+  track->sample.pcm.resize(2*512);
+  for(unsigned i=0;i<512;++i)track->sample.pcm[2*i]=.125f;
   track->playing=true;
   graph.append(std::move(track));
  }
@@ -562,9 +571,9 @@ int main(int argc,char **argv){@autoreleasepool{
  SampleData tiny;
  tiny.pcm={1,-1,2,-2,3,-3};
  float l[11],r[11];
- assert(tiny.readLoop(5,l,r,11)==1);
- for(unsigned i=0;i<11;i++)assert(l[i]==1+(5+i)%3&&r[i]==-l[i]);
- puts("PASS: short stereo loop wraps repeatedly inside a callback");
+ assert(relay_source(tiny.pcm.data(),3,1,l,r,11)==3);
+ for(unsigned i=0;i<11;i++)assert(l[i]==(i<2?2+i:0)&&r[i]==-l[i]);
+ puts("PASS: short stereo source ends within one callback");
  RenderStats stats;
  stats.record(0,0,48000,true);
  stats.record(1000000,48,48000,false);
@@ -729,12 +738,12 @@ int main(int argc,char **argv){@autoreleasepool{
  assert(engine.masterPeak.load()==left[0]);
  assert(engine.masterMeters[0].drain()==left[0]&&engine.masterMeters[1].drain()==0);
  assert(engine.masterMeters[0].drain()==0);
- // A loop-only track must wake for a preview then return to the loop.
+ // Once the source ends, preview and MIDI still work independently.
  auto &loop=*engine.voices[0];
  loop.sampler->preview(0);
  assert(!mixTracks(nullptr,nullptr,32,(AudioBufferList*)&buf));
- assert(loop.sampler->triggerCount==1&&loop.sampler->idle()&&left[0]>.45f);
- assert(!mixTracks(nullptr,nullptr,32,(AudioBufferList*)&buf)&&fabs(left[0]-.45)<.0001);
+ assert(loop.sampler->triggerCount==1&&loop.sampler->idle()&&left[0]>0);
+ assert(!mixTracks(nullptr,nullptr,32,(AudioBufferList*)&buf)&&left[0]==0);
  engine.transport.pause();assert(!mixTracks(nullptr,nullptr,31,(AudioBufferList*)&buf));
  assert(left[0]==0&&engine.transport.position()==320);
  engine.transport.stop();assert(!mixTracks(nullptr,nullptr,21,(AudioBufferList*)&buf));
@@ -879,8 +888,11 @@ int main(int argc,char **argv){@autoreleasepool{
  engine.removeTrack(1);
  puts("PASS: async load, stale project rejection, missing file and buffer transfer");
  while(engine.voices.size()<32)engine.addTrack(path,@"sample");
- for(unsigned i=0;i<engine.voices.size();i++)engine.voices[i]->playing=true;
- engine.transport.play();
+ for(unsigned i=0;i<engine.voices.size();i++){
+  engine.voices[i]->playing=true;
+  engine.voices[i]->sample.pcm.resize(2*48000);
+ }
+ assert(engine.transport.playLoop(0,48000));
  ring.configure(48000*30);
  auto io=(AudioBufferList*)&buf;
  assert(mixTracks(nullptr,nullptr,257,io)==kAudio_ParamError);
@@ -899,6 +911,7 @@ int main(int argc,char **argv){@autoreleasepool{
   printf("32 sample tracks, %u frames: p99 %.1f us, max %.1f us, budget %.1f us, misses %td\n",
          n,times[2970],times.back(),deadline,times.end()-std::upper_bound(times.begin(),times.end(),deadline));
  }
+ engine.transport.clearLoop();
  // Solo the highest bit of a full graph, then move and retire that exact node.
  auto last=engine.voices[31];
  auto neighbor=engine.voices[30];
