@@ -297,6 +297,7 @@ static NSMenu *revealMenu(TrackStrip *strip,NSDictionary *target){
   _parameter=keyFace(self,RelayKey::Action,@"",NSMakeRect(8,32,182,21),@selector(chooseParameter:));
   _parameter.target=self;
   _envelope=[[AutomationLane alloc]initWithFrame:_wave.frame];
+  _envelope.autoresizingMask=NSViewWidthSizable;
   _envelope.wave=_wave;_envelope.wantsLayer=YES;
   [self addSubview:_envelope];
  }

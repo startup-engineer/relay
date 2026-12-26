@@ -94,12 +94,14 @@ static void updateSamplerUndo(){[editorPanel syncUndo];}
  chokeButton=toggleKey(self,@"Choke",NSMakeRect(334,11,78,29),@selector(toggleChoke:));
  chokeButton.toolTip=@"Each new chop fades out the previous chop on this sampler only.";
 
- label(self,@"FIRST KEY",NSMakeRect(420,19,70,16),10,Layout::muted);
+ label(self,@"FIRST KEY",NSMakeRect(420,19,70,16),10,Layout::muted).autoresizingMask=NSViewMinXMargin;
  first=[[SelectorKey alloc]initWithFrame:NSMakeRect(487,10,139,32) pullsDown:NO];
  first.target=self;first.action=@selector(rootChanged:);[self addSubview:first];
  useKey=cap(self,@"Use last key",NSMakeRect(625,10,123,32),@selector(lastKey:));
  useKey.target=self;
  undo=cap(self,@"Undo",NSMakeRect(748,10,76,32),@selector(undoCut:));undo.target=self;
+ heading.autoresizingMask=NSViewWidthSizable;
+ chokeButton.autoresizingMask=first.autoresizingMask=useKey.autoresizingMask=undo.autoresizingMask=NSViewMinXMargin;
  label(self,@"DIVIDE",NSMakeRect(16,223,58,20),11,Layout::muted);
  int i=0;
  for(int n:{1,4,8,16,32}){
@@ -108,18 +110,18 @@ static void updateSamplerUndo(){[editorPanel syncUndo];}
   b.target=self;++i;
  }
  hint=label(self,@"",NSMakeRect(398,222,645,20),13,Layout::muted);
- hint.alignment=NSTextAlignmentRight;
+ hint.alignment=NSTextAlignmentRight;hint.autoresizingMask=NSViewWidthSizable;
  NSArray *modes=@[@"Full",@"Slice",@"Attack"];
  for(int i=0;i<3;i++){
   zoomKeys[i]=keyFace(self,RelayKey::Mode,modes[i],NSMakeRect(855+63*i,10,61,30),@selector(zoom:),i);
-  zoomKeys[i].target=self;
+  zoomKeys[i].target=self;zoomKeys[i].autoresizingMask=NSViewMinXMargin;
  }
  [self showZoom:0];
  amplitude=[RelayFader sliderWithValue:1 minValue:.25 maxValue:4 target:self action:@selector(scale:)];
  amplitude.frame=NSMakeRect(116,251,115,24);amplitude.toolTip=@"Waveform gain (display only)";
  [self addSubview:amplitude];
  label(self,@"DISPLAY GAIN",NSMakeRect(16,258,96,18),10,Layout::muted);
- label(self,@"Double-click to zoom  ·  Scroll to zoom or pan  ·  Option-click to split  ·  Drag to move  ·  Right-click to merge",NSMakeRect(261,255,775,22),12,Layout::muted);
+ label(self,@"Double-click to zoom  ·  Scroll to zoom or pan  ·  Option-click to split  ·  Drag to move  ·  Right-click to merge",NSMakeRect(261,255,775,22),12,Layout::muted).autoresizingMask=NSViewWidthSizable;
  [self updateKeyCount:128];
 }
 -(void)bindSelection{

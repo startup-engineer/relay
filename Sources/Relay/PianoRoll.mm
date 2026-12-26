@@ -11,9 +11,9 @@ inline int fit(NSArray *notes,int fallback){
  return std::clamp(low-(rows-1-(high-low))/2,0,128-rows);
 }
 inline unsigned grid(NSInteger index){return 480u>>index;}
-inline int column(double px){return int(std::floor((px-x)*bar/w));}
+inline int column(double px,double span=w){return int(std::floor((px-x)*bar/span));}
 inline int row(double py){return rows-1-int(std::floor((py-y)/h));}
-inline CGFloat pixel(int tick){return x+double(tick)*w/bar;}
+inline CGFloat pixel(double tick,double span=w){return x+tick*span/bar;}
 inline void fill(NSRect rect,unsigned color){[ink(color)setFill];NSRectFill(rect);}
 inline void text(NSString *value,int left,int top,unsigned color){
  [value drawAtPoint:NSMakePoint(left,top) withAttributes:@{NSFontAttributeName:[NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightMedium],NSForegroundColorAttributeName:ink(color)}];
@@ -67,8 +67,11 @@ static void changeTempo(unsigned bpm,HistoryEdit edit={}){
 }
 
 @implementation PianoRoll
+-(CGFloat)span{return NSWidth(self.bounds)-Roll::x-16;}
 -(NSButton*)control:(NSString*)title x:(int)x y:(int)y width:(int)w action:(SEL)action {
- auto b=cap(self,title,NSMakeRect(x,y,w,30),action);b.target=self;return b;
+ auto b=cap(self,title,NSMakeRect(x,y,w,30),action);b.target=self;
+ if(action==@selector(page:)||action==@selector(keys:))b.autoresizingMask=NSViewMinXMargin;
+ return b;
 }
 -(NSPopUpButton*)menuAt:(int)x width:(int)w action:(SEL)action {
  auto m=[[SelectorKey alloc]initWithFrame:NSMakeRect(x,5,w,28) pullsDown:NO];
@@ -103,6 +106,8 @@ static void changeTempo(unsigned bpm,HistoryEdit edit={}){
  velocity.frame=NSMakeRect(133,252,161,26);velocity.continuous=NO;[self addSubview:velocity];
  [self control:@"Delete note" x:303 y:250 width:120 action:@selector(remove:)];
  hint=label(self,@"",NSMakeRect(439,258,450,24),12,dim);
+ pageLabel.autoresizingMask=timeLabel.autoresizingMask=NSViewMinXMargin;
+ hint.autoresizingMask=NSViewWidthSizable;
  self.toolTip=@"Click to add, drag to move or resize, right-click to delete. Use − and + to change octaves.";
  return self;
 }
@@ -164,7 +169,7 @@ static void changeTempo(unsigned bpm,HistoryEdit edit={}){
   if(page!=next){page=next;self.needsDisplay=YES;}
  }
  pos-=page*Roll::bar;
- moveLine(line,pos>=0&&pos<Roll::bar?Roll::x+pos*Roll::w/Roll::bar:-1);
+ moveLine(line,pos>=0&&pos<Roll::bar?Roll::pixel(pos,self.span):-1);
 }
 -(void)tick{[self showPosition:BeatClock{rate,double(engine.transport.bpm())}.position(uint64_t(displayedFrame()))];}
 -(void)showPosition:(BeatClock::Position)p{
@@ -223,7 +228,7 @@ static void changeTempo(unsigned bpm,HistoryEdit edit={}){
 }
 -(void)remove:(id)sender{[self writeNote:nil];}
 -(int)hit:(NSPoint)p {
- int key=low+Roll::row(p.y),tick=page*Roll::bar+Roll::column(p.x),i=0;
+ int key=low+Roll::row(p.y),tick=page*Roll::bar+Roll::column(p.x,self.span),i=0;
  for(NSDictionary *n in doc[@"notes"]){
   int delta=tick-[n[@"tick"] intValue];
   if(key==[n[@"key"] intValue]&&delta>=0&&delta<[n[@"duration"] intValue])return i;
@@ -232,7 +237,7 @@ static void changeTempo(unsigned bpm,HistoryEdit edit={}){
  return -1;
 }
 -(BOOL)inside:(NSPoint)p{
- return token&&NSPointInRect(p,NSMakeRect(Roll::x,Roll::y,Roll::w,Roll::rows*Roll::h));
+ return token&&NSPointInRect(p,NSMakeRect(Roll::x,Roll::y,self.span,Roll::rows*Roll::h));
 }
 -(void)rightMouseDown:(NSEvent*)e{
  auto p=[self convertPoint:e.locationInWindow fromView:nil];if(![self inside:p])return;
@@ -241,7 +246,7 @@ static void changeTempo(unsigned bpm,HistoryEdit edit={}){
 -(void)mouseDown:(NSEvent*)e{
  auto p=[self convertPoint:e.locationInWindow fromView:nil];if(![self inside:p])return;
  clearRange();focusEdit(EditFocus::Note,engine.selected());
- selection=[self hit:p];anchor=page*Roll::bar+Roll::column(p.x);
+ selection=[self hit:p];anchor=page*Roll::bar+Roll::column(p.x,self.span);
  int key=low+Roll::row(p.y);
  if(selection<0){
   auto v=engine.current();
@@ -260,7 +265,7 @@ static void changeTempo(unsigned bpm,HistoryEdit edit={}){
  if(!dragging||selection<0)return;
  auto p=[self convertPoint:e.locationInWindow fromView:nil];
  NSMutableDictionary *n=[doc[@"notes"][selection] mutableCopy];
- int tick=page*Roll::bar+Roll::column(p.x),step=Roll::grid(snap.indexOfSelectedItem);
+ int tick=page*Roll::bar+Roll::column(p.x,self.span),step=Roll::grid(snap.indexOfSelectedItem);
  int end=[doc[@"bars"] intValue]*Roll::bar,start=[n[@"tick"] intValue];
  if(resizing)n[@"duration"]=@(std::clamp(int(BeatClock::snap(std::max(0,tick-start),step)),1,end-start));
  else{
@@ -277,6 +282,7 @@ static void changeTempo(unsigned bpm,HistoryEdit edit={}){
 }
 -(void)drawRect:(NSRect)rect {
  using namespace Roll;
+ CGFloat w=self.span;
  fill(self.bounds,bg);
  if(!token)return;
  auto v=engine.current();if(!v||v->port.id!=token)return;
@@ -294,8 +300,8 @@ static void changeTempo(unsigned bpm,HistoryEdit edit={}){
  int step=grid(snap.indexOfSelectedItem);
  for(int t=0;t<bar;t+=step){
   bool major=t%BeatClock::ppq==0;
-  fill(NSMakeRect(pixel(t),y,1,h*rows),major?RelayStyle::Rail:RelayStyle::Rule);
-  if(major)text([NSString stringWithFormat:@"%d.%d",page+1,1+t/960],pixel(t)+3,y-16,white);
+  fill(NSMakeRect(pixel(t,w),y,1,h*rows),major?RelayStyle::Rail:RelayStyle::Rule);
+  if(major)text([NSString stringWithFormat:@"%d.%d",page+1,1+t/960],pixel(t,w)+3,y-16,white);
  }
  text(@"KEY",26,y-16,dim);
  int i=0;
@@ -305,7 +311,7 @@ static void changeTempo(unsigned bpm,HistoryEdit edit={}){
   int k=[n[@"key"] intValue]-low,t=[n[@"tick"] intValue]-page*bar;
   int end=t+[n[@"duration"] intValue];
   if(k<0||k>=rows||t>=bar||end<=0)continue;
-  CGFloat left=pixel(std::max(0,t)),width=std::max(2.,pixel(std::min(bar,end))-left-1);
+  CGFloat left=pixel(std::max(0,t),w),width=std::max(2.,pixel(std::min(bar,end),w)-left-1);
   int top=y+(rows-1-k)*h;
   [ink(selected?RelayStyle::Accent:enabled.state?mint:dim)setFill];
   [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(left,top+1,width,h-3) xRadius:1 yRadius:1]fill];
@@ -319,9 +325,8 @@ static void changeTempo(unsigned bpm,HistoryEdit edit={}){
 static void presentEditor(bool notes,bool collapsed=false,bool devices=false){
  CGFloat height=NSHeight(mainWindow.contentView.bounds)-Layout::top-(collapsed?0:Layout::editorHeight);
  if(scroll&&height>0&&height!=NSHeight(scroll.frame)){
-  [scroll setFrameSize:NSMakeSize(Layout::width,height)];
-  [scroll.documentView setFrameSize:NSMakeSize(Layout::width,std::max(height,double(scroll.rows.count*Layout::row)))];
-  [scroll prepareVisibleRows:nil];
+  [scroll setFrameSize:NSMakeSize(NSWidth(scroll.frame),height)];
+  [scroll sizeDocument];
  }
  auto v=engine.current();
  bool sampler=v&&v->sampler&&!v->audioLane;

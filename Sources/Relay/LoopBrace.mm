@@ -8,19 +8,19 @@ struct BraceDrag {
  unsigned first=0,end=0;
  bool changed=false;
 
- void begin(double x,Timeline view){
+ void begin(double x,Timeline view,CGFloat lane){
   original=loopBrace;revision=documentRevision;anchor=x;changed=false;
   first=[original[@"startTick"] unsignedIntValue];
   end=[original[@"endTick"] unsignedIntValue];
-  double a=view.fraction(first)*Layout::lane,b=view.fraction(end)*Layout::lane;
+  double a=view.fraction(first)*lane,b=view.fraction(end)*lane;
   double left=fabs(x-a),right=fabs(x-b);
   if(std::min(left,right)<=5)part=left<right?Left:Right;
   else part=x>a&&x<b?Move:Create;
  }
- void update(double x,Timeline view,NSEventModifierFlags flags){
+ void update(double x,Timeline view,NSEventModifierFlags flags,CGFloat lane){
   changed=fabs(x-anchor)>=2;
   if(!changed)return;
-  double scale=view.duration/Layout::lane;
+  double scale=view.duration/lane;
   unsigned grid=flags&NSEventModifierFlagOption?0:240;
   auto snap=[&](double t){
    return unsigned(std::min<uint64_t>(UINT32_MAX,BeatClock::snap(llround(std::clamp(t,0.,double(UINT32_MAX))),grid)));
@@ -45,7 +45,7 @@ struct BraceDrag {
   @try{setBrace(first,end,part==Create||activeLoop(),nil,false);}
   @catch(NSException *e){showIssue(e.reason);}
  }
- void draw(Timeline view)const{
+ void draw(Timeline view,CGFloat lane)const{
   using namespace Layout;
   bool preview=original&&changed&&original==loopBrace&&revision==documentRevision;
   double a=sidebar+lane*view.fraction(preview?first:[loopBrace[@"startTick"] unsignedIntValue]);
