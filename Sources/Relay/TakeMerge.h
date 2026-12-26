@@ -98,7 +98,7 @@ static NSDictionary *mergePart(NSDictionary *part,Span band,const Notes &incomin
 
 static NSDictionary *lane(NSDictionary *row,const MidiTake &tape,Tick start,Tick length,
                            unsigned loopStart,unsigned loopEnd,bool overdub){
- NSDictionary *old=row[@"clip"];
+ NSDictionary *old=midiLaneForTrack(row);
  bool existing=hasMidi(old);
  require(!existing||[old[@"enabled"] boolValue],@"Enable the MIDI lane before placing the take");
  require(!loopEnd||(loopStart<=start&&start<loopEnd),@"Recording must start inside the selected loop");
@@ -127,8 +127,6 @@ static NSDictionary *lane(NSDictionary *row,const MidiTake &tape,Tick start,Tick
  }
  normalize(input.notes);
  NSArray *parts=old[@"placements"];
- bool legacy=existing&&!parts;
- if(legacy)parts=@[old];
  NSMutableArray *result=[NSMutableArray array];
  Tick cursor=0;
  auto gap=[&](Tick right){
@@ -170,19 +168,11 @@ static NSDictionary *lane(NSDictionary *row,const MidiTake &tape,Tick start,Tick
    cursor=band.to;
    continue;
   }
-  auto updated=mergePart(part,band,input.read(band),written);
-  if(legacy){
-   if(end<=band.to)return updated;
-   NSMutableDictionary *original=[updated mutableCopy];
-   [original removeObjectForKey:@"loop"];
-   [original addEntriesFromDictionary:@{@"name":row[@"name"],@"startTick":@0,@"id":@"original"}];
-   updated=original;
-  }
-  [result addObject:updated];
+  [result addObject:mergePart(part,band,input.read(band),written)];
   cursor=band.to;
  }
  gap(limit);
- if(!result.count)return old;
+ if(!result.count)return row[@"clip"];
  NSDictionary *last=result.lastObject;
  Tick lastEnd=[last[@"startTick"] unsignedLongLongValue]+midiDurationTicks(last);
  NSMutableDictionary *out=[old mutableCopy]?:[NSMutableDictionary dictionary];

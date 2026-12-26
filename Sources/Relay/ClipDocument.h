@@ -77,6 +77,19 @@ static bool decodeClip(NSDictionary *doc,Clip &clip,bool compile=true){
  return !compile||clip.compile();
 }
 static inline bool hasMidi(NSDictionary *doc){return [doc[@"placements"] count]||[doc[@"notes"] count];}
+// Project and wire formats may still store one pattern directly on the
+// track. Expose it as a stable placement without mutating the saved row.
+// Empty drafts have no placement. Authored silent placements stay intact.
+static inline NSDictionary *midiLane(NSDictionary *clip,NSString *trackName){
+ if(clip[@"placements"]||![clip[@"notes"] count])return clip;
+ NSMutableDictionary *part=[clip mutableCopy];
+ [part removeObjectForKey:@"loop"];
+ [part addEntriesFromDictionary:@{@"id":@"original",@"startTick":@0,@"name":trackName?:@"MIDI"}];
+ return @{@"bars":clip[@"bars"],@"loop":@NO,@"enabled":@YES,@"placements":@[[part copy]]};
+}
+static inline NSDictionary *midiLaneForTrack(NSDictionary *row){
+ return midiLane(row[@"clip"],row[@"name"]);
+}
 static inline NSDictionary *emptyClip(){
  return @{@"bars":@1,@"enabled":@YES,@"loop":@NO,@"notes":@[]};
 }

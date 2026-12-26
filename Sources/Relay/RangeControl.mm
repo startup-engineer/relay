@@ -23,9 +23,15 @@ static void rangeGesture(NSArray *tracks,uint64_t start,uint64_t end,unsigned gr
 
 static ArrangementRange::Plan planRange(uint64_t destination){
  auto operation=[[NSUUID alloc]initWithUUIDString:rangeSelection[@"selectionId"]];
+ BeatClock clock{rate,double(engine.transport.bpm())};
+ NSMutableDictionary *sourceEnds=[NSMutableDictionary dictionary];
+ for(unsigned i=0;i<engine.voices.size();++i){
+  auto &track=*engine.voices[i];
+  if(track.playing)sourceEnds[engine.project.tracks[i][@"id"]]=@(clock.lower(track.length()));
+ }
  auto plan=ArrangementRange::duplicate(engine.project.document,rangeSelection[@"tracks"],
   {[rangeSelection[@"startTick"] unsignedLongLongValue],[rangeSelection[@"endTick"] unsignedLongLongValue],destination},
-  0,operation);
+  0,operation,sourceEnds);
  if(plan.error){
   static NSDictionary *messages=@{
    @"overlapping_ranges":@"The destination overlaps the original selection.",
@@ -34,7 +40,6 @@ static ArrangementRange::Plan planRange(uint64_t destination){
    @"midi_collision":@"The destination contains a MIDI clip.",
    @"full_source_loop":@"Convert the full source to regions first.",
    @"audio_range_limit":@"The selection or copy exceeds the arrangement capacity.",
-   @"unplaced_midi":@"Choose Arrange MIDI Clip before duplicating.",
    @"audio_rounding_conflict":@"The destination is one frame too short at this sample rate.",
    @"region_limit":@"The copy would exceed the region limit.",
    @"empty_range":@"The selected range contains no clips."};

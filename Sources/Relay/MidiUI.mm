@@ -15,7 +15,7 @@ static bool submitMidiEdit(NSDictionary *edit,uint64_t revision){
 }
 -(NSDictionary*)midiPart:(NSPoint)p{
  if(!NSPointInRect(p,[self midiBand]))return nil;
- NSDictionary *lane=engine.project.tracks[_index][@"clip"];
+ NSDictionary *lane=midiLaneForTrack(engine.project.tracks[_index]);
  NSArray *parts=lane[@"placements"];
  if(!parts.count)return nil;
  double tick=[self midiTick:p];
@@ -81,7 +81,7 @@ static bool submitMidiEdit(NSDictionary *edit,uint64_t revision){
  NSFrameRectWithWidth(NSMakeRect((start-_first)*scale,NSMinY(band),width,NSHeight(band)),.8);
 }
 -(void)addMidiActions:(NSMenu*)menu at:(NSPoint)point{
- NSDictionary *t=engine.project.tracks[_index],*lane=t[@"clip"];
+ NSDictionary *t=engine.project.tracks[_index],*lane=midiLaneForTrack(t);
  NSDictionary *part=[self midiPart:point];
  NSArray *parts=lane[@"placements"];
  if(part)[self selectMidi:part];
@@ -91,9 +91,6 @@ static bool submitMidiEdit(NSDictionary *edit,uint64_t revision){
   auto action=[menu addItemWithTitle:title action:@selector(midiAction:) keyEquivalent:@""];
   action.target=self;action.representedObject=@{@"revision":@(documentRevision),@"edit":edit};
  };
- if(!parts&&[lane[@"notes"] count]){
-  item(@"Arrange MIDI Clip",@{@"action":@"arrange"});return;
- }
  if(part){
   uint64_t length=midiDurationTicks(part);
   item(@"Repeat MIDI Source Once More",@{@"action":@"update",@"id":part[@"id"],
@@ -118,7 +115,7 @@ static bool submitMidiEdit(NSDictionary *edit,uint64_t revision){
  NSDictionary *q=sender.representedObject;
  NSDictionary *edit=q[@"edit"];
  if(!submitMidiEdit(edit,[q[@"revision"] unsignedLongLongValue]))return;
- if([@[@"add",@"duplicate",@"arrange"] containsObject:edit[@"action"]])
+ if([@[@"add",@"duplicate"] containsObject:edit[@"action"]])
   clipCue={ClipCue::Midi,edit[@"track"],engine.voices[_index]->editingClip};
 }
 @end

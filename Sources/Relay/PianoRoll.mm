@@ -112,7 +112,7 @@ static void changeTempo(unsigned bpm,HistoryEdit edit={}){
 -(void)bind {
  auto v=engine.current();
  uint64_t next=v?v->port.id:0;
- lane=v?engine.project.tracks[engine.selected()][@"clip"]:nil;
+ lane=v?midiLaneForTrack(engine.project.tracks[engine.selected()]):nil;
  NSArray *parts=lane[@"placements"];
  NSDictionary *value=lane;
  if(parts){
@@ -187,7 +187,11 @@ static void changeTempo(unsigned bpm,HistoryEdit edit={}){
    next=@{@"placements":parts,@"enabled":lane[@"enabled"],@"loop":@NO,
           @"bars":@(std::max<uint64_t>([lane[@"bars"] unsignedIntValue],(end+Roll::bar-1)/Roll::bar))};
   }
-  commitMidi(i,next,v->editingClip);
+  else if(hasMidi(value)){
+   next=midiLane(value,engine.project.tracks[i][@"name"]);
+   value=next[@"placements"][0];
+  }
+  commitMidi(i,next,value[@"id"]);
   doc=value;selection=index;hint.stringValue=@"";
  }@catch(NSException *e){hint.stringValue=e.reason;NSBeep();}
  [self bind];

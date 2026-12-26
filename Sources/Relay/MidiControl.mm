@@ -19,15 +19,9 @@ static void editMidi(NSDictionary *q,HistoryEdit edit={}){
  }
  unsigned i=trackIndex(q);
  auto t=engine.project.tracks[i];
- NSDictionary *old=t[@"clip"]?:emptyClip();
+ NSDictionary *old=midiLaneForTrack(t)?:emptyClip();
  NSArray *placements=old[@"placements"];
  NSMutableArray *parts=[placements mutableCopy]?:[NSMutableArray array];
- if(!placements&&[old[@"notes"] count]){
-  NSMutableDictionary *original=[old mutableCopy];
-  [original removeObjectForKey:@"loop"];
-  [original addEntriesFromDictionary:@{@"startTick":@0,@"name":t[@"name"],@"id":@"original"}];
-  [parts addObject:original];
- }
  NSString *action=textField(q,@"action");
  NSDictionary *fields=@{@"add":@[@"id",@"name",@"startTick",@"bars",@"durationTicks",@"enabled",@"notes"],
    @"move":@[@"id",@"startTick"],@"duplicate":@[@"id",@"newId",@"name",@"startTick"],
@@ -39,11 +33,11 @@ static void editMidi(NSDictionary *q,HistoryEdit edit={}){
  bool add=[action isEqual:@"add"],duplicate=[action isEqual:@"duplicate"];
  NSNumber *bars=old[@"bars"],*enabled=placements?old[@"enabled"]:@YES;
  if([action isEqual:@"lane"]){
-  require(placements&& (q[@"bars"]||q[@"loop"]||q[@"enabled"]),@"Arrange a MIDI clip before setting lane options");
+  require(placements&& (q[@"bars"]||q[@"loop"]||q[@"enabled"]),@"Choose a populated MIDI lane before setting lane options");
   require(!q[@"loop"]||(clipFlag(q[@"loop"])&&![q[@"loop"] boolValue]),@"Use durationTicks on a placement to repeat its source");
   bars=q[@"bars"]?:bars;enabled=q[@"enabled"]?:enabled;
  }else if([action isEqual:@"arrange"]){
-  require(!placements&&parts.count,@"Choose a populated single clip");
+  require(!t[@"clip"][@"placements"]&&parts.count,@"Choose a populated single clip");
   focus=@"original";
  }else{
   NSMutableDictionary *part;

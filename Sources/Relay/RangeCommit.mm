@@ -24,8 +24,8 @@ static void commitRange(NSDictionary *changes,HistoryEdit edit={},bool take=fals
   require([patch isKindOfClass:NSDictionary.class]&&patch.count,@"Expected a non-empty range patch");
   for(NSString *field in patch)
    require([field isEqual:@"regions"]||[field isEqual:@"clip"],@"Invalid range field");
-  if(!take&&patch[@"clip"])require(before[@"clip"][@"placements"]&&[patch[@"clip"] isKindOfClass:NSDictionary.class]&&
-       patch[@"clip"][@"placements"],@"Range edits require MIDI placements");
+  if(!take&&patch[@"clip"])require(hasMidi(before[@"clip"])&&[patch[@"clip"] isKindOfClass:NSDictionary.class]&&
+       hasMidi(patch[@"clip"]),@"Range edits require MIDI placements");
   if(patch[@"regions"])require(before[@"regions"]&&[patch[@"regions"] isKindOfClass:NSArray.class],
        @"Range edits require an audio region lane");
   Clip schedule;
@@ -64,7 +64,7 @@ static void commitRange(NSDictionary *changes,HistoryEdit edit={},bool take=fals
   NSDictionary *row=next.tracks[lane.index];
   if(lane.midi){
    track.revision=lane.revision;
-   if(track.editingClip&&![[row[@"clip"][@"placements"] valueForKey:@"id"] containsObject:track.editingClip])
+   if(track.editingClip&&![[midiLaneForTrack(row)[@"placements"] valueForKey:@"id"] containsObject:track.editingClip])
     track.editingClip=nil;
    if(engine.current()==&track)[roll bind];
   }

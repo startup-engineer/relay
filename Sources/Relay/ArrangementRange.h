@@ -89,7 +89,7 @@ inline NSString *copyLane(NSArray *items,Bounds range,NSString *prefix,
 }
 
 inline Plan duplicate(NSDictionary *document,NSArray<NSString*> *trackIDs,Range requested,
-                      unsigned gridTicks,NSUUID *operation){
+                      unsigned gridTicks,NSUUID *operation,NSDictionary *sourceEndTicks=nil){
  constexpr uint64_t lastTick=UINT32_MAX/BeatClock::bar*BeatClock::bar;
  auto fail=[](NSString *error,NSString *track=nil){return Plan{{},nil,error,track};};
  if(!operation||!trackIDs.count||trackIDs.count>32||gridTicks>16*BeatClock::bar||
@@ -114,7 +114,11 @@ inline Plan duplicate(NSDictionary *document,NSArray<NSString*> *trackIDs,Range 
  for(NSString *key in [trackIDs sortedArrayUsingSelector:@selector(compare:)]){
   NSDictionary *row=tracks[key];
   if(!row)return fail(@"unknown_track",key);
-  if([row[@"loopEnabled"] boolValue])return fail(@"full_source_loop",key);
+  // Full sources play exactly once from zero. A missing decoded length
+  // cannot establish that the selection and destination are both clear.
+  if([row[@"loopEnabled"] boolValue]&&(!sourceEndTicks[key]||
+      std::min(ticks.start,ticks.destination)<[sourceEndTicks[key] unsignedLongLongValue]))
+   return fail(@"full_source_loop",key);
   NSString *prefix=[operation.UUIDString stringByAppendingFormat:@"-%u",ordinal++];
   NSMutableArray *ids=[NSMutableArray array];
   NSMutableDictionary *patch=[NSMutableDictionary dictionary];
@@ -127,11 +131,8 @@ inline Plan duplicate(NSDictionary *document,NSArray<NSString*> *trackIDs,Range 
    NSString *error=Detail::copyLane(regions,frames,[prefix stringByAppendingString:@"-a"],patch,ids);
    if(error)return fail(error,key);
   }
-  NSDictionary *clip=row[@"clip"];
-  if([clip[@"placements"] count]||[clip[@"notes"] count]){
-   uint64_t length=[clip[@"bars"] unsignedLongLongValue]*BeatClock::bar;
-   if(!clip[@"placements"]&&std::min(ticks.start,ticks.destination)<length)
-    return fail(@"unplaced_midi",key);
+  NSDictionary *clip=midiLaneForTrack(row);
+  if(clip[@"placements"]){
    Detail::Bounds bounds{ticks.start,ticks.end,ticks.destination,ticks.destinationEnd()};
    NSString *error=Detail::copyLane(clip[@"placements"],bounds,[prefix stringByAppendingString:@"-m"],patch,ids,clip);
    if(error)return fail(error,key);

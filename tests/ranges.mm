@@ -119,7 +119,27 @@ static void placements(){
  auto collision=track(@"a",nil,lane(@[part(@"late",bar),part(clip[@"placements"][0][@"id"],2*bar)],3));
  reject(doc(@[collision]),{bar,2*bar,0},@"id_conflict");
  auto legacy=@{@"bars":@1,@"loop":@NO,@"enabled":@YES,@"notes":part(@"x",0)[@"notes"]};
- reject(doc(@[track(@"a",nil,legacy)]),{0,bar,bar},@"unplaced_midi");
+ auto row=track(@"a",nil,legacy);
+ auto normalized=midiLaneForTrack(row);
+ auto authored=track(@"a",nil,normalized);
+ auto compact=duplicate(doc(@[row]),@[@"a"],{0,bar,bar},0,operation);
+ auto arranged=duplicate(doc(@[authored]),@[@"a"],{0,bar,bar},0,operation);
+ assert(!compact.error&&[compact.changes isEqual:arranged.changes]);
+ assert([compact.changes[@"a"][@"clip"][@"placements"][0][@"id"] isEqual:@"original"]);
+ assert([row[@"clip"] isEqual:legacy]&&!row[@"clip"][@"placements"]);
+ reject(doc(@[row]),{1,bar,bar},@"partial_midi");
+ reject(doc(@[row]),{bar,2*bar,0},@"midi_collision");
+ reject(doc(@[track(@"a",nil,emptyClip())]),{0,bar,bar},@"empty_range");
+ // Authoring an empty placement reserves time. A draft does not.
+ NSMutableDictionary *silent=[part(@"silent",0) mutableCopy];silent[@"notes"]=@[];
+ assert(!duplicate(doc(@[track(@"a",nil,lane(@[silent],1))]),@[@"a"],{0,bar,bar},0,operation).error);
+ NSMutableDictionary *full=[track(@"a",nil,lane(@[part(@"second",bar)],2)) mutableCopy];
+ full[@"loopEnabled"]=@YES;
+ auto source=doc(@[full]);
+ auto ends=@{@"a":@(bar)};
+ assert(!duplicate(source,@[@"a"],{bar,2*bar,2*bar},0,operation,ends).error);
+ assert([duplicate(source,@[@"a"],{bar,2*bar,0},0,operation,ends).error isEqual:@"full_source_loop"]);
+ assert([duplicate(source,@[@"a"],{bar-1,2*bar,2*bar},0,operation,ends).error isEqual:@"full_source_loop"]);
  auto far=doc(@[track(@"a",nil,lane(@[part(@"first",0)],1))]);
  constexpr uint64_t maxBars=UINT32_MAX/bar;
  auto last=duplicate(far,@[@"a"],{0,bar,(maxBars-1)*bar},0,operation);
