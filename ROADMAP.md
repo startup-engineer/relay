@@ -6,9 +6,13 @@ The [milestones](https://github.com/startup-engineer/relay/milestones) track del
 
 ## Current position
 
-Relay can arrange audio and MIDI, mix through inserts and returns, automate mixer and AU parameters, and [record linear and looped MIDI takes](README.md#record-midi) on one or more tracks. The next proposed milestone is **audio input recording**. The [implementation plan](PLAN.md) lists the order, parallel work and acceptance checks.
+Relay can arrange, mix, automate and record audio and MIDI. Long arrangement sources stream from disk. The [implementation plan](PLAN.md) prioritizes the following production workflows.
 
-Recent stereo output capture is available. Recording microphone or line inputs into editable regions, rendering stems and freezing tracks remain open.
+1. **Audio warping and time stretching.** Fit loops to tempo with pitch preserved, then correct individual hits with editable markers.
+2. **Advanced MIDI editing.** Edit velocity and timing across selections, quantize with strength and swing, then add repeatable humanization.
+3. **Bounce, export and freeze.** Render a range, mix or stems, bounce to audio and preserve editable originals for unfreeze.
+
+[Project-wide media accounting](docs/media-resources.md) runs alongside this work. Take lanes and comping are deferred.
 
 ## Baseline
 
@@ -48,7 +52,7 @@ Gesture recording, curved segments, clip envelopes and broader parameter coverag
 
 ## 4. Recording and export
 
-MIDI arming, monitoring, linear recording, loop recording and overdub have shipped. Audio input, monitoring, loop recording and internal resampling now use the same arrangement. Next, verify interface latency on hardware and prototype offline rendering using the same timing and track IDs. Add reversible freeze after mix and stem export.
+MIDI arming, monitoring, linear recording, loop recording and overdub have shipped. Audio input, monitoring, loop recording and internal resampling now use the same arrangement. Interface latency still needs hardware validation. Offline rendering should reuse playback timing and track IDs. Add reversible freeze after mix and stem export.
 
 - [Recording into the arrangement — hardware validation remaining](https://github.com/startup-engineer/relay/issues/30)
 - [Render mixes and stems, freeze and unfreeze tracks](https://github.com/startup-engineer/relay/issues/31)
@@ -71,4 +75,4 @@ Keep file I/O, allocation and compilation off the render callback. Preserve exis
 - Long arrangement audio now streams with bounded per-source caches. Budget aggregate RAM, file descriptors, temporary disk and retained history across unique sources before expanding the one-hour timeline or 4,096-region lane limits.
 - Test conflicting edits from multiple clients, cancellation where supported and recovery after failures. Keep full readback available while adding incremental queries for large projects.
 
-Time stretching and warping remain candidates after media placement and source references stabilize. They have no scheduled milestone.
+Warp and freeze renders must participate in project-wide media accounting.

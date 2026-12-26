@@ -19,9 +19,28 @@ Keep these measurements as comparison points. Rerun the same fixtures on the sam
 
 Six alternating runs informed the comparisons. The candidate missed no deadlines in the audio benchmarks. Cold project opening and uncached waveform rendering remain [separate investigations](https://github.com/startup-engineer/relay/issues/7).
 
-## Proposed next milestones
+## Production priorities
 
-### 1. Record MIDI takes
+### 1. Warp and stretch arrangement audio
+
+- **Timing foundation.** The Rust [warp map](rust/src/warp.rs) pairs original file frames with clip-local ticks. Compile against the absolute placement to avoid drift. Read either direction for seeking and waveform geometry. This module is isolated from playback until the renderer and edit contract are ready.
+- **First audible result.** Fit a known four-bar loop to the project tempo with pitch preserved. Compare candidate stretchers on drums, sustained chords and vocals. Measure transient displacement, pitch drift and stereo alignment, and listen for smearing. Check licensing before choosing a dependency. Preserve the existing unwarped path.
+- **Editing and persistence.** Keep source references and anchors immutable across revisions. Rebuild derived audio off-thread on tempo or marker changes, reject stale results and publish atomically. Share the result across playback, waveform, bounce and export. Test seek, trims, splits, duplication, loops, undo and project reopen at different device rates.
+- **Producer and agent controls.** Expose fit-to-bars, original tempo, warp enable and marker edits through the same revision-checked commands and editor. Test on resident and streamed media.
+
+### 2. Advanced MIDI editing
+
+Start with multi-note selection and velocity editing. Add quantize strength, swing, note-end handling and seeded timing and velocity variation. Preview from the original notes and commit each gesture as one undoable edit. Preserve note identities and test chords, overlaps, clip boundaries and UI/API parity.
+
+### 3. Render mixes and stems, then freeze
+
+For [#31](https://github.com/startup-engineer/relay/issues/31), render a selected range using the same automation, routing and delay compensation as playback. Specify how return signals and tails appear in stems. Test alignment, cancellation, existing-file protection and plug-ins that cannot render offline. Bounce a selected range to a new editable audio region. Add freeze only once unfreeze can restore the editable chain, source, routing and lanes.
+
+## Recording checkpoint
+
+Take lanes and comping are deferred. Existing recording workflows remain supported.
+
+### MIDI takes
 
 The MIDI portion of [#30](https://github.com/startup-engineer/relay/issues/30) shipped in four phases. [Routing](https://github.com/startup-engineer/relay/pull/81) separates arm from selection. [Rust capture](https://github.com/startup-engineer/relay/pull/82) records each physical event once at its render offset. [Placement](https://github.com/startup-engineer/relay/pull/83) validates every destination before publishing one undoable edit. The [desktop](README.md#record-midi) and [agent controls](CONTROL.md#midi-recording) share the take lifecycle.
 
@@ -33,7 +52,7 @@ A three-pass virtual CoreMIDI test with Serum2 and a sampler captured two attack
 
 Follow-up work includes persistent take lanes and comping, source and channel filtering, richer controller data, recording latency calibration and recovery across process interruption.
 
-### 2. Record audio takes
+### Audio takes
 
 [Recording](README.md#record-audio) uses an [off-thread WAV writer](https://github.com/startup-engineer/relay/pull/90), [atomic region placement](https://github.com/startup-engineer/relay/pull/91), [opt-in input and monitoring](https://github.com/startup-engineer/relay/pull/92) and the [shared recording controller](https://github.com/startup-engineer/relay/pull/93). Input tests cover denied permission, simulated loss, alignment, file collisions and writer failure. The device and routes reset on open.
 
@@ -41,13 +60,9 @@ Live resampling captured 105,472 frames at 44.1 kHz. After undo, redo, save and 
 
 Long takes now use bounded disk streaming with the existing one-hour arrangement horizon. Remaining work includes physical input and loopback calibration, aggregate media budgets, persistent take lanes, mixed audio and MIDI takes and device drift correction. Keep the same atomic placement boundary for future modes.
 
-### 3. Render mixes and stems, then freeze
-
-For [#31](https://github.com/startup-engineer/relay/issues/31), render a selected range using the same automation, routing and delay compensation as playback. Specify how return signals and tails appear in stems. Test alignment, cancellation, existing-file protection and plug-ins that cannot render offline. Add freeze only once unfreeze can restore the editable chain, source, routing and lanes.
-
 ## Work that can proceed in parallel
 
-- Prototype offline render comparisons while recording is developed. Agree on frame boundaries and track identity first.
+- Start [resource management](docs/media-resources.md) with unique asset accounting. Include derived warp and freeze files when those land.
 - Continue [history coverage](https://github.com/startup-engineer/relay/issues/26) for native plug-in gestures and preset replacement. Protect intervening edits on replay.
 - Extend automation target discovery and test safe parameter bindings. Use the take lifecycle for gesture recording once it is stable.
 - Keep collaboration external. Build the typed client and optional MCP adapter over the existing API, followed by reversible audition, attributed batches and repeatable rehearsal. Keep chat and model credentials outside Relay.
