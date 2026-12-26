@@ -61,6 +61,7 @@ static void warpRegion(NSDictionary *q,MediaCompletion done,NSString *client=nil
  require(!q[@"enabled"]||clipFlag(q[@"enabled"]),@"Expected enabled boolean");
  bool on=!q[@"enabled"]||[q[@"enabled"] boolValue];
  NSMutableDictionary *r=[rows[i] mutableCopy];
+ require(!r[@"repeatFrames"],@"Turn off Loop Clip before editing warp markers");
  require(on||(r[@"warp"]&&!q[@"mode"]&&!q[@"markers"]&&!q[@"bars"]&&!q[@"bpm"]),@"Disable an existing warp without additional settings");
  unsigned hz=[header[@"sampleRate"] unsignedIntValue],bpm=engine.project.bpm,deviceRate=lround(rate);
  NSDictionary *spec=on?Warp::recipe(r,q,hz,bpm):nil;
@@ -104,7 +105,16 @@ static void prepareWarpTempo(unsigned bpm,NSString *client,MediaCompletion done)
      job.assets[Warp::key(spec)]=Warp::prepare(r[@"source"]?:track[@"source"],spec,hz,bpm,deviceRate);
     }
     NSMutableDictionary *edited=[r mutableCopy];
+    if(r[@"repeatFrames"])edited[@"lengthFrames"]=r[@"repeatFrames"];
     Warp::apply(edited,spec,hz,oldTempo);
+    if(r[@"repeatFrames"]){
+     unsigned period=[edited[@"lengthFrames"] unsignedIntValue];
+     require(period,@"Warped loop too short");
+     double scale=double(period)/[r[@"repeatFrames"] doubleValue];
+     edited[@"repeatFrames"]=@(period);
+     edited[@"phaseFrames"]=@(llround([r[@"phaseFrames"] doubleValue]*scale)%period);
+     edited[@"lengthFrames"]=@(llround([r[@"lengthFrames"] doubleValue]*scale));
+    }
     // Scale the shared origin once so adjacent trims stay sample-contiguous.
     double origin=[r[@"startFrame"] doubleValue]-[r[@"sourceOffsetFrames"] doubleValue];
     long long start=llround(origin*oldTempo/bpm)+[edited[@"sourceOffsetFrames"] longLongValue];

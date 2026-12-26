@@ -33,12 +33,12 @@ static NSUInteger firstMidiPlacement(NSArray *parts,double tick){
  while(lo<hi){
   NSUInteger mid=lo+(hi-lo)/2;
   NSDictionary *p=parts[mid];
-  if([p[@"startTick"] doubleValue]+[p[@"bars"] doubleValue]*BeatClock::bar<=tick)lo=mid+1;
+  if([p[@"startTick"] doubleValue]+midiDurationTicks(p)<=tick)lo=mid+1;
   else hi=mid;
  }
  return lo;
 }
-static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampler,bool loop,
+static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampler,bool sourceEnabled,
                       bool quiet,NSDictionary *clip,double first,NSRect bounds,CGFloat scale,
                       double sampleRate,unsigned tempo,double durationTicks=Timeline::span,
                       const RegionSchedule *plan=nullptr,NSArray *rows=nil,NSDictionary *track=nil){
@@ -94,12 +94,12 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
   [path drawWithColor:ink(tone)];
  };
  const bool arranged=plan&&plan->active;
- const bool audio=sampler&&(arranged||loop);
+ const bool audio=sampler&&(arranged||sourceEnabled);
  NSRect band=bounds;
  // An unsequenced sampler still has a source. Show it once, outside
  // transport time, so it cannot be mistaken for a repeating clip.
  if(sampler&&frames&&!audio&&!midi&&x(0)>-230){
-  type(@"SOURCE   /   LOOP OFF",15+x(0),9,muted);
+  type(@"SOURCE OFF",15+x(0),9,muted);
   auto preview=stereoPath(sample,{0,frames},NSMakeRect(15+x(0),26,204,h-36),scale,1);
   [preview drawWithColor:ink(muted)];
  }
@@ -128,28 +128,32 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
                       10,foreground,true,NSFontWeightMedium,NSTextAlignmentLeft);
      auto audioBox=band;
      audioBox.origin.y+=labelHeight;audioBox.size.height-=labelHeight;
-     trace(a,{span.source,span.count},audioBox,1,foreground,span.asset);
+     if(!span.period)trace(a,{span.source,span.count},audioBox,1,foreground,span.asset);
+     else{
+      double pixel=fpt*page.duration/(w*scale);
+      if(span.period<pixel)fill(NSMakeRect(left,NSMidY(audioBox),right-left,1),foreground);
+      else{
+       unsigned from=std::max(double(span.start),floor(first*fpt));
+       unsigned to=std::min(double(span.end),ceil((first+page.duration)*fpt));
+       if(from<to)span.slices(from,to,[&](unsigned at,unsigned source,unsigned n){
+        trace(at/fpt,{source,n},audioBox,1,foreground,span.asset);
+       });
+      }
+     }
      boundary(box,foreground);
      [NSGraphicsContext restoreGraphicsState];
     }
   }else{
-   double length=frames/fpt;
-   if(w*length<page.duration)type(@"Short loop",8,NSMidY(band)-7,muted);
-   else page.cycles(length,true,[&](double start){
-    cycle(start,length,band,true,[&]{trace(start,{0,frames},band,1,tone);});
-   });
+   if(first*fpt<frames)cycle(0,frames/fpt,band,true,[&]{trace(0,{0,frames},band,1,tone);});
   }
   band.origin.y=h/2;
  }
  if(!midi)return;
- double period=[clip[@"bars"] doubleValue]*BeatClock::bar;
- bool loopMidi=[clip[@"loop"] boolValue];
- if(loopMidi&&w*period<page.duration){
-  fill(band,quiet?RelayStyle::Selected:tint);return;
- }
  auto paintPart=[&](NSDictionary *part,double start){
   bool enabled=[clip[@"enabled"] boolValue]&&[part[@"enabled"] boolValue];
-  double length=[part[@"bars"] doubleValue]*BeatClock::bar;
+  double length=midiDurationTicks(part);
+  double source=[part[@"bars"] doubleValue]*BeatClock::bar;
+  if(start+length<=first)return;
   cycle(start,length,band,enabled,[&]{
    unsigned color=enabled?tone:muted;
    NSRect content=band;
@@ -163,9 +167,14 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
    if(!sampler)for(NSDictionary *note in notes){
     int key=[note[@"key"] intValue];lo=std::min(lo,key);hi=std::max(hi,key);
    }
+   if(!notes.count||w*source<page.duration)return;
    [ink(color)setFill];
-   for(NSDictionary *note in notes){
-    double tick=start+[note[@"tick"] doubleValue],duration=[note[@"duration"] doubleValue];
+   double visible=start+std::max(0.,floor((first-start)/source))*source;
+   double end=std::min(start+length,first+page.duration);
+   for(double base=visible;base<end;base+=source)for(NSDictionary *note in notes){
+    double tick=base+[note[@"tick"] doubleValue];
+    double duration=std::min([note[@"duration"] doubleValue],start+length-tick);
+    if(duration<=0)continue;
     int key=[note[@"key"] intValue];
     if(tick+duration<=first||tick>=first+page.duration)continue;
     if(!sampler){
@@ -182,15 +191,13 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
   });
  };
  NSArray *parts=clip[@"placements"];
- page.cycles(period,loopMidi,[&](double origin){
-  if(!parts){paintPart(clip,origin);return;}
-  for(NSUInteger i=firstMidiPlacement(parts,first-origin);i<parts.count;i++){
-   NSDictionary *part=parts[i];
-   double start=origin+[part[@"startTick"] doubleValue];
-   if(start>=first+page.duration)break;
-   paintPart(part,start);
-  }
- });
+ if(!parts){paintPart(clip,0);return;}
+ for(NSUInteger i=firstMidiPlacement(parts,first);i<parts.count;i++){
+  NSDictionary *part=parts[i];
+  double start=[part[@"startTick"] doubleValue];
+  if(start>=first+page.duration)break;
+  paintPart(part,start);
+ }
 
 }
 
@@ -220,8 +227,10 @@ static NSDictionary *initialPages(RelayProject *next,const TrackGraph &graph,dou
  return [pages copy];
 }
 
-// The horizontal origin is always an absolute transport tick. Never stretch an
-// audio loop to a bar boundary; its period is the decoded frame count.
+// Source playback starts at zero and ends at the exact decoded frame count.
+static bool hitsSource(const Track &v,double tick){
+ return v.playing&&tick>=0&&tick*BeatClock{rate,double(engine.transport.bpm())}.framesPerTick()<v.length();
+}
 // An intermediate zoom level is used once. Draw its exact visible interval
 // directly, retaining the pan cache for the settled view.
 static bool interpolatingScale=false;
@@ -234,7 +243,7 @@ static bool interpolatingScale=false;
  NSSize imageSize;
 
  uint64_t imageRevision,detailRevision;
- BOOL imageQuiet,imageLoop;
+ BOOL imageQuiet,imageSource;
  unsigned imageTempo;
  NSDictionary *dragSource,*pendingEdit;
  NSUInteger warpHandle;
@@ -245,7 +254,8 @@ static bool interpolatingScale=false;
  NSString *rangeToken;
  uint64_t rangeAnchor,rangeEnd;
  unsigned rangeGrid;
- double midiOrigin,midiDown;
+ double midiDown;
+ BOOL midiResize;
  NSNumber *midiDestination;
  double downX,previewStart,previewEnd;
  int dragEdge;
@@ -303,18 +313,17 @@ static void drawRangeRuler(Timeline view);
  auto target=NSApp.delegate;
  [NSApp sendAction:@selector(selectRow:) to:target from:self];
  if(e.clickCount==2)[NSApp sendAction:@selector(sequence:) to:target from:self];
- // Full-source loops and legacy one-pattern lanes have no placement ID.
+ // Full sources and legacy one-pattern lanes have no placement ID.
  auto &voice=*engine.voices[_index];
  auto t=engine.project.tracks[_index];
  NSDictionary *clip=t[@"clip"];
  NSPoint point=[self convertPoint:e.locationInWindow fromView:nil];
  double tick=_first+point.x*_duration/NSWidth(self.bounds);
- if(voice.playing&&voice.length()&&(!hasMidi(clip)||point.y<NSHeight(self.bounds)/2)){
-  BeatClock clock{rate,double(engine.transport.bpm())};
-  clipCue={ClipCue::Source,t[@"id"],nil,uint64_t(tick*clock.framesPerTick()/voice.length())};
+ if(voice.playing&&(!hasMidi(clip)||point.y<NSHeight(self.bounds)/2)){
+  if(hitsSource(voice,tick))clipCue={ClipCue::Source,t[@"id"],nil};
  }else if(!clip[@"placements"]&&[clip[@"notes"] count]){
   uint64_t period=[clip[@"bars"] unsignedLongLongValue]*BeatClock::bar;
-  if(tick<period||[clip[@"loop"] boolValue])clipCue={ClipCue::Midi,t[@"id"],nil,uint64_t(tick/period)};
+  if(tick<period)clipCue={ClipCue::Midi,t[@"id"],nil};
  }
 }
 -(void)mouseDragged:(NSEvent*)e{
@@ -333,7 +342,7 @@ static void drawRangeRuler(Timeline view);
  auto &track=*engine.voices[_index];
  return imageDuration==_duration&&imageQuiet==_quiet&&imageRevision==track.laneRevision&&
         detailRevision==track.regions.detailRevision()&&
-        imageTempo==engine.transport.bpm()&&imageLoop==track.playing.load();
+        imageTempo==engine.transport.bpm()&&imageSource==track.playing.load();
 }
 -(CGImageRef)cachedTile:(double)tick{
  auto &track=*engine.voices[_index];
@@ -343,16 +352,13 @@ static void drawRangeRuler(Timeline view);
   double delta=tick-origins[i];
   if(!delta)return images[i];
   if(track.regions.active)continue;
-  // Reuse only when the grid and all active loops repeat exactly.
+  // Grid-only tiles past the source can be shared. Never repeat audio.
   if(std::fmod(delta,_duration)!=0||std::fmod(delta,Timeline{0,_duration}.division())!=0)continue;
-  if(imageLoop){
-   double frames=delta*BeatClock{rate,double(imageTempo)}.framesPerTick();
-   if(!track.length()||std::fmod(frames,track.length())!=0)continue;
+  if(imageSource){
+   if(hitsSource(track,std::min(tick,origins[i])))continue;
   }
-  if(hasMidi(clip)){
-   double length=[clip[@"bars"] doubleValue]*BeatClock::bar;
-   if(![clip[@"loop"] boolValue]||std::fmod(delta,length)!=0)continue;
-  }else if(track.sampler&&!imageLoop&&(tick==0||origins[i]==0))continue;
+  if(hasMidi(clip))continue;
+  else if(track.sampler&&!imageSource&&(tick==0||origins[i]==0))continue;
   return images[i];
  }
  return nullptr;
@@ -376,7 +382,7 @@ static void drawRangeRuler(Timeline view);
   imageDuration=_duration;imageSize=self.bounds.size;imageQuiet=_quiet;
   auto &track=*engine.voices[_index];
   imageRevision=track.laneRevision;detailRevision=track.regions.detailRevision();imageScale=scale;
-  imageLoop=track.playing.load();imageTempo=engine.transport.bpm();
+  imageSource=track.playing.load();imageTempo=engine.transport.bpm();
  }
  auto ctx=NSGraphicsContext.currentContext.CGContext;
  // Round the shared edge once so opposite half-pixel ties cannot open a seam.
@@ -414,7 +420,7 @@ static void drawRangeRuler(Timeline view);
  imageDuration=_duration;imageSize=self.bounds.size;imageScale=scale;
  imageRevision=engine.voices[_index]->laneRevision;
  imageTempo=engine.transport.bpm();imageQuiet=_quiet;
- imageLoop=engine.voices[_index]->playing.load();
+ imageSource=engine.voices[_index]->playing.load();
 }
 @end
 
@@ -601,9 +607,9 @@ static NSString *const monitorNames[]={@"Auto",@"In",@"Off"};
   _source.toolTip=[NSString stringWithFormat:@"%@ · Monitor %@%@",_source.title,monitor,status];
   _source.contentTintColor=v.route.listens(v.armed)&&engine.deviceInput.available()?ink(RelayStyle::Accent):nil;
  }else{
-  _source.toolTip=v.instrument.unit?@"Open instrument":@"Toggle full sample playback independently of the sequencer";
-  _source.title=v.instrument.unit?@"Editor":v.playing?@"Loop on":@"Loop off";
-  _source.compactTitle=v.instrument.unit?@"AU":@"↻";
+  _source.toolTip=v.instrument.unit?@"Open instrument":@"Play the source once from the start of the arrangement";
+  _source.title=v.instrument.unit?@"Editor":v.playing?@"Source on":@"Source off";
+  _source.compactTitle=v.instrument.unit?@"AU":@"Src";
   _source.contentTintColor=v.playing?ink(RelayStyle::Accent):nil;
  }
  _source.accessibilityLabel=_source.toolTip;

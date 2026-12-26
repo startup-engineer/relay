@@ -148,23 +148,20 @@ static void scrollPlayback(){
   }
   CGContextFlush(ctx);
  }}
- printf("Eight repeating lanes, mean page turn %.3f ms\n",1000*(CACurrentMediaTime()-start)/16);
- for(RetinaTestLane *lane in lanes)assert(lane.paints==0);
+ printf("Eight finite sources, mean page turn %.3f ms\n",1000*(CACurrentMediaTime()-start)/16);
+ // One source tile and one reusable empty grid after the source ends.
+ for(RetinaTestLane *lane in lanes)assert(lane.paints==1);
  auto lane=lanes[0];
  lane.first=BeatClock::bar;
- assert([lane pageIsCurrent]); // Offset the repeating tile, preserving its boundaries.
- lane.first=Timeline::span;
- auto &track=*engine.voices[0];
- track.sample.pcm.resize(track.sample.pcm.size()+2);
- assert(![lane pageIsCurrent]);
- track.sample.pcm.resize(track.sample.pcm.size()-2);
  assert([lane pageIsCurrent]);
+ auto &track=*engine.voices[0];
+ assert(hitsSource(track,0)&&!hitsSource(track,Timeline::span));
+ lane.first=2*Timeline::span;
  auto setPattern=[](int bars,BOOL loop){
   engine.updateTrack(0,@{@"clip":@{@"notes":@[@{@"key":@48,@"tick":@0,@"duration":@1,@"velocity":@1}],
                                    @"bars":@(bars),@"loop":@(loop),@"enabled":@YES}});
  };
- setPattern(2,YES);assert([lane pageIsCurrent]);
- setPattern(3,YES);assert(![lane pageIsCurrent]);
+ setPattern(3,NO);assert(![lane pageIsCurrent]);
  setPattern(2,NO);assert(![lane pageIsCurrent]);
  engine.updateTrack(0,@{@"clip":NSNull.null});
  [NSGraphicsContext restoreGraphicsState];CGContextRelease(ctx);
@@ -370,14 +367,19 @@ static void checkMidiGestures(){
  space();space();
  assert(engine.transport.advance(128).start==clock.frame(3840));
  space();
- choose(1.5,@"Loop MIDI Lane");
- unsigned bars=[engine.project.tracks[i][@"clip"][@"bars"] unsignedIntValue];
- [lane mouseDown:event(NSEventTypeLeftMouseDown,bars+1.5)];
- [lane mouseUp:event(NSEventTypeLeftMouseUp,bars+1.5)];
+ // Extend the second placement by dragging its right edge, then click
+ // within the repetition. Playback cues the placement start.
+ [lane mouseDown:event(NSEventTypeLeftMouseDown,2.98)];
+ [lane mouseDragged:event(NSEventTypeLeftMouseDragged,3.98)];
+ [lane mouseUp:event(NSEventTypeLeftMouseUp,3.98)];
+ assert(midiDurationTicks(parts()[1])==7680);
+ [lane mouseDown:event(NSEventTypeLeftMouseDown,3.5)];
+ [lane mouseUp:event(NSEventTypeLeftMouseUp,3.5)];
  space();
- assert(engine.transport.advance(128).start==clock.frame((bars+1)*3840));
+ assert(engine.transport.advance(128).start==clock.frame(7680));
  space();
- choose(1.5,@"Play MIDI Lane Once");
+ choose(3.5,@"Reset MIDI Length");
+ assert(!parts()[1][@"durationTicks"]);
  auto paused=engine.transport.position();
  [lane mouseDown:event(NSEventTypeLeftMouseDown,2.5)];
  [lane mouseDragged:event(NSEventTypeLeftMouseDragged,4.5)];
@@ -982,7 +984,7 @@ static void recordingControls(){
  desktopCommand(@{@"op":@"record-mode",@"mode":@"protect",@"revision":projectRevision()});
  NSDictionary *original=parts()[0];
  desktopCommand(@{@"op":@"seek",@"tick":@960});
- clipCue={ClipCue::Midi,engine.project.tracks[1][@"id"],original[@"id"],0};
+ clipCue={ClipCue::Midi,engine.project.tracks[1][@"id"],original[@"id"]};
  assert(clipCue.frame()&&*clipCue.frame()==0);
  press(recordKey);block();
  assert(engine.transport.position()>512);
@@ -1155,7 +1157,7 @@ int main(){@autoreleasepool{
  }}
  press(stop);engine.transport.advance(512);assert(!engine.transport.position());
  auto loop=findKey(rows,RelayKey::Action,1);
- press(loop);expect(play);assert(engine.voices[1]->playing&&[loop.title isEqual:@"Loop on"]);
+ press(loop);expect(play);assert(engine.voices[1]->playing&&[loop.title isEqual:@"Source on"]);
  press(loop);assert(!engine.voices[1]->playing);
  press(findKey(rows,RelayKey::Mute,2));assert(engine.voices[1]->mix.mute);
  press(findKey(rows,RelayKey::Solo,3));assert(engine.voices[1]->mix.solo);
@@ -1171,7 +1173,7 @@ int main(){@autoreleasepool{
  auto viewport=scroll.documentVisibleRect;
  auto beforeTrackEdits=engine.project.document;
  editTrack(@{@"op":@"track-mix",@"gain":@0.5,@"pan":@-0.25,@"mute":@NO,@"solo":@NO,@"loop":@YES},1);
- assert([loop.title isEqual:@"Loop on"]);
+ assert([loop.title isEqual:@"Source on"]);
  assert(!findKey(strip,RelayKey::Mute,2).state&&!findKey(strip,RelayKey::Solo,3).state);
  assert([[(RelayFader*)[strip viewWithTag:2] readout] isEqual:mixReadout(false,0.5)]);
  assert([[(RelayFader*)[strip viewWithTag:3] readout] isEqual:mixReadout(true,-0.25)]);
@@ -1185,7 +1187,7 @@ int main(){@autoreleasepool{
  assert(findKey(strip,RelayKey::Mute,2).state&&findKey(strip,RelayKey::Solo,3).state);
  for(int i=0;i<3;++i)[studio redoArrangement:nil];
  assert([engine.project.document isEqual:afterTrackEdits]);
- assert([loop.title isEqual:@"Loop on"]&&[findKey(strip,RelayKey::Track,1).title isEqual:@"Test"]);
+ assert([loop.title isEqual:@"Source on"]&&[findKey(strip,RelayKey::Track,1).title isEqual:@"Test"]);
  assert(scroll.rows[1]==strip&&engine.selected()==selected&&NSEqualRects(viewport,scroll.documentVisibleRect));
  puts("PASS: remote mixer, rename and sampler edits preserve scroll, focus and strip identity");
  scrollPlayback();

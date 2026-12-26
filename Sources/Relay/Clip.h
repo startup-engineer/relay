@@ -14,6 +14,7 @@ struct RustPlayer;
 struct ClipEndpoints {RustPublisher *publisher;RustPlayer *player;};
 using ClipSend=void(*)(void *,uint8_t,uint8_t,uint32_t);
 extern "C" {
+ size_t relay_clip_place(const ProjectNote*,size_t,uint8_t,uint32_t,uint32_t,ProjectNote*,size_t);
  ClipEndpoints relay_clip_create();
  void relay_clip_destroy(ClipEndpoints);
  bool relay_clip_compile(RustPublisher *,uint32_t,bool,bool,const ProjectNote *,size_t);

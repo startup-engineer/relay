@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <vector>
 #include "Transport.h"
+#include "RegionWindow.h"
 #include "StreamReader.h"
 #include "StreamMedia.h"
 
@@ -102,7 +103,28 @@ static RegionSources *loadRegionSources(NSArray *tracks,double rate,NSDictionary
 // Immutable once published. Intervals are half-open, in device frames.
 // No cursor to chase on seek, resume, or edit during playback.
 struct RegionSchedule {
- struct Span { unsigned start,end,source,count; const SampleData *asset; const StreamReader *reader=nullptr; };
+ struct Span {
+  unsigned start,end,source,count;
+  const SampleData *asset;
+  const StreamReader *reader=nullptr;
+  unsigned period=0,phase=0;
+
+  // Shared by playback, streaming and waveform drawing. Work is bounded by
+  // the requested interval even for an hour-long placement or a late seek.
+  template<class Visit> void slices(unsigned begin,unsigned stop,Visit consume)const{
+   unsigned at=begin-start;
+   if(!period){
+    if(at<count)consume(begin,source+at,std::min(stop-begin,count-at));
+    return;
+   }
+   unsigned pos=(phase+at)%period;
+   while(begin<stop){
+    unsigned n=std::min(stop-begin,period-pos);
+    if(pos<count)consume(begin,source+pos,std::min(n,count-pos));
+    begin+=n;pos=0;
+   }
+  }
+ };
  RegionSources *sources=nil;
  bool active=false;
  std::vector<Span> spans;
@@ -125,8 +147,8 @@ struct RegionSchedule {
   auto limit=frame+count;
   for(auto it=firstAfter(frame);it!=spans.end()&&it->start<limit;++it){
    unsigned begin=std::max(unsigned(frame),it->start);
-   unsigned end=std::min(limit,uint64_t(it->start)+it->count);
-   if(begin<end)consume(*it,it->source+(begin-it->start),begin-frame,end-begin);
+   unsigned end=std::min(limit,uint64_t(it->end));
+   it->slices(begin,end,[&](unsigned at,unsigned source,unsigned n){consume(*it,source,at-frame,n);});
   }
  }
  // Sequential reads already queue the next two pages. Only discontinuities
@@ -204,9 +226,16 @@ static RegionSchedule compileRegions(NSArray *rows,NSDictionary *header,double d
   unsigned frames=sample?sample->frames():sourceFrames;
   // SRC can round the decoded EOF and timeline boundaries independently.
   // Keep the exact start and zero-fill any fractional shortage at EOF.
-  require(source<frames&&convert(offset+b-a)<=frames+(deviceRate!=hz),@"Region exceeds source audio");
+  bool repeat=r[@"repeatFrames"]!=nil;
+  require(repeat?integerIn(r[@"repeatFrames"],1,limit):!r[@"phaseFrames"],@"Invalid source repeat");
+  unsigned width=repeat?[r[@"repeatFrames"] unsignedIntValue]:b-a;
+  require(!r[@"phaseFrames"]||integerIn(r[@"phaseFrames"],0,width-1),@"Invalid source phase");
+  unsigned period=repeat?convert(width):0;
+  require(!repeat||period>0,@"Repeat is shorter than one device frame");
+  unsigned phase=repeat?convert([r[@"phaseFrames"] unsignedIntValue])%period:0;
+  require(source<frames&&convert(offset+width)<=frames+(deviceRate!=hz),@"Region exceeds source audio");
   auto *reader=asset?asset->reader.get():nullptr;
-  plan.spans.push_back({start,end,source,std::min(end-start,frames-source),sample,reader});
+  plan.spans.push_back({start,end,source,std::min(repeat?period:end-start,frames-source),sample,reader,period,phase});
   previous=b;
  }
  if(used.count)plan.sources=[used copy];

@@ -29,18 +29,19 @@ static void editMidi(NSDictionary *q,HistoryEdit edit={}){
   [parts addObject:original];
  }
  NSString *action=textField(q,@"action");
- NSDictionary *fields=@{@"add":@[@"id",@"name",@"startTick",@"bars",@"enabled",@"notes"],
+ NSDictionary *fields=@{@"add":@[@"id",@"name",@"startTick",@"bars",@"durationTicks",@"enabled",@"notes"],
    @"move":@[@"id",@"startTick"],@"duplicate":@[@"id",@"newId",@"name",@"startTick"],
-   @"update":@[@"id",@"name",@"bars",@"enabled",@"notes"],@"delete":@[@"id"],
+   @"update":@[@"id",@"name",@"bars",@"durationTicks",@"enabled",@"notes"],@"delete":@[@"id"],
    @"lane":@[@"loop",@"bars",@"enabled"],@"arrange":@[]};
  require(fields[action],@"Unknown MIDI action");
  checkFields(q,[fields[action] arrayByAddingObject:@"action"]);
  NSString *focus=engine.voices[i]->editingClip;
  bool add=[action isEqual:@"add"],duplicate=[action isEqual:@"duplicate"];
- NSNumber *bars=old[@"bars"],*loop=hasMidi(old)?old[@"loop"]:@NO,*enabled=placements?old[@"enabled"]:@YES;
+ NSNumber *bars=old[@"bars"],*enabled=placements?old[@"enabled"]:@YES;
  if([action isEqual:@"lane"]){
   require(placements&& (q[@"bars"]||q[@"loop"]||q[@"enabled"]),@"Arrange a MIDI clip before setting lane options");
-  bars=q[@"bars"]?:bars;loop=q[@"loop"]?:loop;enabled=q[@"enabled"]?:enabled;
+  require(!q[@"loop"]||(clipFlag(q[@"loop"])&&![q[@"loop"] boolValue]),@"Use durationTicks on a placement to repeat its source");
+  bars=q[@"bars"]?:bars;enabled=q[@"enabled"]?:enabled;
  }else if([action isEqual:@"arrange"]){
   require(!placements&&parts.count,@"Choose a populated single clip");
   focus=@"original";
@@ -61,9 +62,13 @@ static void editMidi(NSDictionary *q,HistoryEdit edit={}){
   }else{
    if(add||duplicate||[action isEqual:@"move"])
     require(integerIn(q[@"startTick"],0,UINT32_MAX),@"Provide startTick");
-   for(NSString *key in @[@"name",@"startTick",@"bars",@"enabled",@"notes"])if(q[key])part[key]=q[key];
+   for(NSString *key in @[@"name",@"startTick",@"bars",@"durationTicks",@"enabled",@"notes"])if(q[key])part[key]=q[key];
    require(integerIn(part[@"bars"],1,16),@"MIDI clips span 1–16 bars");
-   uint64_t end=[part[@"startTick"] unsignedLongLongValue]+[part[@"bars"] unsignedIntValue]*BeatClock::bar;
+   if(part[@"durationTicks"]){
+    if(part[@"durationTicks"]==NSNull.null)[part removeObjectForKey:@"durationTicks"];
+    else require(integerIn(part[@"durationTicks"],1,maxSourcePasses*BeatClock::bar),@"Provide a positive durationTicks up to 4500 bars or null for one source pass");
+   }
+   uint64_t end=[part[@"startTick"] unsignedLongLongValue]+midiDurationTicks(part);
    bars=@(std::max<uint64_t>(bars.unsignedIntValue,(end+BeatClock::bar-1)/BeatClock::bar));
    NSUInteger position=[parts indexOfObject:part inSortedRange:NSMakeRange(0,parts.count)
        options:NSBinarySearchingInsertionIndex usingComparator:^NSComparisonResult(NSDictionary *a,NSDictionary *b){
@@ -73,6 +78,6 @@ static void editMidi(NSDictionary *q,HistoryEdit edit={}){
    if(!q[@"op"]||!focus)focus=part[@"id"];
   }
  }
- NSDictionary *lane=parts.count?@{@"bars":bars,@"loop":loop,@"enabled":enabled,@"placements":parts}:nil;
+ NSDictionary *lane=parts.count?@{@"bars":bars,@"loop":@NO,@"enabled":enabled,@"placements":parts}:nil;
  commitMidi(i,lane,focus,edit);[roll bind];
 }

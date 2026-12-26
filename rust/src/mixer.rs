@@ -50,11 +50,11 @@ impl Channel {
     }
 }
 
-/// Persistent one-shot state, full-loop enable, fader and peak history for a track.
+/// Persistent one-shot state, source playback, fader and peak history for a track.
 pub struct Track<'a> {
     pub sampler: Sampler<'a>,
     pub channel: Channel,
-    pub full_loop: bool,
+    pub source_enabled: bool,
     pub choke: bool,
     state: State,
     interval_peak: [f32; 2],
@@ -67,7 +67,7 @@ impl<'a> Track<'a> {
         Self {
             sampler,
             channel: Channel::default(),
-            full_loop: false,
+            source_enabled: false,
             choke: false,
             state: State::default(),
             interval_peak: [0.; 2],
@@ -186,7 +186,7 @@ impl Mixer {
         track.state =
             track
                 .sampler
-                .render_prepared(plan, track.full_loop, scratch, events, track.choke);
+                .render_prepared(plan, track.source_enabled, scratch, events, track.choke);
         track.sum(scratch, output, any_solo);
     }
 

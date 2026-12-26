@@ -43,6 +43,12 @@ int main(){@autoreleasepool{
   // Reimport a streamed source. Start far inside it so the renderer
   // needs disk pages beyond the startup cache, then verify every frame.
   NSString *longPath=[dir stringByAppendingPathComponent:@"long.wav"];
+  engine.setMix(0,@{@"loopEnabled":@NO});
+  auto repeat=@{@"id":@"short",@"startFrame":@0,@"lengthFrames":@(unsigned(rate*40)),
+                @"sourceOffsetFrames":@0,@"repeatFrames":@173};
+  engine.project.arrangement=linearArrangement(rate);
+  engine.updateTrack(0,@{@"regions":@[repeat]});
+  engine.voices[0]->regions=compileRegions(@[repeat],engine.project.arrangement,rate,173);
   offlineRender(longPath,0,BeatClock::bar*20);
   auto *source=decodeRegionSource(longPath,rate);
   assert(source->reader);

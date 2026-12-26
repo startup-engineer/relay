@@ -64,10 +64,14 @@ static void checkPlacements(){
   [parts addObject:@{@"id":@(i).stringValue,@"name":@"Test",@"startTick":@(i*2*BeatClock::bar),
    @"bars":@1,@"enabled":@YES,@"notes":@[@{@"tick":@0,@"duration":@1,@"key":@0,@"velocity":@1}]}];
  }
- auto lane=@{@"bars":@2048,@"enabled":@YES,@"loop":@YES,@"placements":parts};
+ auto lane=@{@"bars":@2048,@"enabled":@YES,@"loop":@NO,@"placements":parts};
  assert([p update:0 values:@{@"clip":lane}]);
  assert([p.formatVersion intValue]==4&&[[RelayProject read:p.document].document isEqual:p.document]);
  auto before=p.document;
+ NSMutableDictionary *old=[before mutableCopy],*oldRow=[p.tracks[0] mutableCopy],*oldLane=[lane mutableCopy];
+ oldLane[@"loop"]=@YES;oldRow[@"clip"]=oldLane;old[@"tracks"]=@[oldRow];
+ auto migrated=[RelayProject read:old];
+ assert([migrated.document isEqual:before]&&[oldLane[@"loop"] boolValue]);
  parts[1]=parts[0];
  assert(![p update:0 values:@{@"clip":lane}]&&[p.document isEqual:before]);
  Clip schedule;assert(decodeClip(p.tracks[0][@"clip"],schedule));
@@ -80,6 +84,18 @@ static void checkPlacements(){
  player.begin({clock.frame(2046*BeatClock::bar),true,true,120},48000,false,send);
  player.until(64,send);assert(count==2);
  puts("PASS: 1024 independent MIDI placements, immutable document, long seek and precise release");
+ NSMutableDictionary *phrase=[p.tracks[0][@"clip"][@"placements"][0] mutableCopy];
+ phrase[@"notes"]=@[@{@"tick":@10,@"duration":@90,@"key":@60,@"velocity":@90}];
+ phrase[@"durationTicks"]=@(2*BeatClock::bar+20);
+ auto linear=@{@"bars":@3,@"loop":@NO,@"enabled":@YES,@"placements":@[phrase]};
+ Clip repeated;
+ assert(decodeClip(linear,repeated)&&repeated.size==3&&!repeated.loop);
+ assert(repeated.notes[1].tick==BeatClock::bar+10&&repeated.notes[2].duration==10);
+ assert([p update:0 values:@{@"clip":linear}]&&[[RelayProject read:p.document].document isEqual:p.document]);
+ phrase[@"durationTicks"]=@10;
+ Clip trimmed;
+ assert(decodeClip(linear,trimmed)&&!trimmed.size&&[phrase[@"notes"] count]==1);
+ puts("PASS: bounded MIDI source repeat, clipped release and non-destructive trim");
 }
 static void checkDenseEdits(){
  RelayProject *p=[RelayProject new];

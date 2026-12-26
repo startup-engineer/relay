@@ -204,6 +204,10 @@ static bool validRow(NSDictionary *t,Clip &schedule,bool keepClip=false,bool kee
  _tracks=[next copy];
 }
 -(NSNumber *)minimumVersion{
+ for(NSDictionary *track in _tracks){
+  for(NSDictionary *part in track[@"clip"][@"placements"])if(part[@"durationTicks"])return @9;
+  for(NSDictionary *region in track[@"regions"])if(region[@"repeatFrames"])return @9;
+ }
  for(NSDictionary *track in _tracks)for(NSDictionary *r in track[@"regions"])if(r[@"warp"])return @7;
  for(NSDictionary *track in _tracks)if(track[@"automation"])return @6;
  for(NSDictionary *track in _tracks)if(track[@"inserts"]||track[@"sends"]||[track[@"kind"] isEqual:@"return"])return @5;
@@ -213,14 +217,14 @@ static bool validRow(NSDictionary *t,Clip &schedule,bool keepClip=false,bool kee
  }
  return self.arrangement?@3:@2;
 }
--(NSNumber *)formatVersion{return self.arrangement?@8:[self minimumVersion];}
+-(NSNumber *)formatVersion{return @(std::max(self.arrangement?8:2,[[self minimumVersion] intValue]));}
 -(NSDictionary *)document {
  NSMutableDictionary *doc=[@{@"version":self.formatVersion,@"bpm":@(self.bpm),@"tracks":_tracks,@"selected":self.selected} mutableCopy];
  if(self.arrangement)doc[@"arrangement"]=self.arrangement;
  return [doc copy];
 }
 +(instancetype)read:(NSDictionary *)doc {
- if(![doc isKindOfClass:NSDictionary.class]||!integerIn(doc[@"version"],1,8)||
+ if(![doc isKindOfClass:NSDictionary.class]||!integerIn(doc[@"version"],1,9)||
     ![doc[@"tracks"] isKindOfClass:NSArray.class]||[doc[@"tracks"] count]>32)return nil;
  RelayProject *p=[self new];
  if([doc[@"version"] intValue]==3||([doc[@"version"] intValue]>=4&&doc[@"arrangement"])){
@@ -238,7 +242,16 @@ static bool validRow(NSDictionary *t,Clip &schedule,bool keepClip=false,bool kee
   if(!integerIn(doc[@"bpm"],30,300))return nil;
   p.bpm=[doc[@"bpm"] unsignedIntValue];
  }
- for(NSDictionary *t in doc[@"tracks"])if(![p append:t]||(t[@"regions"]&&!p.arrangement))return nil;
+ for(NSDictionary *source in doc[@"tracks"]){
+  if(![source isKindOfClass:NSDictionary.class])return nil;
+  NSDictionary *t=source,*clip=t[@"clip"];
+  if(clip&&![clip isKindOfClass:NSDictionary.class])return nil;
+  if([doc[@"version"] intValue]<9&&clipFlag(clip[@"loop"])&&[clip[@"loop"] boolValue]){
+   NSMutableDictionary *lane=[clip mutableCopy],*row=[t mutableCopy];
+   lane[@"loop"]=@NO;row[@"clip"]=lane;t=row;
+  }
+  if(![p append:t]||(t[@"regions"]&&!p.arrangement))return nil;
+ }
  if(!Automation::validRouting(p.tracks))return nil;
  if([[p minimumVersion] intValue]>=4&&[doc[@"version"] intValue]<[[p minimumVersion] intValue])return nil;
  if(p.tracks.count?![[p.tracks valueForKey:@"id"] containsObject:doc[@"selected"]]:![@"" isEqual:doc[@"selected"]])return nil;

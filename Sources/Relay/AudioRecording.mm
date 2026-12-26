@@ -39,7 +39,7 @@ static void startAudio(NSDictionary *q,NSString *client,MediaCompletion done){
   auto &v=*engine.voices[i];
   if(!v.armed)continue;
   require(v.route.feed!=AudioFeed::Midi,@"Record audio and MIDI in separate takes");
-  require(!v.playing,@"Turn off the source loop before recording audio");
+  require(!v.playing,@"Turn off source playback before recording audio");
   if(v.route.external())expect(engine.deviceInput.available()&&!engine.deviceInput.failed(),@"audio_unavailable",
                                @"Enable audio input in the track menu or choose Resampling");
   NSNumber *feed=@(unsigned(v.route.feed));

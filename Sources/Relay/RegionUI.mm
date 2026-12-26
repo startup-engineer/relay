@@ -39,7 +39,7 @@ static double laneHeight(unsigned i){
  NSString *track=engine.project.tracks[_index][@"id"];
  selectRegion(r?@{@"track":track,@"region":r[@"id"]}:nil);
  if(!r)return YES;
- if(r[@"warp"]&&p.y>=laneHeight(_index)-10){
+ if(!r[@"repeatFrames"]&&r[@"warp"]&&p.y>=laneHeight(_index)-10){
   WarpUI::Geometry map(r);
   double at=double(frame)-[r[@"startFrame"] doubleValue];
   double tolerance=5*[self framesPerPoint]*[engine.project.arrangement[@"sampleRate"] doubleValue]/rate;
@@ -125,7 +125,7 @@ static double laneHeight(unsigned i){
   [[ink(0xbc4815) colorWithAlphaComponent:.15]setFill];
   NSRectFillUsingOperation(box,NSCompositingOperationSourceOver);
  }
- if(!preview)WarpUI::draw(t[@"regions"][i],box,scale*hz/rate,warpHandle,warpPreview);
+ if(!preview&&!t[@"regions"][i][@"repeatFrames"])WarpUI::draw(t[@"regions"][i],box,scale*hz/rate,warpHandle,warpPreview);
  [ink(preview?RelayStyle::Accent:outline)setFill];
  NSFrameRectWithWidth(box,.8);
  for(double edge:{x,NSMaxX(box)-1})NSRectFill(NSMakeRect(edge,NSMidY(box)-4,1,8));
@@ -158,7 +158,9 @@ static double laneHeight(unsigned i){
   action.target=self;action.representedObject=@{@"revision":@(documentRevision),@"edit":edit};
  };
  if(r){
-  [self addWarpActions:menu track:track row:r frame:rawFrame tolerance:5*[self framesPerPoint]*[header[@"sampleRate"] doubleValue]/rate];
+  item(@"Loop Clip",@{@"action":@"repeat",@"track":track,@"region":r[@"id"],@"enabled":@(!r[@"repeatFrames"])});
+  [menu itemWithTitle:@"Loop Clip"].state=r[@"repeatFrames"]?NSControlStateValueOn:NSControlStateValueOff;
+  if(!r[@"repeatFrames"])[self addWarpActions:menu track:track row:r frame:rawFrame tolerance:5*[self framesPerPoint]*[header[@"sampleRate"] doubleValue]/rate];
   unsigned length=[r[@"lengthFrames"] unsignedIntValue];
   unsigned next=[r[@"startFrame"] unsignedIntValue]+length;
   for(NSDictionary *other in t[@"regions"]){

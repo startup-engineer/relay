@@ -31,6 +31,32 @@ pub unsafe extern "C" fn relay_clip_destroy(channel: Channel) {
     }
 }
 
+/// # Safety
+/// Source and destination are disjoint, initialized arrays, exclusively
+/// borrowed for the call. Return SIZE_MAX on invalid input or overflow.
+#[no_mangle]
+pub unsafe extern "C" fn relay_clip_place(
+    notes: *const Note,
+    count: usize,
+    bars: u8,
+    start: u32,
+    duration: u32,
+    out: *mut Note,
+    capacity: usize,
+) -> usize {
+    if notes.is_null()
+        || out.is_null()
+        || count > relay_engine::clip::MAX_NOTES
+        || capacity > isize::MAX as usize / size_of::<Note>()
+    {
+        return usize::MAX;
+    }
+    let source = unsafe { std::slice::from_raw_parts(notes, count) };
+    let destination = unsafe { std::slice::from_raw_parts_mut(out, capacity) };
+    relay_engine::clip::place_notes(source, bars, start, duration, destination)
+        .unwrap_or(usize::MAX)
+}
+
 // The note array contains count initialized entries for this call only.
 unsafe fn compile(
     bars: u32,

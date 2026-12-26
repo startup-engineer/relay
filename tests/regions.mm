@@ -157,6 +157,19 @@ static void scheduleTests(){
  auto shortFile=compileRegions(@[@{@"id":@"x",@"startFrame":@0,@"lengthFrames":@6,@"sourceOffsetFrames":@0}],h,48000,6);
  shortFile.read(pcm,4,left,right,3);
  assert(left[0]==5&&left[1]==6&&left[2]==0);
+ // The repeat window keeps its phase when split inside the third pass.
+ NSMutableArray *clips=[NSMutableArray arrayWithObject:rows[0]];
+ applyRegionEdit(clips,@{@"action":@"repeat",@"enabled":@YES,@"region":@"a",@"lengthFrames":@13},h,120,0);
+ applyRegionEdit(clips,@{@"action":@"split",@"atFrame":@11,@"id":@"right",@"region":@"a"},h,120,0);
+ assert([clips[1][@"phaseFrames"] intValue]==2);
+ auto bounded=compileRegions(clips,h,44100,6);
+ float a[20],b[20];bounded.read(pcm,0,a,b,20);
+ for(int i=0;i<20;i++)assert(a[i]==(i>=1&&i<14?3+(i-1)%4:0)&&a[i]==-b[i]);
+ applyRegionEdit(clips,@{@"action":@"trim",@"region":@"right",@"startFrame":@12},h,120,0);
+ applyRegionEdit(clips,@{@"action":@"repeat",@"region":@"right",@"enabled":@NO},h,120,0);
+ auto once=compileRegions(clips,h,44100,6);
+ once.read(pcm,11,a,b,3);
+ assert(a[0]==0&&a[1]==6&&a[2]==0);
  auto converted=compileRegions(rows,h,48000,7);
  assert(converted.spans[0].end==converted.spans[1].start);
  for(NSArray *bad in @[@[rows[0],rows[0]],@[rows[1],rows[0]],@[@{}]]){

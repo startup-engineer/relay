@@ -22,6 +22,39 @@ pub enum ClipError {
     Overlap,
 }
 
+/// Project a validated source into one finite timeline slot. The document
+/// retains just the source notes. The immutable schedule owns all its edges.
+pub fn place_notes(
+    notes: &[Note],
+    bars: u8,
+    start: u32,
+    duration: u32,
+    out: &mut [Note],
+) -> Result<usize, ClipError> {
+    if duration == 0 || start.checked_add(duration).is_none() {
+        return Err(ClipError::InvalidBars);
+    }
+    Clip::compile(bars, false, true, notes)?;
+    let period = u32::from(bars) * BAR as u32;
+    let mut count = 0;
+    if !notes.is_empty() {
+        for offset in (0..duration).step_by(period as usize) {
+            let remaining = duration - offset;
+            for &note in notes {
+                if note.tick < remaining {
+                    *out.get_mut(count).ok_or(ClipError::TooManyNotes)? = Note {
+                        tick: start + offset + note.tick,
+                        duration: note.duration.min(remaining - note.tick),
+                        ..note
+                    };
+                    count += 1;
+                }
+            }
+        }
+    }
+    Ok(count)
+}
+
 #[derive(Default, Clone, Copy)]
 struct Edge {
     tick: u32,

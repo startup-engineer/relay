@@ -113,13 +113,8 @@ static NSDictionary *lane(NSDictionary *row,const MidiTake &tape,Tick start,Tick
  loop.fold(start,stop,[&](Span s){written.push_back(s);});
  std::sort(written.begin(),written.end(),[](Span a,Span b){return a.from<b.from;});
  Tick first=written.front().from,end=written.back().to;
- bool repeating=existing&&[old[@"loop"] boolValue];
  Tick laneLength=Tick([old[@"bars"] unsignedIntValue])*bar;
- Tick base=repeating?first/laneLength*laneLength:0;
- require(!repeating||end-base<=laneLength,@"Take crosses a repeating MIDI pattern. Align the loop or choose Play MIDI Lane Once.");
- require(end-base<=limit,@"Move the take earlier in the arrangement");
- first-=base;end-=base;
- for(auto &span:written){span.from-=base;span.to-=base;}
+ require(end<=limit,@"Move the take earlier in the arrangement");
  if(overdub)written.clear();
 
  Stream input;
@@ -127,7 +122,7 @@ static NSDictionary *lane(NSDictionary *row,const MidiTake &tape,Tick start,Tick
  for(unsigned i=0;i<count;++i){
   auto n=notes[i];
   loop.fold(start+n.tick,start+off(n),[&](Span s){
-   input.notes.push_back({unsigned(s.from-base),unsigned(s.to-s.from),n.key,n.velocity});
+   input.notes.push_back({unsigned(s.from),unsigned(s.to-s.from),n.key,n.velocity});
   });
  }
  normalize(input.notes);
@@ -156,7 +151,25 @@ static NSDictionary *lane(NSDictionary *row,const MidiTake &tape,Tick start,Tick
  for(NSDictionary *part in parts){
   Tick pos=[part[@"startTick"] unsignedIntValue];
   gap(pos);
-  Span band{pos,pos+[part[@"bars"] unsignedIntValue]*bar};
+  Span band{pos,pos+midiDurationTicks(part)};
+  // An overdub on one repetition must not change every other occurrence.
+  // Only split an extended source when the take actually writes to it.
+  Tick period=[part[@"bars"] unsignedIntValue]*bar;
+  bool touched=!input.tails.empty()||(input.cursor<input.notes.size()&&input.notes[input.cursor].tick<band.to)||
+      std::any_of(written.begin(),written.end(),[&](Span s){return s.intersects(band);});
+  if(touched&&band.to-pos>period){
+   for(Tick at=pos;at<band.to;at+=period){
+    Span slice{at,std::min(at+period,band.to)};
+    NSMutableDictionary *copy=[part mutableCopy];
+    if(at!=pos)copy[@"id"]=NSUUID.UUID.UUIDString;
+    copy[@"startTick"]=@(at);
+    if(slice.to-at==period)[copy removeObjectForKey:@"durationTicks"];
+    else copy[@"durationTicks"]=@(slice.to-at);
+    [result addObject:mergePart(copy,slice,input.read(slice),written)];
+   }
+   cursor=band.to;
+   continue;
+  }
   auto updated=mergePart(part,band,input.read(band),written);
   if(legacy){
    if(end<=band.to)return updated;
@@ -168,13 +181,13 @@ static NSDictionary *lane(NSDictionary *row,const MidiTake &tape,Tick start,Tick
   [result addObject:updated];
   cursor=band.to;
  }
- gap(repeating?laneLength:limit);
+ gap(limit);
  if(!result.count)return old;
  NSDictionary *last=result.lastObject;
- Tick lastEnd=[last[@"startTick"] unsignedLongLongValue]+[last[@"bars"] unsignedIntValue]*bar;
+ Tick lastEnd=[last[@"startTick"] unsignedLongLongValue]+midiDurationTicks(last);
  NSMutableDictionary *out=[old mutableCopy]?:[NSMutableDictionary dictionary];
  [out removeObjectForKey:@"notes"];
- out[@"placements"]=result;out[@"enabled"]=@YES;out[@"loop"]=@(repeating);
+ out[@"placements"]=result;out[@"enabled"]=@YES;out[@"loop"]=@NO;
  out[@"bars"]=@((std::max(laneLength,lastEnd)+bar-1)/bar);
  return out;
 }

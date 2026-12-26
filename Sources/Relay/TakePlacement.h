@@ -51,7 +51,6 @@ static NSArray *segments(const MidiTake &take,uint64_t start,uint64_t length){
 static NSDictionary *lane(NSDictionary *row,NSArray *segments){
  NSDictionary *old=row[@"clip"];
  bool populated=hasMidi(old);
- require(!populated||![old[@"loop"] boolValue],@"Choose Play MIDI Lane Once and retry in an empty range");
  require(!populated||[old[@"enabled"] boolValue],@"Enable this MIDI lane before placing the take");
  NSMutableArray *parts=[old[@"placements"] mutableCopy]?:[NSMutableArray array];
  if(populated&&!parts.count){
@@ -72,7 +71,7 @@ static NSDictionary *lane(NSDictionary *row,NSArray *segments){
  for(NSDictionary *clip in parts){
   uint64_t start=[clip[@"startTick"] unsignedLongLongValue];
   require(start>=end,@"Take overlaps a MIDI clip. Choose an empty position and retry at the cursor.");
-  end=start+[clip[@"bars"] unsignedIntValue]*BeatClock::bar;
+  end=start+midiDurationTicks(clip);
  }
  auto bars=std::max<uint64_t>([old[@"bars"] unsignedIntValue],(end+BeatClock::bar-1)/BeatClock::bar);
  return @{@"bars":@(bars),@"placements":parts,@"loop":@NO,@"enabled":@YES};

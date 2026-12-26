@@ -51,7 +51,7 @@ static void applyMix(unsigned i,NSDictionary *values,HistoryEdit edit){
   applyMix(index,e.entry[@"values"],e);
   [scroll.rows[index] animateMix:Timing{}];
  },nil,laneBytes(before[@"values"][@"automation"]));
- // Replaying a loop flag must never start or rewind the transport.
+ // Replaying a source toggle must never start or rewind the transport.
  if(!edit.entry&&[values[@"loopEnabled"] boolValue])requestTransport(RelayKey::Play,PlayFrom::Cursor);
 }
 static bool commitSampler(unsigned i,NSDictionary *values,HistoryEdit edit){
@@ -111,8 +111,8 @@ static void editMix(NSDictionary *q,unsigned i,HistoryEdit edit){
  if(q[@"pan"])require(trackNumberIn(q[@"pan"],-1,1),@"Pan must be −1 to 1");
  for(NSString *key in @[@"mute",@"solo",@"loop"])
   if(q[key])require(clipFlag(q[key]),@"Mute, solo and loop require booleans");
- if([q[@"loop"] boolValue])require(!track.regions.active,@"Remove region mode before enabling the source loop");
- if(q[@"loop"])require(track.sampler&&!track.audioLane,@"Loop requires a sampler track");
+ if([q[@"loop"] boolValue])require(!track.regions.active,@"Remove regions before enabling source playback");
+ if(q[@"loop"])require(track.sampler&&!track.audioLane,@"Source playback requires a sampler track");
 
  NSMutableDictionary *values=[NSMutableDictionary dictionary];
  for(NSString *key in @[@"gain",@"pan",@"mute",@"solo"])if(q[key])values[key]=q[key];

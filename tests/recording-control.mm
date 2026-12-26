@@ -155,7 +155,7 @@ static void checkTakeMerge(){
   return @{@"tick":@(on),@"duration":@(length),@"key":@(key),@"velocity":@(velocity)};
  };
  auto check=[](NSDictionary *lane){Clip clip;assert(decodeClip(lane,clip));};
- NSDictionary *old=@{@"enabled":@YES,@"loop":@YES,@"bars":@8,
+ NSDictionary *old=@{@"enabled":@YES,@"loop":@NO,@"bars":@8,
                       @"notes":@[event(100,200,50,94),event(1100,480,52,85),event(1800,300,55,65)]};
  NSDictionary *row=@{@"name":@"Keys",@"clip":old};
  // Begin inside a subrange. A partial second pass replaces the first-pass
@@ -168,7 +168,7 @@ static void checkTakeMerge(){
  check(overdub);
  NSArray *expected=@[event(100,200,50,94),event(1100,200,52,85),event(1300,40,52,85),
                      event(1350,40,52,72),event(1700,50,54,77),event(1800,300,55,65)];
- assert([overdub[@"notes"] isEqual:expected]&&[overdub[@"loop"] boolValue]);
+ assert([overdub[@"notes"] isEqual:expected]&&![overdub[@"loop"] boolValue]);
  auto replace=TakeMerge::lane(row,tape,1200,1250,1000,2000,false);
  check(replace);
  expected=@[event(100,200,50,94),event(1350,40,52,72),event(1700,50,54,77),event(2000,100,55,65)];
@@ -180,17 +180,17 @@ static void checkTakeMerge(){
  expected=@[event(100,200,50,94),event(1100,100,52,85),event(1210,20,68,72),
             event(1300,280,52,85),event(1800,300,55,65)];
  assert([replace[@"notes"] isEqual:expected]);
- // Both later occurrences of the lane and exact same-pitch collisions
- // target the same underlying pattern. Last pass velocity wins.
+ // Later takes leave earlier placements intact. Last pass velocity wins.
  begin();note(0,30,50,44);note(3840,60,50,70);assert(tape.finish(clock.frame(3900)));
  overdub=TakeMerge::lane(row,tape,30820,3900,30720,34560,true);
  check(overdub);
- assert([overdub[@"notes"] count]==3&&[overdub[@"notes"][0] isEqual:event(100,60,50,70)]);
+ assert([overdub[@"placements"] count]==2&&[overdub[@"placements"][0][@"notes"] isEqual:old[@"notes"]]);
+ assert([overdub[@"placements"][1][@"notes"][0] isEqual:event(100,60,50,70)]);
  // A held note crossing the wrap keeps its head and tail. Preserve
  // identity, color and all untouched placements around the new clip.
  NSDictionary *a=@{@"id":@"a",@"name":@"First",@"startTick":@0,@"bars":@1,@"notes":@[],@"enabled":@YES};
  NSDictionary *b=@{@"id":@"b",@"name":@"Third",@"color":@"#337744",@"startTick":@7680,@"bars":@1,@"notes":@[],@"enabled":@YES};
- NSDictionary *placed=@{@"name":@"Keys",@"clip":@{@"enabled":@YES,@"loop":@YES,@"bars":@3,@"placements":@[a,b]}};
+ NSDictionary *placed=@{@"name":@"Keys",@"clip":@{@"enabled":@YES,@"loop":@NO,@"bars":@3,@"placements":@[a,b]}};
  begin();note(0,120,65,65);assert(tape.finish(clock.frame(120)));
  overdub=TakeMerge::lane(placed,tape,11460,120,3840,11520,true);
  check(overdub);
@@ -199,22 +199,30 @@ static void checkTakeMerge(){
  assert([parts[1][@"notes"][0] isEqual:event(0,60,65,65)]);
  assert([parts[2][@"id"] isEqual:@"b"]&&[parts[2][@"color"] isEqual:b[@"color"]]);
  assert([parts[2][@"notes"][0] isEqual:event(3780,60,65,65)]);
+ // Editing one repeated copy leaves its source and the other passes intact.
+ NSMutableDictionary *repeat=[a mutableCopy];repeat[@"durationTicks"]=@9600;
+ auto repeated=@{@"name":@"Keys",@"clip":@{@"enabled":@YES,@"loop":@NO,@"bars":@3,@"placements":@[repeat]}};
+ begin();note(0,120,65,65);assert(tape.finish(clock.frame(120)));
+ auto punched=TakeMerge::lane(repeated,tape,3900,120,0,0,true);
+ check(punched);
+ parts=punched[@"placements"];
+ assert(parts.count==3&&[parts[0][@"notes"] count]==0&&[parts[2][@"notes"] count]==0);
+ assert([parts[1][@"notes"][0] isEqual:event(60,120,65,65)]&&midiDurationTicks(parts[2])==1920);
  // Loop on an empty destination produces one editable placement.
  begin();note(10,40,55,114);note(4040,80,65,110);assert(tape.finish(clock.frame(4300)));
  overdub=TakeMerge::lane(@{@"name":@"New"},tape,3840,4300,3840,7680,true);
  check(overdub);
  parts=overdub[@"placements"];
  assert(parts.count==1&&[parts[0][@"startTick"] intValue]==3840&&[parts[0][@"notes"] count]==2);
- // An unrepresentable write rejects the entire plan without touching a clip.
+ // Recording past the end of a clip creates the next placement.
+ auto after=TakeMerge::lane(row,tape,29600,4300,0,0,true);
+ check(after);assert([after[@"placements"] count]==2&&[old[@"notes"] count]==3);
  bool refused=false;
- @try{TakeMerge::lane(row,tape,29600,4300,0,0,true);}
- @catch(NSException *){refused=true;}
- assert(refused&&[old[@"notes"] count]==3);
  // A running eight-bar pattern can join capture at an arbitrary tick.
  begin();note(0,96,60,91);note(30720,120,60,107);assert(tape.finish(clock.frame(30960)));
  overdub=TakeMerge::lane(row,tape,656,30960,0,30720,true);
  check(overdub);
- assert([overdub[@"bars"] intValue]==8&&[overdub[@"loop"] boolValue]&&!overdub[@"placements"]);
+ assert([overdub[@"bars"] intValue]==8&&![overdub[@"loop"] boolValue]&&!overdub[@"placements"]);
  assert([overdub[@"notes"][1] isEqual:event(656,120,60,107)]);
  // Three complete turns including a silent tail. No orphan blank clip.
  begin();note(0,60,60,80);assert(tape.finish(clock.frame(3000)));
@@ -337,10 +345,13 @@ static void checkAudioRecording(NSString *dir,NSString *sample){
  // Drive the real writer faster than wall time, allowing the disk thread to drain.
  success(@{@"op":@"audio-route",@"revision":revision(),@"track":a,@"source":@"resample",@"monitor":@"off"});
  success(@{@"op":@"track-mix",@"revision":revision(),@"track":a,@"solo":@NO});
- engine.voices[0]->sample.pcm[24]=.5f;
- engine.voices[0]->sample.pcm[25]=-.25f;
+ // Put a transient at the actual seek target, independent of any loop.
+ unsigned hz=unsigned(rate),index=2*(121*hz+12);
+ auto &pcm=engine.voices[0]->sample.pcm;
+ pcm.resize(index+2);
+ pcm[index]=.5f;
+ pcm[index+1]=-.25f;
  success(@{@"op":@"seek",@"tick":@0});
- unsigned hz=unsigned(rate);
  async(@"record-start");
  for(unsigned i=0;i<(hz*123+511)/512;i++){
   render();

@@ -50,7 +50,7 @@ pub unsafe extern "C" fn relay_sampler_destroy(handle: *mut LiveSampler) {
 /// # Safety
 /// pcm spans length stereo frames. Output planes are exclusive and span frames floats.
 #[no_mangle]
-pub unsafe extern "C" fn relay_loop(
+pub unsafe extern "C" fn relay_source(
     pcm: *const f32,
     length: u32,
     start: u64,
@@ -58,40 +58,28 @@ pub unsafe extern "C" fn relay_loop(
     right: *mut f32,
     frames: u32,
 ) -> u32 {
-    if length == 0 || frames as usize > MAX_FRAMES {
-        return 0;
-    }
-    let source = unsafe { slice::from_raw_parts(pcm.cast::<[f32; 2]>(), length as usize) };
-    let mut pos = (start % u64::from(length)) as usize;
-    if frames == 0 {
+    let pos = start.min(u64::from(length)) as usize;
+    if frames == 0 || frames as usize > MAX_FRAMES {
         return pos as u32;
     }
-    // Split only at loop boundaries so the inner copy has no wrap branch.
-    // The host lends disjoint, possibly uninitialized scratch planes.
+    // The transport plan already splits at loop boundaries. The source
+    // exists only on [0, length), including when a block straddles its end.
     let n = frames as usize;
     let plane = |ptr: *mut f32| unsafe {
         slice::from_raw_parts_mut(ptr.cast::<std::mem::MaybeUninit<f32>>(), n)
     };
     let (left, right) = (plane(left), plane(right));
-    let mut written = 0;
-    while written < n {
-        let count = (source.len() - pos).min(n - written);
-        let end = written + count;
-        for (([l, r], a), b) in source[pos..pos + count]
-            .iter()
-            .zip(&mut left[written..end])
-            .zip(&mut right[written..end])
-        {
+    let count = (length as usize - pos).min(n);
+    if count != 0 {
+        let samples = unsafe { slice::from_raw_parts(pcm.cast::<[f32; 2]>().add(pos), count) };
+        for (([l, r], a), b) in samples.iter().zip(&mut *left).zip(&mut *right) {
             a.write(*l);
             b.write(*r);
         }
-        written = end;
-        pos += count;
-        if pos == source.len() {
-            pos = 0;
-        }
     }
-    pos as u32
+    left[count..].fill(std::mem::MaybeUninit::new(0.));
+    right[count..].fill(std::mem::MaybeUninit::new(0.));
+    (pos + count) as u32
 }
 
 /// # Safety
@@ -199,7 +187,7 @@ pub unsafe extern "C" fn relay_sampler_render(
 }
 
 #[test]
-fn loop_spans_preserve_stereo_and_exact_wrap_position() {
+fn source_preserves_stereo_and_pads_past_end() {
     for length in [1, 2, 3, 31, 64, 127, 513] {
         let pcm: Vec<_> = (0..length).map(|i| [i as f32, -(i as f32) - 1.]).collect();
         for start in [0, length - 1, 1u64 << 36] {
@@ -207,7 +195,7 @@ fn loop_spans_preserve_stereo_and_exact_wrap_position() {
                 let mut left = vec![f32::NAN; frames + 1];
                 let mut right = left.clone();
                 let end = unsafe {
-                    relay_loop(
+                    relay_source(
                         pcm.as_ptr().cast(),
                         length as u32,
                         start,
@@ -216,9 +204,10 @@ fn loop_spans_preserve_stereo_and_exact_wrap_position() {
                         frames as u32,
                     )
                 };
-                assert_eq!(u64::from(end), (start + frames as u64) % length);
+                assert_eq!(u64::from(end), (start + frames as u64).min(length));
                 for i in 0..frames {
-                    assert_eq!([left[i], right[i]], pcm[(start as usize + i) % pcm.len()]);
+                    let sample = pcm.get(start as usize + i).copied().unwrap_or_default();
+                    assert_eq!([left[i], right[i]], sample);
                 }
                 assert!(left[frames].is_nan() && right[frames].is_nan());
             }

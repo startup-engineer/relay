@@ -1,15 +1,10 @@
-// SampleData.h also declares the macOS decoder. Only its in-memory loop is used.
+// Independent reference for the finite full-source playback contract.
 #import <Foundation/Foundation.h>
 #import <AudioToolbox/AudioToolbox.h>
 #include <iostream>
 #include "../../Sources/Relay/Transport.h"
-static void check(OSStatus,NSString *) { std::abort(); }
-static void require(bool,NSString *) { std::abort(); }
-#include "../../Sources/Relay/SampleData.h"
-
 int main() {
-    SampleData tiny;
-    tiny.pcm={1,-1,2,-2,3,-3}; // tests/engine.mm
+
     Transport transport;
     size_t cursor=0;
     for (unsigned i=0;i<12;++i) {
@@ -21,7 +16,13 @@ int main() {
         const auto block=transport.advance(n);
         float left[11]{},right[11]{};
         if (block.rewind) cursor=0;
-        if (block.running && i!=5) cursor=tiny.readLoop(block.start,left,right,n);
+        if (block.running && i!=5) {
+            for(unsigned j=0;j<n&&block.start+j<3;++j){
+                left[j]=float(1+block.start+j);
+                right[j]=-left[j];
+            }
+            cursor=std::min<uint64_t>(3,block.start+n);
+        }
         std::cout<<cursor<<'\n';
         for(unsigned j=0;j<n;++j)std::cout<<left[j]<<' '<<right[j]<<'\n';
     }

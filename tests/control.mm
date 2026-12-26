@@ -376,8 +376,13 @@ static void checkMidiLane(NSString *track){
  rejected(edit(@{@"action":@"move",@"id":@"b",@"startTick":@1}));
  rejected(edit(@{@"action":@"update",@"id":@"a",@"bars":@3}));
  rejected(edit(@{@"action":@"lane",@"bars":@2}));
+ rejected(edit(@{@"action":@"lane",@"loop":@YES}));
+ for(id duration in @[@0,@-1,@YES,@1.5,@"12",@7681])
+  rejected(edit(@{@"action":@"update",@"id":@"a",@"durationTicks":duration}));
  rejected(@{@"op":@"regions-undo",@"revision":revision()},@"empty_history");
  assert([before isEqual:revision()]);
+ success(edit(@{@"action":@"update",@"id":@"a",@"durationTicks":@7680}));
+ assert(midiDurationTicks(trackState(track)[@"clip"][@"placements"][0])==7680);
  success(edit(@{@"action":@"move",@"id":@"b",@"startTick":@11520}));
  success(edit(@{@"action":@"update",@"id":@"b",@"name":@"Later",@"enabled":@NO}));
  success(edit(@{@"action":@"lane",@"bars":@32,@"loop":@NO}));

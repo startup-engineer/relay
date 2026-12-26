@@ -8,7 +8,7 @@ use std::sync::{
 #[derive(Debug, Copy, Clone, Default, PartialEq)]
 pub struct TrackControls {
     pub channel: Channel,
-    pub full_loop: bool,
+    pub source_enabled: bool,
     pub choke: bool,
 }
 
@@ -19,7 +19,7 @@ impl TrackControls {
     pub fn from_track(track: &Track<'_>) -> Self {
         Self {
             channel: track.channel,
-            full_loop: track.full_loop,
+            source_enabled: track.source_enabled,
             choke: track.choke,
         }
     }
@@ -29,7 +29,7 @@ impl TrackControls {
     fn flags(self) -> u64 {
         u64::from(self.channel.mute)
             | (u64::from(self.channel.solo) << 1)
-            | (u64::from(self.full_loop) << 2)
+            | (u64::from(self.source_enabled) << 2)
             | (u64::from(self.choke) << 3)
     }
     fn unpack(levels: u64, flags: u64) -> Self {
@@ -40,7 +40,7 @@ impl TrackControls {
                 mute: flags & 1 != 0,
                 solo: flags & 2 != 0,
             },
-            full_loop: flags & 4 != 0,
+            source_enabled: flags & 4 != 0,
             choke: flags & 8 != 0,
         }
     }
@@ -117,7 +117,7 @@ impl Reader {
     pub(super) fn apply(&mut self, track: &mut Track<'_>) {
         if let Some(state) = self.poll() {
             track.channel = state.channel;
-            track.full_loop = state.full_loop;
+            track.source_enabled = state.source_enabled;
             track.choke = state.choke;
         }
     }
@@ -137,7 +137,7 @@ mod tests {
                 mute: true,
                 solo: true,
             },
-            full_loop: true,
+            source_enabled: true,
             choke: true,
         };
         let (mut tx, mut rx) = channel(a);

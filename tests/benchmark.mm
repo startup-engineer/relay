@@ -193,7 +193,9 @@ void samples(bool recording,bool audio=false){
         }
         measure("idle",n);
         for(unsigned i=0;i<engine.voices.size();i++)engine.voices[i]->playing=true;
+        assert(engine.transport.setLoop(0,48000));
         measure("loops",n);
+        engine.transport.clearLoop();
         for(unsigned i=0;i<engine.voices.size();i++)engine.voices[i]->playing=false;
         measure("mono",n,1);
         measure("four",n,4);

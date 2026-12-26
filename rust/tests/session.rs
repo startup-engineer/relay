@@ -40,7 +40,7 @@ fn native_callback_equivalence() {
     a.channel.pan = -1.;
     a.channel.gain = 0.5;
     let mut b = track(&[[1., -1.], [2., -2.], [3., -3.]]);
-    b.full_loop = true;
+    b.source_enabled = true;
     b.channel.pan = 1.;
     b.channel.gain = 0.5;
     let empty = || Clip::compile(1, true, true, &[]).unwrap();
@@ -169,7 +169,7 @@ fn remote_controls_take_effect_together_before_solo_and_after_preflight() {
     let (mut control, mut session) = Session::new(48000., Mixer::default()).unwrap();
     let empty = || Clip::compile(1, true, true, &[]).unwrap();
     let mut first = track(&[[1.; 2]; 4]);
-    first.full_loop = true;
+    first.source_enabled = true;
     session.add(first, empty()).unwrap();
     session.add(track(&[[0.5; 2]; 4]), empty()).unwrap();
     let mut tx = session.take_controller(1).unwrap();
@@ -180,7 +180,7 @@ fn remote_controls_take_effect_together_before_solo_and_after_preflight() {
     next.channel.pan = -0.5;
     next.channel.solo = true;
     next.choke = true;
-    next.full_loop = true;
+    next.source_enabled = true;
     tx.publish(next).unwrap();
     let mut bad = next;
     bad.channel.gain = f32::NAN;
@@ -197,7 +197,7 @@ fn remote_controls_take_effect_together_before_solo_and_after_preflight() {
         session.render(0, &[&[], &[late]], &mut output),
         Err(Error::InvalidHits(1))
     );
-    assert!(!session.track(1).unwrap().full_loop);
+    assert!(!session.track(1).unwrap().source_enabled);
     session.render(0, &[&[], &[]], &mut output).unwrap();
     assert_eq!(output, [[0.25, 0.125]; 4]);
     assert!(session.track(1).unwrap().choke);
@@ -210,9 +210,9 @@ fn remote_controls_take_effect_together_before_solo_and_after_preflight() {
 
 #[test]
 fn wrapped_session_outputs_every_source_frame_in_order() {
-    let source = [[0.1; 2], [0.2; 2], [0.3; 2]];
+    let source = [[0.1; 2], [0.2; 2], [0.3; 2]].repeat(1400);
     let mut a = track(&source);
-    a.full_loop = true;
+    a.source_enabled = true;
     a.channel.gain = 1.;
     let (mut control, mut session) = Session::new(48000., Mixer::default()).unwrap();
     session
@@ -223,7 +223,7 @@ fn wrapped_session_outputs_every_source_frame_in_order() {
     assert!(control.play_from(4193));
     session.render(20, &[&[]], &mut output).unwrap();
     for (index, frame) in output.iter().enumerate() {
-        assert_eq!(*frame, source[(100 + (4093 + index) % 4096) % 3]);
+        assert_eq!(*frame, source[100 + (4093 + index) % 4096]);
     }
     assert_eq!(control.position(), 4193);
 }

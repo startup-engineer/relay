@@ -15,7 +15,7 @@ extern "C" {
         float *left, float *right, unsigned frames, unsigned fade, const double *edges,
         unsigned count,unsigned root,const LiveHit *,unsigned pending,
         int preview,bool reset,bool choke);
-    unsigned relay_loop(const float *pcm,unsigned length,uint64_t start,
+    unsigned relay_source(const float *pcm,unsigned length,uint64_t start,
                         float *left,float *right,unsigned frames);
 }
 static_assert(sizeof(LiveHit)==16 && sizeof(LiveState)==24);

@@ -46,7 +46,7 @@ static NSMutableArray *replace(NSDictionary *track,NSString *path,const std::vec
    if(!first)part[@"id"]=NSUUID.UUID.UUIDString;
    part[@"startFrame"]=@(cursor);
    part[@"lengthFrames"]=@(until-cursor);
-   part[@"sourceOffsetFrames"]=@([region[@"sourceOffsetFrames"] unsignedIntValue]+cursor-start);
+   shiftRegionSource(part,cursor-start);
    [rows addObject:part];
    first=false;
   };
@@ -86,7 +86,7 @@ static NSMutableArray *replace(NSDictionary *track,NSString *path,const std::vec
   unsigned i=trackIndex(destination);
   NSString *key=destination[@"track"],*path=textField(destination,@"path");
   require(!changes[key]&&engine.voices[i]->sampler,@"Expected a distinct sample track per recording");
-  require(![engine.project.tracks[i][@"loopEnabled"] boolValue],@"Disable full-sample looping before recording audio");
+  require(![engine.project.tracks[i][@"loopEnabled"] boolValue],@"Disable source playback before recording audio");
   RegionAsset *asset=assets[path];
   require(path.isAbsolutePath&&asset&&asset->sample.frames()==frames,@"Missing or incomplete recorded audio");
   auto rows=AudioPlacement::replace(engine.project.tracks[i],path,spans);
