@@ -27,7 +27,8 @@
  add.target=self;add.enabled=NO;
  cap(self,@"Sends…",NSMakeRect(14,154,160,33),@selector(chooseSend:)).target=self;
  label(self,@"Insert order",NSMakeRect(sidebar,17,240,22),13,muted);
- list=[[NSScrollView alloc]initWithFrame:NSMakeRect(sidebar,46,width-sidebar-14,editorHeight-58)];
+ list=[[NSScrollView alloc]initWithFrame:NSMakeRect(sidebar,46,NSWidth(self.bounds)-sidebar-14,editorHeight-58)];
+ list.autoresizingMask=NSViewWidthSizable;
  list.drawsBackground=NO;list.hasHorizontalScroller=NO;list.hasVerticalScroller=YES;
  list.scrollerStyle=NSScrollerStyleOverlay;
  list.horizontalScrollElasticity=NSScrollElasticityNone;
@@ -114,17 +115,21 @@
  constexpr CGFloat height=43;
  CGFloat width=NSWidth(list.bounds);
  auto rows=[[Canvas alloc]initWithFrame:NSMakeRect(0,0,width,std::max(NSHeight(list.bounds),height*devices.count))];
+ rows.autoresizingMask=NSViewWidthSizable;
  if(!devices.count)label(rows,@"No audio effects",NSMakeRect(0,12,420,22),13,Layout::muted);
  for(NSUInteger i=0;i<devices.count;i++){
   NSDictionary *device=devices[i];
   auto line=[[Canvas alloc]initWithFrame:NSMakeRect(0,height*i,width,height)];
+  line.autoresizingMask=NSViewWidthSizable;
   [rows addSubview:line];
   label(line,[NSString stringWithFormat:@"%02lu",i+1],NSMakeRect(0,12,36,20),12,Layout::muted).font=RelayStyle::plex(12);
   bool bypass=[device[@"bypass"] boolValue];
   auto title=label(line,device[@"name"],NSMakeRect(42,11,width-405,22),13,bypass?Layout::muted:Layout::graphite);
+  title.autoresizingMask=NSViewWidthSizable;
   title.font=RelayStyle::plex(13,true);title.toolTip=device[@"name"];
   auto button=[&](NSString *text,int tag,CGFloat x,CGFloat w,NSString *hint){
    auto key=keyFace(line,tag==2?RelayKey::Toggle:RelayKey::Action,text,NSMakeRect(width-x,9,w,25),@selector(editDevice:),tag);
+   key.autoresizingMask=NSViewMinXMargin;
    key.target=self;key.identifier=device[@"id"];key.toolTip=hint;
    key.accessibilityLabel=[NSString stringWithFormat:@"%@ · %@",device[@"name"],hint];
    return key;

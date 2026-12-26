@@ -34,11 +34,11 @@ static NSMenu *createMenu(){
 @end
 
 static void showCreateActions(NSView *list){
- label(list,@"Create a track",NSMakeRect(30,44,500,36),24,Layout::graphite);
+ label(list,@"Create a track",NSMakeRect(30,19,500,36),24,Layout::graphite);
  CGFloat x=28;
  for(NSMenuItem *item in createMenu().itemArray){
   if(item.isSeparatorItem)continue;
-  cap(list,item.title,NSMakeRect(x,91,164,34),item.action);
+  cap(list,item.title,NSMakeRect(x,66,164,34),item.action);
   x+=166;
  }
 }

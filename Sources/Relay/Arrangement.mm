@@ -1,6 +1,9 @@
 #include "Timeline.h"
 namespace Layout {
+// The default width is only for initial construction and offscreen fixtures.
 constexpr int width=1060,sidebar=212,lane=width-sidebar,row=60,top=136,editorHeight=287;
+constexpr int zoomTools=170;
+constexpr int minWidth=992,minHeight=top+2*row+editorHeight;
 constexpr unsigned paper=RelayStyle::Surface,casework=RelayStyle::Surface,graphite=RelayStyle::Text,muted=RelayStyle::Secondary;
 static void fill(NSRect r,unsigned color){[ink(color)setFill];NSRectFill(r);}
 static void type(NSString *s,CGFloat x,CGFloat y,unsigned color){
@@ -211,10 +214,10 @@ static bool quietLane(const Track &track,bool solo){
 
 // AppKit may draw offscreen layers when attaching a new document. Prepare
 // one page per strip from the validated graph, including chopped and MIDI lanes.
-static NSDictionary *initialPages(RelayProject *next,const TrackGraph &graph,double sampleRate,CGFloat scale){
+static NSDictionary *initialPages(RelayProject *next,const TrackGraph &graph,double sampleRate,CGFloat scale,CGFloat laneWidth=Layout::lane){
  using namespace Layout;
  NSMutableDictionary *pages=[NSMutableDictionary dictionary];
- NSRect box=NSMakeRect(0,0,lane,row);
+ NSRect box=NSMakeRect(0,0,laneWidth,row);
  bool solo=anySolo(graph);
  for(unsigned i=0;i<graph.size();i++)@autoreleasepool{
   auto &v=*graph[i];
@@ -276,7 +279,7 @@ static bool interpolatingScale=false;
 -(void)syncRange;
 -(void)cancelRange;
 @end
-static void drawRangeRuler(Timeline view);
+static void drawRangeRuler(Timeline view,CGFloat width);
 @interface ClipLane (WarpEditing)
 -(void)warpAction:(NSMenuItem*)sender;
 -(void)addWarpActions:(NSMenu*)menu track:(NSString*)track row:(NSDictionary*)r frame:(unsigned)frame tolerance:(double)tolerance;
@@ -366,6 +369,10 @@ static void drawRangeRuler(Timeline view);
  double start=Timeline::at(_first,_duration).first;
  return [self cachedTile:start]&&(_first==start||[self cachedTile:start+_duration]);
 }
+-(void)viewDidEndLiveResize{
+ [super viewDidEndLiveResize];
+ if(!NSEqualSizes(imageSize,self.bounds.size))self.needsDisplay=YES;
+}
 -(void)drawRect:(NSRect)rect{
  if(_index>=engine.voices.size()||NSIsEmptyRect(self.bounds))return;
  auto timing=uiStats.measure(DesktopStats::LanePaint);
@@ -375,7 +382,9 @@ static void drawRangeRuler(Timeline view);
   [self paintPage:scale at:_first];
   return;
  }
- if(![self contentIsCurrent]||imageScale!=scale||!NSEqualSizes(imageSize,self.bounds.size)){
+ // Stretch valid tiles for transient widths. Rebuild once after a live drag.
+ bool preview=self.inLiveResize&&imageScale==scale&&[self pageIsCurrent];
+ if(!preview&&(![self contentIsCurrent]||imageScale!=scale||!NSEqualSizes(imageSize,self.bounds.size))){
   [self clearImages];
   imageDuration=_duration;imageSize=self.bounds.size;imageQuiet=_quiet;
   auto &track=*engine.voices[_index];
@@ -385,8 +394,9 @@ static void drawRangeRuler(Timeline view);
  auto ctx=NSGraphicsContext.currentContext.CGContext;
  // Round the shared edge once so opposite half-pixel ties cannot open a seam.
  double start=Timeline::at(_first,_duration).first;
- double x=-round((_first-start)*imageSize.width*scale/_duration)/scale;
- for(double tick=start;tick<_first+_duration;tick+=_duration,x+=imageSize.width){
+ double w=NSWidth(self.bounds);
+ double x=-round((_first-start)*w*scale/_duration)/scale;
+ for(double tick=start;tick<_first+_duration;tick+=_duration,x+=w){
   NSRect box=NSOffsetRect(self.bounds,x,0);
   if(!NSIntersectsRect(rect,box))continue;
   auto image=[self cachedTile:tick];
@@ -412,7 +422,8 @@ static void drawRangeRuler(Timeline view);
            &v.regions,engine.project.tracks[_index][@"regions"],engine.project.tracks[_index]);
 }
 -(void)seedImage:(CGImageRef)image scale:(CGFloat)scale{
- if(!image||_duration!=Timeline::span)return;
+ // The width may have changed while the worker prepared this project.
+ if(!image||_duration!=Timeline::span||CGImageGetWidth(image)!=ceil(NSWidth(self.bounds)*scale))return;
  [self clearImages];
  images[0]=CGImageRetain(image);origins[0]=0;
  imageDuration=_duration;imageSize=self.bounds.size;imageScale=scale;
@@ -453,7 +464,7 @@ static bool automationMode=false;
 }
 @property(nonatomic,readonly) Monitor *meter;
 @property(nonatomic,strong) ClipLane *wave;
--(instancetype)initWithIndex:(unsigned)i;
+-(instancetype)initWithIndex:(unsigned)i width:(CGFloat)stripWidth;
 -(void)showSelection:(BOOL)selected;
 -(void)prepareControls;
 -(void)syncMix;
@@ -479,9 +490,10 @@ static NSString *const inputSymbols[]={@"",@"In",@"1",@"2",@"Σ"};
 static NSString *const monitorNames[]={@"Auto",@"In",@"Off"};
 @implementation TrackStrip
 -(NSMenu*)menuForEvent:(NSEvent*)event{return _selectKey.contextMenu();}
--(instancetype)initWithIndex:(unsigned)i{
+-(instancetype)initWithIndex:(unsigned)i width:(CGFloat)stripWidth{
  using namespace Layout;
- if(!(self=[super initWithFrame:NSMakeRect(0,i*row,width,row)]))return nil;
+ if(!(self=[super initWithFrame:NSMakeRect(0,i*row,stripWidth,row)]))return nil;
+ self.autoresizingMask=NSViewWidthSizable;
  self.wantsLayer=YES;
  auto t=engine.project.tracks[i];
  _selectKey=keyFace(self,RelayKey::Track,t[@"name"],trackNameFace(false),@selector(selectRow:),i);
@@ -490,7 +502,8 @@ static NSString *const monitorNames[]={@"Auto",@"In",@"Off"};
  [self showName:t[@"name"]];
  _meter=[[Monitor alloc]initWithFrame:NSMakeRect(sidebar-13,6,7,row-12)];
  _meter.wantsLayer=YES;_meter.index=i;[self addSubview:_meter];
- _wave=[[ClipLane alloc]initWithFrame:NSMakeRect(sidebar,0,lane,row)];
+ _wave=[[ClipLane alloc]initWithFrame:NSMakeRect(sidebar,0,stripWidth-sidebar,row)];
+ _wave.autoresizingMask=NSViewWidthSizable;
  _wave.index=i;
  _wave.wantsLayer=YES;[self addSubview:_wave];
  return self;
@@ -659,6 +672,7 @@ static double arrangementLength(){
  BOOL dragging,panned;
  uint64_t revision,endTick;
 }
+@property(nonatomic,readonly) CGFloat laneWidth;
 @property(nonatomic) BOOL following;
 @property(nonatomic) double first;
 @property(nonatomic,readonly) double duration;
@@ -682,6 +696,7 @@ enum class Axis { undecided, horizontal, vertical };
 }
 @property(nonatomic,copy) NSArray<TrackStrip*> *rows;
 -(void)prepareVisibleRows:(NSNotification*)note;
+-(void)sizeDocument;
 @end
 static TrackList *scroll;
 static void refreshStreamDetail(){
@@ -716,6 +731,12 @@ static void bindSendColumns(){
  [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(prepareVisibleRows:)
     name:NSViewBoundsDidChangeNotification object:self.contentView];
  return self;
+}
+-(void)sizeDocument{
+ NSSize size=self.contentSize;
+ size.height=std::max(size.height,double(self.rows.count*Layout::row));
+ [self.documentView setFrameSize:size];
+ [self prepareVisibleRows:nil];
 }
 -(void)prepareVisibleRows:(NSNotification*)note{
  NSRect visible=self.documentVisibleRect;
@@ -755,6 +776,7 @@ static void bindSendColumns(){
 @end
 
 @implementation Ruler
+-(CGFloat)laneWidth{return NSWidth(self.bounds)-Layout::sidebar;}
 -(instancetype)initWithFrame:(NSRect)frame{
  if((self=[super initWithFrame:frame])){_duration=Timeline::span;revision=UINT64_MAX;}
  return self;
@@ -768,7 +790,7 @@ static void bindSendColumns(){
 -(void)setFirst:(double)tick{[self setViewport:Timeline{std::max(0.,tick),_duration}];}
 -(void)panPoints:(CGFloat)dx{
  cancelMotion(self);self.following=NO;
- self.first=_first+dx*_duration/Layout::lane;
+ self.first=_first+dx*_duration/self.laneWidth;
 }
 -(double)maximumDuration{return std::max(256.*BeatClock::bar,arrangementLength());}
 -(void)zoomControl:(NSButton*)button{
@@ -784,7 +806,7 @@ static void bindSendColumns(){
  // Step the raster scale so tiny gesture deltas do not rebuild every waveform.
  if(std::abs(gestureZoom)<.125)return;
  double x=[self convertPoint:event.locationInWindow fromView:nil].x;
- double where=std::clamp((x-Layout::sidebar)/Layout::lane,0.,1.);
+ double where=std::clamp((x-Layout::sidebar)/self.laneWidth,0.,1.);
  Timeline view{_first,_duration};
  [self setViewport:view.zoom(exp2(gestureZoom),where,[self maximumDuration])];
  gestureZoom=0;
@@ -795,13 +817,13 @@ static void bindSendColumns(){
  auto point=[self convertPoint:event.locationInWindow fromView:nil];
  brace.original=nil;
  panned=NO;dragX=point.x;dragY=point.y;
- anchor=(dragX-Layout::sidebar)/Layout::lane;
+ anchor=(dragX-Layout::sidebar)/self.laneWidth;
  dragging=anchor>=0&&anchor<1;
  if(dragging){cancelMotion(self);self.following=NO;}
  dragStart={_first,_duration};
  if(dragging&&point.y<8){
   dragging=NO;
-  brace.begin(point.x-Layout::sidebar,dragStart);
+  brace.begin(point.x-Layout::sidebar,dragStart,self.laneWidth);
   return;
  }
  if(dragging&&event.clickCount==2){
@@ -811,7 +833,7 @@ static void bindSendColumns(){
 }
 -(void)mouseDragged:(NSEvent*)event{
  if(brace.original){
-  brace.update([self convertPoint:event.locationInWindow fromView:nil].x-Layout::sidebar,dragStart,event.modifierFlags);
+  brace.update([self convertPoint:event.locationInWindow fromView:nil].x-Layout::sidebar,dragStart,event.modifierFlags,self.laneWidth);
   self.needsDisplay=YES;
   return;
  }
@@ -821,7 +843,7 @@ static void bindSendColumns(){
  panned=YES;
  double steps=round((point.y-dragY)/12);
  auto view=dragStart.zoom(exp2(steps/4),anchor,[self maximumDuration]);
- view.first=std::max(0.,view.first+(dragX-point.x)*view.duration/Layout::lane);
+ view.first=std::max(0.,view.first+(dragX-point.x)*view.duration/self.laneWidth);
  [self setViewport:view];
 }
 -(void)mouseUp:(NSEvent*)event{
@@ -849,6 +871,7 @@ static void bindSendColumns(){
   NSRect box=mixerFace(j);box.origin.y=1;
   RelayStyle::text(name,box,11,muted);
  }
+ CGFloat lane=self.laneWidth;
  NSRectClip(NSMakeRect(sidebar,0,lane,NSHeight(self.bounds)));
  Timeline view{_first,_duration};
  double step=view.division();
@@ -863,8 +886,8 @@ static void bindSendColumns(){
     [NSString stringWithFormat:@"%u.%u.%u",bar,beat,part];
   type(label,x+5,6,muted);
  }
- brace.draw(view);
- drawRangeRuler(view);
+ brace.draw(view,lane);
+ drawRangeRuler(view,lane);
  if(endTick&&endTick>=_first&&endTick<=_first+_duration){
   // Face inward so the cap stays visible at the right edge after Fit.
   CGFloat x=sidebar+lane*view.fraction(endTick),y=NSHeight(self.bounds);
@@ -903,6 +926,7 @@ static void bindSendColumns(){
    }
   }
  }
+ CGFloat lane=self.laneWidth;
  double x=lane*Timeline{_first,_duration}.fraction(now);
  moveLine(cursor,engine.voices.size()&&x>=0&&x<=lane-2?sidebar+x:-1);
 }

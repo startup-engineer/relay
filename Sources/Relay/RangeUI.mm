@@ -2,15 +2,15 @@
 static NSDictionary *rangePreview;
 static NSSet *rangeTracks;
 
-static NSRect rangeBox(NSDictionary *range,Timeline view){
- auto x=[&](NSString *key){return Layout::lane*std::clamp(view.fraction([range[key] doubleValue]),0.,1.);};
+static NSRect rangeBox(NSDictionary *range,Timeline view,CGFloat width){
+ auto x=[&](NSString *key){return width*std::clamp(view.fraction([range[key] doubleValue]),0.,1.);};
  CGFloat left=x(@"startTick"),right=x(@"endTick");
  return NSMakeRect(left,0,right-left,Layout::row);
 }
-static void drawRangeRuler(Timeline view){
+static void drawRangeRuler(Timeline view,CGFloat width){
  auto range=rangePreview?:rangeSelection;
  if(!range)return;
- auto box=rangeBox(range,view);
+ auto box=rangeBox(range,view,width);
  Layout::fill(NSMakeRect(Layout::sidebar+box.origin.x,22,box.size.width,2),Layout::graphite);
 }
 static void refreshBrace(){
@@ -31,7 +31,7 @@ static void refreshRangeUI(){
  if(!range&&!rangeTint)return;
  NSRect box=NSZeroRect;
  if(range&&_index<engine.voices.size()&&[rangeTracks containsObject:engine.project.tracks[_index][@"id"]])
-  box=rangeBox(range,{_first,_duration});
+  box=rangeBox(range,{_first,_duration},NSWidth(self.bounds));
  if(NSIsEmptyRect(box)){if(rangeTint&&!rangeTint.hidden)rangeTint.hidden=YES;return;}
  // A non-interactive layer above the cached tiles moves without repainting PCM.
  if(!rangeTint){
@@ -52,12 +52,12 @@ static void refreshRangeUI(){
   auto &voice=*engine.voices[_index];
   if((voice.regions.active||voice.playing)&&p.y<laneHeight(_index)){
    unsigned frame;int edge;
-   if(hitsSource(voice,_first+p.x*_duration/Layout::lane)||[self hitRegion:p frame:&frame edge:&edge])return NO;
+   if(hitsSource(voice,_first+p.x*_duration/NSWidth(self.bounds))||[self hitRegion:p frame:&frame edge:&edge])return NO;
   }else if([self midiPart:p])return NO;
  }
  rangeDown=event;dragRevision=documentRevision;rangeToken=rangeSelection[@"selectionId"];
  auto x=[self convertPoint:event.locationInWindow fromView:nil].x;
- rangeAnchor=uint64_t(llround(_first+std::clamp(x/Layout::lane,0.,1.)*_duration));
+ rangeAnchor=uint64_t(llround(_first+std::clamp(x/NSWidth(self.bounds),0.,1.)*_duration));
  return YES;
 }
 -(void)dragRange:(NSEvent*)event{
@@ -70,7 +70,7 @@ static void refreshRangeUI(){
  auto anchor=[self convertPoint:rangeDown.locationInWindow fromView:nil];
  if(!rangePreview&&fabs(point.x-anchor.x)<2)return;
  ruler.following=NO;
- rangeEnd=uint64_t(llround(_first+std::clamp(point.x/Layout::lane,0.,1.)*_duration));
+ rangeEnd=uint64_t(llround(_first+std::clamp(point.x/NSWidth(self.bounds),0.,1.)*_duration));
  rangeGrid=event.modifierFlags&NSEventModifierFlagOption?0:240;
  auto a=BeatClock::snap(rangeAnchor,rangeGrid),b=BeatClock::snap(rangeEnd,rangeGrid);
  auto y=[scroll.documentView convertPoint:event.locationInWindow fromView:nil].y;

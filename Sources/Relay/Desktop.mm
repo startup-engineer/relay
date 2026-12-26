@@ -103,6 +103,7 @@ static NSDictionary *lastExternalAction();
 #include "Diagnostics.mm"
 @interface Studio:NSObject<NSApplicationDelegate,NSWindowDelegate,NSMenuItemValidation>{
  TransportClock *clockLabel;
+ Canvas *tools;
  NSTextField *speed;
  MidiIndicator *midiLight;
  Diagnostics *diagnostics;
@@ -291,13 +292,14 @@ static void redrawTheme(NSView *view){
  [editorPanel bindSelection];presentEditor(false,false,showingDevices());
  using namespace Layout;
  CGFloat available=NSHeight(scroll.frame);
- Canvas *list=[[ArrangementSurface alloc]initWithFrame:NSMakeRect(0,0,width,std::max(available,engine.project.tracks.count*double(row)))];
+ CGFloat listWidth=scroll.contentSize.width;
+ Canvas *list=[[ArrangementSurface alloc]initWithFrame:NSMakeRect(0,0,listWidth,std::max(available,engine.project.tracks.count*double(row)))];
  if(!engine.project.tracks.count)showCreateActions(list);
  NSInteger selected=engine.selected();
  bool solo=anySolo(engine.voices);
  NSMutableArray<TrackStrip*> *rows=[NSMutableArray arrayWithCapacity:engine.voices.size()];
  for(unsigned i=0;i<engine.voices.size();i++){
-  TrackStrip *strip=[[TrackStrip alloc]initWithIndex:i];
+  TrackStrip *strip=[[TrackStrip alloc]initWithIndex:i width:listWidth];
   [strip showSelection:i==selected];
   strip.wave.quiet=quietLane(*engine.voices[i],solo);
   [strip.wave seedImage:(__bridge CGImageRef)pages[@(i)] scale:scale];
@@ -466,6 +468,7 @@ static void redrawTheme(NSView *view){
  const double sampleRate=rate;
  const CGFloat scale=std::max(1.,mainWindow.backingScaleFactor);
  const auto active=currentFile;
+ const CGFloat laneWidth=ruler.laneWidth;
  loadMedia<ProjectOpen>(@"Loading project…",^(ProjectOpen &job){
   if(path&&![path.pathExtension.lowercaseString isEqual:@"json"])job.file=ProjectFile::acquire(path,active);
   job.media.read(path,sampleRate);
@@ -474,7 +477,7 @@ static void redrawTheme(NSView *view){
   double start=CACurrentMediaTime();
   if(headless)return;
   job.dark=RelayStyle::dark();
-  job.pages=initialPages(job.media.project,job.media.staged,sampleRate,scale);
+  job.pages=initialPages(job.media.project,job.media.staged,sampleRate,scale,laneWidth);
   job.pageMs=(CACurrentMediaTime()-start)*1000;
  },^(ProjectOpen &job){
   double start=CACurrentMediaTime();
@@ -630,10 +633,25 @@ static void discoverInstruments(NSPopUpButton *menu){
  });
 }
 @implementation Studio (Presentation)
+-(void)windowDidResize:(NSNotification*)note{
+ if(note.object!=mainWindow||!scroll)return;
+ // The top controls keep their natural size. Shrink the picker before
+ // sacrificing the visible editing area on compact screens.
+ NSSize size=mainWindow.contentView.bounds.size;
+ [tools setFrameSize:NSMakeSize(std::min(size.width,double(Layout::width))-Layout::zoomTools,42)];
+ CGFloat masterWidth=std::min(268.,size.width-850);
+ masterLabel.frame=NSMakeRect(size.width-masterWidth-20,24,masterWidth,20);
+ masterMeter.frame=NSMakeRect(NSMinX(masterLabel.frame)+58,26,masterWidth-58,12);
+ [scroll sizeDocument];
+ for(TrackStrip *strip in scroll.rows)[strip.wave syncRange];
+ [ruler showTick:displayedFrame()/BeatClock{rate,double(engine.transport.bpm())}.framesPerTick() force:NO];
+}
+
 -(void)buildWindow{
  using namespace Layout;
  CGFloat height=std::clamp(NSScreen.mainScreen.visibleFrame.size.height-38,640.,764.);
- mainWindow=[[RelayProjectWindow alloc]initWithContentRect:NSMakeRect(0,0,width,height) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable backing:NSBackingStoreBuffered defer:NO];
+ mainWindow=[[RelayProjectWindow alloc]initWithContentRect:NSMakeRect(0,0,width,height) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
+ mainWindow.contentMinSize=NSMakeSize(minWidth,minHeight);
  mainWindow.title=namedSession()?[@"Relay — " stringByAppendingString:sessionName]:@"Relay";mainWindow.delegate=studio;mainWindow.releasedWhenClosed=NO;
  id preference=[NSUserDefaults.standardUserDefaults objectForKey:@"RelayDark"];
  bool dark=preference?[preference boolValue]:[[NSApp.effectiveAppearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua,NSAppearanceNameDarkAqua]] isEqual:NSAppearanceNameDarkAqua];
@@ -663,34 +681,41 @@ static void discoverInstruments(NSPopUpButton *menu){
  masterMeter=[[Monitor alloc]initWithFrame:NSMakeRect(888,26,152,12)];
  masterMeter.wantsLayer=YES;masterMeter.toolTip=@"Stereo master peak before clipping";
  [header addSubview:masterMeter];
- picker=[[SelectorKey alloc]initWithFrame:NSMakeRect(12,71,160,29) pullsDown:NO];
- [v addSubview:picker];
- instrumentButton=cap(v,@"+ Instrument",NSMakeRect(175,69,104,31),@selector(addInstrument:));
+ header.autoresizingMask=NSViewWidthSizable;
+ tools=[[Canvas alloc]initWithFrame:NSMakeRect(0,64,width-Layout::zoomTools,42)];[v addSubview:tools];
+ picker=[[SelectorKey alloc]initWithFrame:NSMakeRect(12,7,160,29) pullsDown:NO];
+ [tools addSubview:picker];
+ instrumentButton=cap(tools,@"+ Instrument",NSMakeRect(175,5,104,31),@selector(addInstrument:));
  if(desktop)discoverInstruments(picker);
- sampleButton=cap(v,@"+ Sample…",NSMakeRect(281,69,96,31),@selector(addSample:));
- cap(v,@"Remove",NSMakeRect(379,69,73,31),@selector(removeTrack:));
- samplerTab=keyFace(v,RelayKey::Mode,@"Sampler",NSMakeRect(462,72,74,25),@selector(sequence:));
- editorSwitch=keyFace(v,RelayKey::Mode,@"Sequencer",NSMakeRect(538,72,85,25),@selector(sequence:));
- devicesTab=keyFace(v,RelayKey::Mode,@"FX",NSMakeRect(625,72,39,25),@selector(sequence:));
+ sampleButton=cap(tools,@"+ Sample…",NSMakeRect(281,5,96,31),@selector(addSample:));
+ cap(tools,@"Remove",NSMakeRect(379,5,73,31),@selector(removeTrack:));
+ samplerTab=keyFace(tools,RelayKey::Mode,@"Sampler",NSMakeRect(462,8,74,25),@selector(sequence:));
+ editorSwitch=keyFace(tools,RelayKey::Mode,@"Sequencer",NSMakeRect(538,8,85,25),@selector(sequence:));
+ devicesTab=keyFace(tools,RelayKey::Mode,@"FX",NSMakeRect(625,8,39,25),@selector(sequence:));
  devicesTab.toolTip=@"Devices · ⌘⇧D";devicesTab.accessibilityLabel=@"Devices";
- cap(v,@"Panic",NSMakeRect(670,69,59,31),@selector(panic:)).keyEquivalent=@"\033";
- themeKey=cap(v,dark?@"☀":@"☾",NSMakeRect(730,69,36,31),@selector(toggleTheme:));
+ cap(tools,@"Panic",NSMakeRect(670,5,59,31),@selector(panic:)).keyEquivalent=@"\033";
+ themeKey=cap(tools,dark?@"☀":@"☾",NSMakeRect(730,5,36,31),@selector(toggleTheme:));
  themeKey.accessibilityLabel=@"Toggle light and dark appearance";
- closeEditor=cap(v,@"Hide editor",NSMakeRect(767,69,94,31),@selector(closeEditorPanel:));
- automationKey=keyFace(v,RelayKey::Mode,@"A",NSMakeRect(861,72,26,25),@selector(toggleAutomation:));
+ closeEditor=cap(tools,@"Hide editor",NSMakeRect(767,5,94,31),@selector(closeEditorPanel:));
+ automationKey=keyFace(tools,RelayKey::Mode,@"A",NSMakeRect(861,8,26,25),@selector(toggleAutomation:));
  automationKey.toolTip=@"Automation mode · A";automationKey.accessibilityLabel=@"Automation mode";
+ for(NSView *key in tools.subviews)
+  key.autoresizingMask=key==picker?NSViewWidthSizable:NSViewMinXMargin;
  followKey=keyFace(v,RelayKey::Mode,@"Follow",NSMakeRect(890,72,58,25),@selector(followTimeline:));
+ followKey.autoresizingMask=NSViewMinXMargin;
  ruler=[[Ruler alloc]initWithFrame:NSMakeRect(0,top-25,width,24)];[v addSubview:ruler];
+ ruler.autoresizingMask=NSViewWidthSizable;
  nextSends=keyFace(ruler,RelayKey::Action,@"›",NSMakeRect(193,2,18,20),@selector(pageSends:));
  nextSends.toolTip=@"Next pair of send destinations";nextSends.accessibilityLabel=nextSends.toolTip;
  ruler.toolTip=@"Drag the top edge to set, move or resize the loop · Option bypasses snap · Click below to seek or drag to pan and zoom";
  for(int i=0;i<3;i++){
   auto key=cap(v,(@[@"−",@"Fit",@"+"])[i],NSMakeRect(953+29*i+(i==2?8:0),69,i==1?37:29,31),@selector(zoomControl:),i-1);
-  key.target=ruler;
+  key.target=ruler;key.autoresizingMask=NSViewMinXMargin;
   key.toolTip=(@[@"Zoom out",@"Fit entire arrangement",@"Zoom in"])[i];
   key.accessibilityLabel=key.toolTip;
  }
  scroll=[[TrackList alloc]initWithFrame:NSMakeRect(0,top,width,height-top-editorHeight)];
+ scroll.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
  scroll.hasHorizontalScroller=NO;
  scroll.horizontalScrollElasticity=NSScrollElasticityNone;
  scroll.verticalScrollElasticity=NSScrollElasticityNone;
@@ -702,6 +727,8 @@ static void discoverInstruments(NSPopUpButton *menu){
  devicePanel=[[DeviceInspector alloc]initWithFrame:editorPanel.frame];[v addSubview:devicePanel];
  [editorPanel prepareControls];
  [v addSubview:editorPanel];
+ for(NSView *editor in @[editorPanel,roll,devicePanel])
+  editor.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;
  diagnostics=[Diagnostics new];
  midiLight=[[MidiIndicator alloc]initWithFrame:NSMakeRect(679,16,32,32)];
  midiLight.bordered=NO;midiLight.title=@"";

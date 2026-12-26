@@ -1017,6 +1017,7 @@ static void recordingControls(){
 
 #include "create-menu.mm"
 #include "edit-keys.mm"
+#include "resize.mm"
 int main(){@autoreleasepool{
  [NSApplication sharedApplication];
  engine.project=[RelayProject new];studio=[Studio new];NSApp.delegate=studio;
@@ -1050,6 +1051,7 @@ int main(){@autoreleasepool{
  [light tick:1.12];assert(!light.lit);
  assert(![activity isDescendantOf:mainWindow.contentView]);
  puts("PASS: MIDI activity flashes, holds and clears without a footer");
+ checkWindowLayout();
  checkRulerSeek();checkRegionRateCue();checkRegionGestures();checkMidiGestures();checkEditKeys();
  presentationControls();presentationMotion();
  auto file=projectMenu(studio);
