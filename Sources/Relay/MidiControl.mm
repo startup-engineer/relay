@@ -10,6 +10,7 @@ static void commitMidi(unsigned i,NSDictionary *lane,NSString *focus,HistoryEdit
  track.editingClip=focus;
  if(clipCue.kind==ClipCue::Midi&&[clipCue.track isEqual:row[@"id"]]&&!clipCue.frame())clipCue={};
  [scroll.rows[i] wave].needsDisplay=YES;
+ if(selectedClips.count)clearRange();
  history.commit(edit,@"midi",previous,@"Updated MIDI clips",[](HistoryEdit e){editMidi(nil,e);});
 }
 static void editMidi(NSDictionary *q,HistoryEdit edit={}){

@@ -1,7 +1,9 @@
 #include "ArrangementRange.h"
+static void rangeGesture(NSArray *,uint64_t,uint64_t,unsigned);
+#include "Selection.mm"
 
 static NSDictionary *rangeState(){
- return @{@"revision":projectRevision(),@"loopBrace":loopBrace,@"auditionLoop":activeLoop()?:NSNull.null,@"rangeSelection":rangeSelection?:NSNull.null};
+ return @{@"selection":selectionState(),@"revision":projectRevision(),@"loopBrace":loopBrace,@"auditionLoop":activeLoop()?:NSNull.null,@"rangeSelection":rangeSelection?:NSNull.null};
 }
 
 static void rangeGesture(NSArray *tracks,uint64_t start,uint64_t end,unsigned gridTicks){
@@ -16,8 +18,9 @@ static void rangeGesture(NSArray *tracks,uint64_t start,uint64_t end,unsigned gr
  start=BeatClock::snap(start,gridTicks);end=BeatClock::snap(end,gridTicks);
  require(start<end&&end<=UINT32_MAX,@"Select a longer range or use a finer grid");
  selectRegion(nil);
+ extensionAnchor=pointAt(tracks.firstObject,start);editFocus={};selectionToken=NSUUID.UUID.UUIDString;
  rangeSelection=@{@"tracks":[tracks copy],@"startTick":@(start),@"endTick":@(end),
-                  @"selectionId":NSUUID.UUID.UUIDString};
+                  @"selectionId":selectionToken};
  refreshRangeUI();
 }
 

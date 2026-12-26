@@ -1,6 +1,9 @@
 // Transient main-thread state. A range can change without a document edit,
 // so commands that refer to it also compare the selection token.
-static NSDictionary *rangeSelection;
+static NSDictionary *rangeSelection,*insertion,*selectedLanes,*clipBounds,*extensionAnchor;
+static NSArray *selectedClips;
+static NSString *selectionToken=NSUUID.UUID.UUIDString;
+static bool hasSelection(){return rangeSelection||insertion||selectedClips.count;}
 static void refreshRangeUI();
 // The brace belongs to the transport. Its bounds stay in beats even while
 // disabled. The Rust render cursor receives only the enabled frame window.
@@ -28,11 +31,14 @@ static void rebindLoopTempo(){
  showIssue(@"Loop too short at this tempo");
 }
 static void clearRange(){
- if(!rangeSelection)return;
- rangeSelection=nil;
+ if(!hasSelection())return;
+ if(selectedClips.count)clipCue={};
+ rangeSelection=nil;insertion=nil;selectedClips=nil;selectedLanes=nil;clipBounds=nil;extensionAnchor=nil;
+ selectionToken=NSUUID.UUID.UUIDString;
  refreshRangeUI();
 }
 static std::optional<uint64_t> selectionStart(){
+ if(insertion)return BeatClock{rate,double(engine.transport.bpm())}.frame([insertion[@"tick"] unsignedIntValue]);
  if(!rangeSelection)return clipCue.frame();
  return BeatClock{rate,double(engine.transport.bpm())}.frame([rangeSelection[@"startTick"] unsignedLongLongValue]);
 }

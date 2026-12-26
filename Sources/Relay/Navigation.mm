@@ -17,7 +17,9 @@ static void addNavigationItems(NSMenu *menu){
 static std::optional<Timeline> previousZoom;
 static std::optional<Timeline> selectionView(){
  uint64_t start,end;
- if(rangeSelection){
+ if(clipBounds){
+  start=[clipBounds[@"startTick"] unsignedLongLongValue];end=[clipBounds[@"endTick"] unsignedLongLongValue];
+ }else if(rangeSelection){
   start=[rangeSelection[@"startTick"] unsignedLongLongValue];
   end=[rangeSelection[@"endTick"] unsignedLongLongValue];
  }else if(!focusedClipTicks(start,end))return {};

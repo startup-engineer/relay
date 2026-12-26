@@ -39,6 +39,23 @@ static void checkEditKeys(){
  title(@"Delete Audio Clip");
  uint64_t first,last;
  assert(focusedClipTicks(first,last)&&first==480&&last==1440);
+ auto version=documentRevision;
+ click(lane,NSWidth(lane.bounds)*.80,20);
+ assert([insertion[@"tick"] intValue]==3120&&[insertion[@"track"] isEqual:track]&&!clipCue.frame());
+ auto token=selectionToken;
+ [mainWindow sendEvent:key(@"\uf702")];
+ assert([insertion[@"tick"] intValue]==2880&&selectionToken!=token);
+ [mainWindow sendEvent:key(@"\uf703",NSEventModifierFlagShift)];
+ [mainWindow sendEvent:key(@"\uf701",NSEventModifierFlagShift)];
+ assert([rangeSelection[@"tracks"] count]==2&&[rangeSelection[@"startTick"] intValue]==2880);
+ [mainWindow sendEvent:key(@"a",NSEventModifierFlagCommand)];
+ assert(selectedClips.count&&[selectedLanes[track][@"audio"] containsObject:@"a"]);
+ auto q=@{@"op":@"selection-set",@"revision":projectRevision(),@"selectionId":selectionToken,
+           @"clips":@[clipRef(track,@"audio",@"a")]};
+ NSDictionary *result=desktopCommand(q);
+ assert([result[@"selection"][@"clips"] isEqual:q[@"clips"]]&&clipCue.frame()==12000);
+ assert([desktopCommand(q)[@"code"] isEqual:@"conflict"]&&documentRevision==version&&[engine.project.selected isEqual:route]);
+ click(lane,NSWidth(lane.bounds)*.20,20);
  auto audioCue=clipCue.frame();
  [mainWindow sendEvent:key(@"z")];
  assert(ruler.first==480&&ruler.duration==960&&clipCue.frame()==audioCue);
