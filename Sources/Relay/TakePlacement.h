@@ -49,14 +49,10 @@ static NSArray *segments(const MidiTake &take,uint64_t start,uint64_t length){
 }
 
 static NSDictionary *lane(NSDictionary *row,NSArray *segments){
- NSDictionary *old=row[@"clip"];
+ NSDictionary *old=midiLaneForTrack(row);
  bool populated=hasMidi(old);
  require(!populated||[old[@"enabled"] boolValue],@"Enable this MIDI lane before placing the take");
  NSMutableArray *parts=[old[@"placements"] mutableCopy]?:[NSMutableArray array];
- if(populated&&!parts.count){
-  [parts addObject:@{@"name":row[@"name"],@"startTick":@0,@"id":@"original",
-                     @"enabled":@YES,@"bars":old[@"bars"],@"notes":old[@"notes"]}];
- }
  for(NSDictionary *segment in segments){
   NSMutableDictionary *clip=[segment mutableCopy];
   clip[@"id"]=NSUUID.UUID.UUIDString;

@@ -87,7 +87,7 @@ Drag from a gap or **Shift-drag** across clips to select time across tracks. The
 
 ### Edit individual clips
 
-Audio regions can be moved, trimmed and split on the timeline. Select a track to edit below it. AU instruments show the piano roll directly. For a sampler choose **Sequencer**. Right-click the timeline to add independent MIDI clips, or choose **Arrange MIDI Clip** to place an existing pattern at the start. Drag a placement to move it (Option bypasses snapping), double-click to edit it and right-click to duplicate or delete. Drag a placement’s right edge to trim or extend it. Extension repeats the source only up to that edge. Right-click **Reset MIDI Length** for a single source pass.
+Audio regions can be moved, trimmed and split on the timeline. Select a track to edit below it. AU instruments show the piano roll directly. For a sampler choose **Sequencer**. Right-click the timeline to add independent MIDI clips. Existing single patterns are already editable at the start of the timeline. Drag a placement to move it (Option bypasses snapping), double-click to edit it and right-click to duplicate or delete. Drag a placement’s right edge to trim or extend it. Extension repeats the source only up to that edge. Right-click **Reset MIDI Length** for a single source pass.
 
 In the piano roll, each placement has its own notes. Click to add a note, drag to move, drag the right edge to resize, or right-click to delete. The slider sets selected or new note velocity. Use the arrows to page by bar and − / + to shift pitch range. Follow tracks the playhead. Sampler rows show the currently mapped cut. Unmapped keys make no sound. Turn source playback off to hear just the sequenced slices.
 

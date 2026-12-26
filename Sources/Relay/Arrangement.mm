@@ -44,6 +44,7 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
                       const RegionSchedule *plan=nullptr,NSArray *rows=nil,NSDictionary *track=nil){
  using namespace Layout;
  unsigned frames=unsigned(sample.pcm.size()/2);
+ clip=midiLane(clip,track[@"name"]);
  bool midi=hasMidi(clip);
  Timeline page{first,durationTicks};
  double w=NSWidth(bounds),h=NSHeight(bounds);
@@ -191,7 +192,6 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
   });
  };
  NSArray *parts=clip[@"placements"];
- if(!parts){paintPart(clip,0);return;}
  for(NSUInteger i=firstMidiPlacement(parts,first);i<parts.count;i++){
   NSDictionary *part=parts[i];
   double start=[part[@"startTick"] doubleValue];
@@ -313,7 +313,7 @@ static void drawRangeRuler(Timeline view);
  auto target=NSApp.delegate;
  [NSApp sendAction:@selector(selectRow:) to:target from:self];
  if(e.clickCount==2)[NSApp sendAction:@selector(sequence:) to:target from:self];
- // Full sources and legacy one-pattern lanes have no placement ID.
+ // Full sources have no placement ID.
  auto &voice=*engine.voices[_index];
  auto t=engine.project.tracks[_index];
  NSDictionary *clip=t[@"clip"];
@@ -321,9 +321,6 @@ static void drawRangeRuler(Timeline view);
  double tick=_first+point.x*_duration/NSWidth(self.bounds);
  if(voice.playing&&(!hasMidi(clip)||point.y<NSHeight(self.bounds)/2)){
   if(hitsSource(voice,tick))clipCue={ClipCue::Source,t[@"id"],nil};
- }else if(!clip[@"placements"]&&[clip[@"notes"] count]){
-  uint64_t period=[clip[@"bars"] unsignedLongLongValue]*BeatClock::bar;
-  if(tick<period)clipCue={ClipCue::Midi,t[@"id"],nil};
  }
 }
 -(void)mouseDragged:(NSEvent*)e{
@@ -630,7 +627,7 @@ static NSString *const monitorNames[]={@"Auto",@"In",@"Off"};
  }
 }
 -(void)showSelection:(BOOL)selected{
- if(_selectKey.state!=selected&&engine.project.tracks[_wave.index][@"clip"][@"placements"])
+ if(_selectKey.state!=selected&&hasMidi(engine.project.tracks[_wave.index][@"clip"]))
   _wave.needsDisplay=YES;
  _selectKey.state=selected;
  self.layer.backgroundColor=ink(selected?RelayStyle::Selected:Layout::casework).CGColor;

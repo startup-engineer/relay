@@ -409,6 +409,19 @@ static void checkMidiGestures(){
  auto row=engine.project.tracks[i];
  NSDictionary *response=desktopCommand(@{@"op":@"clip-set",@"track":row[@"id"],@"revision":engine.voices[i]->revision,@"clip":row[@"clip"]});
  assert(!response[@"error"]&&!clipCue.frame());
+ // A compact source is immediately selectable and draggable. Reading and
+ // cueing preserve the original shape, as does undo after the first move.
+ auto compact=@{@"notes":@[@{@"key":@60,@"duration":@20,@"tick":@0,@"velocity":@80}],
+                @"bars":@1,@"loop":@NO,@"enabled":@YES};
+ response=desktopCommand(@{@"op":@"clip-set",@"track":row[@"id"],@"revision":engine.voices[i]->revision,@"clip":compact});
+ assert(!response[@"error"]&&!parts());
+ [lane mouseDown:event(NSEventTypeLeftMouseDown,.5)];
+ assert(clipCue.frame()==0&&[[roll boundPlacement][@"id"] isEqual:@"original"]&&!parts());
+ [lane mouseDragged:event(NSEventTypeLeftMouseDragged,1.5)];
+ [lane mouseUp:event(NSEventTypeLeftMouseUp,1.5)];
+ assert(parts().count==1&&clipCue.frame()==clock.frame(3840));
+ [studio undoArrangement:nil];
+ assert([engine.project.tracks[i][@"clip"] isEqual:compact]&&clipCue.frame()==0);
  while(history.undo.count)[studio undoArrangement:nil];
  assert([before isEqual:engine.project.document]);
  presentEditor(false);dirty=NO;mainWindow.documentEdited=NO;

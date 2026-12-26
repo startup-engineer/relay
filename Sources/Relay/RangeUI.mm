@@ -50,12 +50,10 @@ static void refreshRangeUI(){
   // trims retain their original mouse-down behavior.
   NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
   auto &voice=*engine.voices[_index];
-  NSDictionary *clip=engine.project.tracks[_index][@"clip"];
   if((voice.regions.active||voice.playing)&&p.y<laneHeight(_index)){
    unsigned frame;int edge;
    if(hitsSource(voice,_first+p.x*_duration/Layout::lane)||[self hitRegion:p frame:&frame edge:&edge])return NO;
-  }else if([self midiPart:p]||(!clip[@"placements"]&&[clip[@"notes"] count]&&
-     _first+p.x*_duration/Layout::lane<midiDurationTicks(clip)))return NO;
+  }else if([self midiPart:p])return NO;
  }
  rangeDown=event;dragRevision=documentRevision;rangeToken=rangeSelection[@"selectionId"];
  auto x=[self convertPoint:event.locationInWindow fromView:nil].x;

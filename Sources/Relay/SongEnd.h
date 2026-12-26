@@ -6,8 +6,8 @@ extern "C" SongEnd relay_song_end(double rate,uint16_t bpm,uint64_t audio,uint64
 // Placements are ordered and disjoint. The lane's capacity can extend
 // beyond the last enabled placement, whose duration includes trailing rests.
 static uint64_t midiEndTick(NSDictionary *clip){
- if(![clip[@"enabled"] boolValue]||!hasMidi(clip))return 0;
- if(!clip[@"placements"])return midiDurationTicks(clip);
+ if(![clip[@"enabled"] boolValue])return 0;
+ clip=midiLane(clip,nil);
  for(NSDictionary *part in [clip[@"placements"] reverseObjectEnumerator])
   if([part[@"enabled"] boolValue])return [part[@"startTick"] unsignedLongLongValue]+midiDurationTicks(part);
  return 0;

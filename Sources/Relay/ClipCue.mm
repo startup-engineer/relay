@@ -24,10 +24,9 @@ struct ClipCue {
      if([items[j][@"id"] isEqual:clip])return plan.spans[j].start;
     return {};
    }
-   NSDictionary *lane=row[@"clip"];
+   NSDictionary *lane=midiLaneForTrack(row);
    if(!hasMidi(lane))return {};
    BeatClock clock{rate,double(engine.transport.bpm())};
-   if(!clip&&!lane[@"placements"])return 0;
    for(NSDictionary *part in lane[@"placements"])
     if([part[@"id"] isEqual:clip])return clock.frame([part[@"startTick"] unsignedLongLongValue]);
    return {};

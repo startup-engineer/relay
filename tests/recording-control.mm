@@ -166,20 +166,22 @@ static void checkTakeMerge(){
  assert(tape.finish(clock.frame(1250)));
  auto overdub=TakeMerge::lane(row,tape,1200,1250,1000,2000,true);
  check(overdub);
+ NSDictionary *arranged=@{@"name":@"Keys",@"clip":midiLaneForTrack(row)};
+ assert([overdub isEqual:TakeMerge::lane(arranged,tape,1200,1250,1000,2000,true)]);
  NSArray *expected=@[event(100,200,50,94),event(1100,200,52,85),event(1300,40,52,85),
                      event(1350,40,52,72),event(1700,50,54,77),event(1800,300,55,65)];
- assert([overdub[@"notes"] isEqual:expected]&&![overdub[@"loop"] boolValue]);
+ assert([overdub[@"placements"][0][@"notes"] isEqual:expected]&&![overdub[@"loop"] boolValue]);
  auto replace=TakeMerge::lane(row,tape,1200,1250,1000,2000,false);
  check(replace);
  expected=@[event(100,200,50,94),event(1350,40,52,72),event(1700,50,54,77),event(2000,100,55,65)];
- assert([replace[@"notes"] isEqual:expected]&&[old[@"notes"] count]==3);
+ assert([replace[@"placements"][0][@"notes"] isEqual:expected]&&[old[@"notes"] count]==3);
  // A silence in the middle of a punched note preserves both sides.
  begin();note(10,20,68,72);assert(tape.finish(clock.frame(100)));
  replace=TakeMerge::lane(row,tape,1200,100,0,0,false);
  check(replace);
  expected=@[event(100,200,50,94),event(1100,100,52,85),event(1210,20,68,72),
             event(1300,280,52,85),event(1800,300,55,65)];
- assert([replace[@"notes"] isEqual:expected]);
+ assert([replace[@"placements"][0][@"notes"] isEqual:expected]);
  // Later takes leave earlier placements intact. Last pass velocity wins.
  begin();note(0,30,50,44);note(3840,60,50,70);assert(tape.finish(clock.frame(3900)));
  overdub=TakeMerge::lane(row,tape,30820,3900,30720,34560,true);
@@ -222,8 +224,8 @@ static void checkTakeMerge(){
  begin();note(0,96,60,91);note(30720,120,60,107);assert(tape.finish(clock.frame(30960)));
  overdub=TakeMerge::lane(row,tape,656,30960,0,30720,true);
  check(overdub);
- assert([overdub[@"bars"] intValue]==8&&![overdub[@"loop"] boolValue]&&!overdub[@"placements"]);
- assert([overdub[@"notes"][1] isEqual:event(656,120,60,107)]);
+ assert([overdub[@"bars"] intValue]==8&&![overdub[@"loop"] boolValue]&&[overdub[@"placements"][0][@"id"] isEqual:@"original"]);
+ assert([overdub[@"placements"][0][@"notes"][1] isEqual:event(656,120,60,107)]);
  // Three complete turns including a silent tail. No orphan blank clip.
  begin();note(0,60,60,80);assert(tape.finish(clock.frame(3000)));
  assert(!TakeMerge::lane(@{@"name":@"New"},tape,4500,3000,4500,5500,false));

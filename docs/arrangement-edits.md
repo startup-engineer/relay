@@ -22,7 +22,7 @@ Keep the 32-entry bound and the 256 MiB shared media and archive budget. Include
 
 ## Time and identity
 
-Use half-open [startTick, endTick) ranges at 960 PPQ with explicit track IDs. Snap endpoints once via BeatClock, then convert absolute boundaries to document frames at the arrangement rate. Avoid accumulating rounded beat lengths. Region offsets remain source-relative. A duplicate receives a fresh stable ID and reuses the source. Preserve rests and clip-local timing. Reject collisions on any participating lane. Never silently overwrite, truncate or expand a repeating pattern. Report unsupported partial MIDI placements and loop crossings until the document can represent them.
+Use half-open [startTick, endTick) ranges at 960 PPQ with explicit track IDs. Snap endpoints once via BeatClock, then convert absolute boundaries to document frames at the arrangement rate. Avoid accumulating rounded beat lengths. Region offsets remain source-relative. A duplicate receives a fresh stable ID and reuses the source. Preserve rests and clip-local timing. Reject collisions on any participating lane. Never silently overwrite, truncate or expand a repeating pattern. Reject partial MIDI placements. Use the same placement view for single patterns at tick zero and explicit placements. A full sampler pass blocks duplication only where the selected or destination range intersects it.
 
 ## Parallel delivery gates
 

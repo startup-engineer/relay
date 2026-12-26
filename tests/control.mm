@@ -772,7 +772,10 @@ static void checkRangeCommit(NSString *dir,NSString *sample){
  auto clip=@{@"loop":@NO,@"enabled":@YES,@"bars":@1,@"placements":@[part]};
  auto track=[&](NSString *name)->NSDictionary*{
   NSMutableDictionary *row=[[RelayProject newTrack:sample kind:@"sample"] mutableCopy];
-  row[@"id"]=name;row[@"regions"]=@[region];row[@"clip"]=clip;
+  row[@"id"]=name;row[@"regions"]=@[region];
+  // Both storage shapes should publish identical notes. Undo restores
+  // the compact pattern byte-for-byte, even after multiple round trips.
+  row[@"clip"]=[name isEqual:@"y"]?@{@"loop":@NO,@"enabled":@YES,@"bars":@1,@"notes":@[sentinel]}:clip;
   return [row copy];
  };
  auto fixture=@{@"version":@4,@"selected":@"x",@"bpm":@120,
