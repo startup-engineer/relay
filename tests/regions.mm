@@ -4,11 +4,56 @@
 #undef main
 #include <cassert>
 
+// Absolute pass boundaries must survive both an exact and an interior split.
+// A ramp makes source positions observable. Compare whole blocks with reads
+// starting inside individual passes, including a seek near the hour limit.
+static void repeatTiming(unsigned hz,unsigned device,RegionAsset *asset,unsigned offset=0){
+ auto h=linearArrangement(hz);
+ constexpr unsigned width=173;
+ auto clip=@{@"id":@"a",@"source":@"ramp",@"startFrame":@0,@"lengthFrames":@(frameLimit(h)),
+             @"repeatFrames":@(width),@"sourceOffsetFrames":@(offset)};
+ auto media=@{@"ramp":asset};
+ auto whole=compileRegions(@[clip],h,device,0,media);
+ auto edge=[&](unsigned x){return regionFrame(x,hz,device);};
+ for(unsigned pass:{2000u,frameLimit(h)/width-10}){
+  unsigned boundary=pass*width;
+  auto clips=[NSMutableArray arrayWithObject:clip];
+  applyRegionEdit(clips,@{@"action":@"split",@"atFrame":@(boundary),@"region":@"a",@"id":@"b"},h,120,0);
+  applyRegionEdit(clips,@{@"action":@"split",@"atFrame":@(boundary+79),@"region":@"b",@"id":@"c"},h,120,0);
+  auto split=compileRegions(clips,h,device,0,media);
+  unsigned from=edge(boundary)-43;
+  for(int i=0;i<500&&!whole.prime(from,513);i++)usleep(1000);
+  assert(whole.prime(from,513));
+  float left[513],right[513],a[513],b[513];
+  whole.read(nullptr,from,left,right,513);
+  for(unsigned pos=0;pos<513;pos+=64)
+   split.read(nullptr,from+pos,a+pos,b+pos,std::min(64u,513-pos));
+  assert(!memcmp(left,a,sizeof a)&&!memcmp(right,b,sizeof b));
+  float first[1],other[1];
+  whole.read(nullptr,0,first,other,1);
+  assert(first[0]!=0);
+  for(unsigned i=0;i<3;++i){
+   unsigned k=edge(boundary+i*width)-from;
+   assert(left[k]==first[0]&&right[k]==other[0]&&left[k+1]!=left[k]);
+  }
+ }
+}
+static void pcmRepeatTiming(){
+ auto asset=[RegionAsset new];
+ for(int j=1;j<=256;j++){
+  asset->sample.pcm.push_back(j);
+  asset->sample.pcm.push_back(-j);
+ }
+ repeatTiming(44100,48000,asset);
+ repeatTiming(48000,44100,asset);
+ puts("PASS: PCM repeat timing, late seeks and bit-exact splits in both rate directions");
+}
+
 // Arbitrary seek into a streamed source, crossing both the PCM page edge
 // and a short arrangement wrap. The render path never opens a file.
 static void streamedRegionTest(){
  NSString *path=[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
- constexpr unsigned hz=8000,total=32*hz,offset=8192*23-41;
+ constexpr unsigned hz=12000,total=32*hz,offset=8192*23-41;
  AudioWriter writer;
  assert(writer.start(path.fileSystemRepresentation,hz));
  float left[1024],right[1024];
@@ -37,6 +82,9 @@ static void streamedRegionTest(){
   float expected=t>=7&&t<263?float(offset+t-7)/total:0;
   assert(left[j]==expected&&right[j]==-expected);
  }
+ repeatTiming(11025,hz,asset,offset);
+ repeatTiming(13000,hz,asset,offset);
+ assert(!asset->reader->misses()&&!asset->reader->failed());
  assert([NSFileManager.defaultManager removeItemAtPath:path error:nil]);
  puts("PASS: stereo stream across page boundaries, trimmed offsets, silence and explicit transport wrap prefetch");
 }
@@ -243,7 +291,7 @@ static void verify(NSDictionary *fixture,NSString *directory){
 }
 int main(){@autoreleasepool{
  @try{
-  rate=44100;engine.project=[RelayProject new];scheduleTests();audioPlacementTests();streamedRegionTest();
+  rate=44100;engine.project=[RelayProject new];scheduleTests();pcmRepeatTiming();audioPlacementTests();streamedRegionTest();
   NSDictionary *env=NSProcessInfo.processInfo.environment;
   NSString *path=env[@"RELAY_REGIONS_FIXTURE"];
   if(path.length){
