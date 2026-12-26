@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Relay • Stretch listening test</title>
+<style>
+:root {color-scheme: light dark; --ink:CanvasText; --muted:color-mix(in srgb,CanvasText 65%,Canvas);
+ --line:color-mix(in srgb,CanvasText 18%,Canvas); --wash:color-mix(in srgb,CanvasText 6%,Canvas);
+ --cursor:light-dark(#c54b16,#ff935d)}
+body {margin:0; font:15px/1.5 system-ui,sans-serif}
+main {width:min(880px,92%);margin:7vh auto}
+header,section,footer,.group {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header,section,footer {justify-content:space-between}
+header,footer {padding:17px 0;color:var(--muted);font:13px ui-monospace,monospace}
+header {border-bottom:1px solid var(--line)}
+strong {letter-spacing:-1px;color:var(--ink);font:700 23px system-ui}
+h1 {margin:24px 0 17px;font-size:clamp(24px,5vw,38px);letter-spacing:-.045em;font-weight:580}
+button {background:var(--wash);border:0;border-radius:3px;padding:11px 15px;min-height:44px;
+ font:550 14px system-ui;cursor:pointer}
+button:hover {background:var(--line)}
+button[aria-pressed=true],#play {background:var(--ink);color:Canvas}
+label {cursor:pointer}
+canvas {display:block;width:100%;height:clamp(100px,21vw,162px);touch-action:none;cursor:crosshair}
+#scope {position:relative;margin-top:20px;background:var(--wash);overflow:hidden}
+#cursor {position:absolute;top:0;bottom:0;width:2px;background:var(--cursor);pointer-events:none}
+#selection {position:absolute;top:0;bottom:0;background:color-mix(in srgb,var(--cursor) 18%,transparent);pointer-events:none}
+#engines {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:16px 0}
+#engines button {font-size:clamp(13px,2.5vw,19px);padding:18px 2px}
+small {font:12px ui-monospace,monospace;display:block;margin-bottom:6px;opacity:.78}
+output,#tip {color:var(--muted);font-size:14px}
+#clock {font:13px ui-monospace,monospace}
+footer {border-top:1px solid var(--line);margin-top:22px;line-height:1.7}
+input[type=checkbox] {accent-color:var(--ink)}
+</style>
+<main>
+<header><strong>/// Relay</strong><span>STRETCH &nbsp; / &nbsp; LISTENING TEST</span></header>
+<h1 id="title">Ting drums</h1>
+<section>
+<div class="group" id="sources"><button>Drums</button><button>Chords</button><button>Vocal</button></div>
+<div class="group" id="tempos"><button>120 BPM</button><button>145 BPM</button></div>
+</section>
+<div id="scope"><canvas aria-label="Reference waveform. Click to seek or drag to loop."></canvas><div id="selection"></div><div id="cursor"></div></div>
+<footer style="margin:0;border:0"><span id="clock"></span><span>Click to seek · Drag to loop</span></footer>
+<section>
+<div class="group"><button id="play">▶ Play</button><button id="reset">Restart</button><button id="clear" hidden>Clear loop</button></div>
+<button id="original">Original</button>
+</section>
+<div id="engines"><button></button><button></button><button></button></div>
+<section><output id="status" aria-live="polite"></output><button id="blind">Blind test</button></section>
+<p id="tip"></p>
+<footer><span>48 kHz stereo · Matched at __TARGET__ LUFS</span><span>Space &nbsp; Play / Pause &nbsp; · &nbsp; 1 2 3 &nbsp; Switch</span></footer>
+</main>
+<script id="audio" type="application/json">__DATA__</script>
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const buttons = s => Array.from($(s).querySelectorAll('button'));
+const data = JSON.parse($('#audio').textContent);
+$('#audio').remove();
+const fixtures = [
+ ['drums','Drums',16,'Listen for extra hits after the kick and changes to the shuffle of the hats.'],
+ ['chords','Chords',8,'Compare the attack of each stab and the steadiness of the sustained harmonics.'],
+ ['vocal','Vocal',32,'Compare the consonants, sustained vowels and the edges of the reverb tail.']
+];
+const keys = ['relay','rubberband','signalsmith'];
+const names = ['Relay','Rubber Band R3','Signalsmith'];
+let fixture=0, tempo=120, selected=0, blind=false, reference=false, order=[0,1,2];
+let context, group=[], buffers=[], position=0, start=0, end=1, origin=0, initial=0;
+let drag=null;
+const canvas=$('canvas'), pen=canvas.getContext('2d');
+const playing=()=>group.length>0;
+const duration=()=>buffers[reference?3:0].duration;
+function current(){
+ if(!playing())return position;
+ const progress=initial-start+Math.max(0,context.currentTime-origin)/duration();
+ return start+progress%(end-start);
+}
+function pause(){
+ position=current();
+ const now=context.currentTime;
+ for(const {src,gain} of group){
+  gain.setTargetAtTime(0,now,.003);
+  src.stop(now+.022);
+ }
+ group=[];
+ $('#play').textContent='▶ Play';
+}
+function play(){
+ context.resume();
+ if(position<start||position>=end)position=start;
+ initial=position;
+ origin=context.currentTime+.012;
+ const seconds=duration();
+ for(const i of reference?[3]:[0,1,2]){
+  const src=context.createBufferSource(), bus=context.createGain();
+  src.buffer=buffers[i]; src.loop=true;
+  src.loopStart=start*seconds; src.loopEnd=end*seconds;
+  const gain=bus.gain;
+  gain.value=0;
+  gain.setTargetAtTime(reference||i===selected?1:0,origin,.002);
+  src.connect(bus).connect(context.destination);
+  src.start(origin,position*seconds);
+  group.push({src,gain,i});
+ }
+ $('#play').textContent='Ⅱ Pause';
+}
+function change(fn){
+ const running=playing();
+ if(running)pause();
+ fn(); labels();
+ if(running)play();
+}
+function select(i){
+ if(reference){change(()=>{selected=i;reference=false});return;}
+ selected=i;
+ for(const lane of group)lane.gain.setTargetAtTime(lane.i===i?1:0,context.currentTime,.003);
+ labels();
+}
+function decode(key){
+ const {pcm,db}=data[key], raw=atob(pcm);
+ const bytes=new Uint8Array(raw.length);
+ for(let j=0;j<bytes.length;j++)bytes[j]=raw.charCodeAt(j);
+ const samples=new Float32Array(bytes.buffer);
+ const buf=context.createBuffer(2,samples.length/2,48000), scale=10**(db/20);
+ for(let c=0;c<2;c++){
+  const plane=buf.getChannelData(c);
+  for(let j=0;j<plane.length;j++)plane[j]=samples[2*j+c]*scale;
+ }
+ return buf;
+}
+function shuffle(){
+ order=[0,1,2];
+ for(let i=2;i>0;i--){
+  const j=Math.floor(Math.random()*(i+1));
+  [order[i],order[j]]=[order[j],order[i]];
+ }
+ selected=order[0];
+}
+function load(){
+ const [id,title,beats,tip]=fixtures[fixture];
+ buffers=keys.map(k=>decode([id,tempo,k].join('-')));
+ buffers.push(decode(id+'-original'));
+ const bpm=Math.round(60*beats/buffers[3].duration*100)/100;
+ position=start=0;end=1;reference=false;
+ if(blind)shuffle();
+ $('#title').textContent=title+' · '+bpm+' → '+tempo+' BPM';
+ $('#tip').textContent=tip;
+ $('#original').textContent='Original · '+bpm;
+ draw();
+}
+function labels(){
+ const press=(b,v)=>b.setAttribute('aria-pressed',String(v));
+ buttons('#sources').forEach((b,i)=>press(b,i===fixture));
+ buttons('#tempos').forEach((b,i)=>press(b,[120,145][i]===tempo));
+ buttons('#engines').forEach((b,i)=>{
+  const name=blind?'Take '+('ABC'[i]):names[order[i]];
+  b.innerHTML='<small>'+(i+1)+'</small>'+name;
+  press(b,!reference&&order[i]===selected);
+ });
+ press($('#original'),reference);
+ $('#blind').textContent=blind?'Reveal engines':'Blind test';
+ $('#status').textContent=reference?'Original tempo':blind?'Blind · randomized order':
+    names[selected]+(selected===0?(fixture?' · Stretch':' · Beats'):'');
+ $('#clear').hidden=start===0&&end===1;
+ shade(start,end);
+}
+function shade(a,b){
+ const el=$('#selection');
+ el.style.left=a*100+'%';
+ el.style.width=(a===0&&b===1?0:b-a)*100+'%';
+}
+function draw(){
+ const dpr=window.devicePixelRatio||1;
+ const w=canvas.width=canvas.clientWidth*dpr,h=canvas.height=canvas.clientHeight*dpr;
+ const buf=buffers[3], samples=buf.getChannelData(0), stride=samples.length/w;
+ pen.fillStyle=getComputedStyle(document.body).color;
+ pen.globalAlpha=.75;
+ let peak=.001;
+ for(const x of samples)peak=Math.max(peak,Math.abs(x));
+ const k=h*.44/peak;
+ for(let i=0;i<w;i++){
+  let low=0,high=0;
+  for(let j=Math.floor(i*stride);j<Math.floor((i+1)*stride);j++){
+   low=Math.min(low,samples[j]);high=Math.max(high,samples[j]);
+  }
+  pen.fillRect(i,h/2-high*k,1,Math.max(1,(high-low)*k));
+ }
+}
+function tick(){
+ const t=current(), d=duration();
+ $('#cursor').style.left=t*100+'%';
+ $('#clock').textContent=(t*d).toFixed(2)+' / '+d.toFixed(2)+' s';
+ requestAnimationFrame(tick);
+}
+$('#play').onclick=()=>playing()?pause():play();
+$('#reset').onclick=()=>change(()=>position=start);
+$('#clear').onclick=()=>change(()=>{start=0;end=1});
+$('#original').onclick=()=>change(()=>reference=!reference);
+$('#blind').onclick=()=>change(()=>{
+ blind=!blind;reference=false;
+ if(blind)shuffle();
+});
+buttons('#engines').forEach((b,i)=>b.onclick=()=>select(order[i]));
+buttons('#sources').forEach((b,i)=>b.onclick=()=>change(()=>{fixture=i;load()}));
+buttons('#tempos').forEach((b,i)=>b.onclick=()=>change(()=>{tempo=[120,145][i];load()}));
+const point=e=>Math.min(1,Math.max(0,(e.clientX-canvas.getBoundingClientRect().left)/canvas.clientWidth));
+canvas.onpointerdown=e=>{drag=point(e);canvas.setPointerCapture(e.pointerId)};
+canvas.onpointermove=e=>{
+ if(drag===null)return;
+ const t=point(e);
+ shade(Math.min(t,drag),Math.max(t,drag));
+};
+canvas.onpointercancel=()=>{drag=null;shade(start,end)};
+canvas.onpointerup=e=>{
+ if(drag===null)return;
+ const t=point(e);
+ change(()=>{
+  if(Math.abs(t-drag)*duration()>.08){
+   start=Math.min(t,drag);end=Math.max(t,drag);position=start;
+  }else{
+   if(t<start||t>=end){start=0;end=1}
+   position=t;
+  }
+  drag=null;
+ });
+};
+document.onkeydown=e=>{
+ if(e.altKey||e.ctrlKey||e.metaKey||e.repeat)return;
+ if(e.code==='Space'){e.preventDefault();$('#play').click()}
+ if(['1','2','3'].includes(e.key))select(order[Number(e.key)-1]);
+};
+try{
+ context=new AudioContext({sampleRate:48000});
+ load();labels();tick();
+ new ResizeObserver(draw).observe(canvas);
+ matchMedia('(prefers-color-scheme:dark)').addEventListener('change',draw);
+}catch(err){$('#status').textContent='Could not load audio. '+err.message;throw err}
+</script>
+</html>
