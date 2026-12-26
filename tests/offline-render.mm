@@ -16,6 +16,14 @@ int main(){@autoreleasepool{
  @try{
   engine.project=[RelayProject new];
   engine.setBpm(137);
+  // A two-bar source can repeat into a partial final pass. A later disabled
+  // placement and spare capacity on the lane must not lengthen the song.
+  auto lane=@{@"enabled":@YES,@"bars":@64,@"placements":@[
+   @{@"enabled":@YES,@"startTick":@960,@"bars":@2,@"durationTicks":@8280},
+   @{@"enabled":@NO,@"startTick":@12000,@"bars":@2}]};
+  assert(midiEndTick(lane)==9240);
+  assert(midiEndTick(@{@"enabled":@NO,@"bars":@4,@"notes":@[@{}]})==0);
+  assert(songEnd().frame==0&&arrangementLength()==Timeline::span);
   SampleData sample;
   for(int i=0;i<173;i++){
    sample.pcm.push_back(i/256.f);
@@ -23,6 +31,7 @@ int main(){@autoreleasepool{
   }
   engine.addTrack(@"/unused.wav",@"sample",&sample);
   engine.setMix(0,@{@"loopEnabled":@YES,@"gain":@1});
+  assert(songEnd().frame==173);
   assert(engine.transport.seek(4567));
   NSString *all=[dir stringByAppendingPathComponent:@"all.wav"];
   NSString *part=[dir stringByAppendingPathComponent:@"part.wav"];
@@ -40,6 +49,10 @@ int main(){@autoreleasepool{
   assert(!engine.transport.running()&&engine.transport.position()==4567);
   assert(engine.voices[0]->position.load()==0);
   assert([fs contentsOfDirectoryAtPath:dir error:nil].count==2);
+  auto end=songEnd();
+  NSString *autoPath=[dir stringByAppendingPathComponent:@"song.wav"];
+  auto song=offlineRender(autoPath,0,end.tick,end.frame);
+  assert([song[@"frames"] unsignedIntValue]==173&&decodeSample(autoPath,rate).frames()==173);
   // Reimport a streamed source. Start far inside it so the renderer
   // needs disk pages beyond the startup cache, then verify every frame.
   NSString *longPath=[dir stringByAppendingPathComponent:@"long.wav"];
@@ -59,6 +72,7 @@ int main(){@autoreleasepool{
   engine.setMix(0,@{@"loopEnabled":@NO});
   engine.updateTrack(0,@{@"regions":@[region]});
   engine.voices[0]->regions=compileRegions(@[region],header,rate,173,@{longPath:source});
+  assert(songEnd().frame==full.frames()&&songEnd().tick==947);
   NSString *stream=[dir stringByAppendingPathComponent:@"stream.wav"];
   offlineRender(stream,0,947);
   auto rendered=decodeSample(stream,rate);

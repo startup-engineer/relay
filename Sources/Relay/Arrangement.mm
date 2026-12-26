@@ -648,20 +648,9 @@ static NSString *const monitorNames[]={@"Auto",@"In",@"Off"};
  return result;
 }
 @end
-// Repeating sources have no finite end. Fit one pass through the longest.
 static double arrangementLength(){
- BeatClock clock{rate,double(engine.transport.bpm())};
- double end=0;
- for(unsigned i=0;i<engine.voices.size();i++){
-  auto &track=*engine.voices[i];
-  if(!track.regions.spans.empty())end=std::max(end,clock.tick(track.regions.spans.back().end));
-  if(track.playing)end=std::max(end,clock.tick(track.length()));
-  for(NSDictionary *lane in engine.project.tracks[i][@"automation"])
-   end=std::max(end,[[lane[@"points"] lastObject][@"tick"] doubleValue]);
-  NSDictionary *clip=engine.project.tracks[i][@"clip"];
-  if(hasMidi(clip))end=std::max(end,[clip[@"bars"] doubleValue]*BeatClock::bar);
- }
- return end?std::max(double(BeatClock::ppq),ceil(end)):Timeline::span;
+ auto end=songEnd();
+ return end.tick?std::max(double(BeatClock::ppq),double(end.tick)):Timeline::span;
 }
 #include "LoopBrace.mm"
 @interface Ruler:Canvas {
@@ -670,7 +659,7 @@ static double arrangementLength(){
  double dragX,dragY,anchor,gestureZoom;
  Timeline dragStart;
  BOOL dragging,panned;
- uint64_t revision;
+ uint64_t revision,endTick;
 }
 @property(nonatomic) BOOL following;
 @property(nonatomic) double first;
@@ -769,7 +758,7 @@ static void bindSendColumns(){
 
 @implementation Ruler
 -(instancetype)initWithFrame:(NSRect)frame{
- if((self=[super initWithFrame:frame]))_duration=Timeline::span;
+ if((self=[super initWithFrame:frame])){_duration=Timeline::span;revision=UINT64_MAX;}
  return self;
 }
 -(void)setViewport:(Timeline)view{
@@ -878,6 +867,12 @@ static void bindSendColumns(){
  }
  brace.draw(view);
  drawRangeRuler(view);
+ if(endTick&&endTick>=_first&&endTick<=_first+_duration){
+  // Face inward so the cap stays visible at the right edge after Fit.
+  CGFloat x=sidebar+lane*view.fraction(endTick),y=NSHeight(self.bounds);
+  fill(NSMakeRect(x-1,y-8,1,8),graphite);
+  fill(NSMakeRect(x-6,y-2,5,2),graphite);
+ }
 }
 -(void)showTick:(double)now force:(BOOL)force{
  using namespace Layout;
@@ -890,7 +885,11 @@ static void bindSendColumns(){
   if(next!=_first){_first=next;self.needsDisplay=YES;force=YES;}
  }
  if(revision!=documentRevision||force){
-  revision=documentRevision;
+  if(revision!=documentRevision){
+   revision=documentRevision;
+   auto next=songEnd().tick;
+   if(next!=endTick){endTick=next;self.needsDisplay=YES;}
+  }
   bool solo=anySolo(engine.voices);
   NSRect visible=scroll.documentVisibleRect;
   for(TrackStrip *strip in scroll.rows){

@@ -137,6 +137,7 @@ with tempfile.TemporaryDirectory() as tmp:
         (["ui", "reveal", "Two Step", "--align", "top"], {"action": "reveal", "track": "Two Step", "align": "top"}),
         (["ui", "zoom", "--bars", "5:9"], {"action": "zoom", "tick": 15360, "span": 15360}),
         (["seek", "15360"], {"tick": 15360}),
+        (["render", "mix.wav", "0001"], {**rev, "path": str(home / "mix.wav")}),
         (["render", "mix.wav", "0", "3840", "0001"],
          {**rev, "path": str(home / "mix.wav"), "startTick": 0, "endTick": 3840}),
         (["commands"], {}), (["resources"], {}), (["project"], {}), (["track", "abc"], {"track": "abc"}),

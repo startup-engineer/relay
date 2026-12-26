@@ -126,7 +126,7 @@ static float write(Engine &mix,AudioFileID file,uint64_t begin,uint64_t end){
 }
 }
 
-static NSDictionary *offlineRender(NSString *path,int64_t startTick,int64_t endTick){
+static NSDictionary *offlineRender(NSString *path,int64_t startTick,int64_t endTick,uint64_t exactEndFrame=0){
  require(!output&&!engine.transport.running()&&!engine.capture&&!engine.audioPass,@"Render requires an idle headless session");
  require(path.isAbsolutePath&&[path.pathExtension.lowercaseString isEqual:@"wav"]&&
          [path rangeOfString:@"\0"].location==NSNotFound,@"Expected an absolute WAV path");
@@ -134,7 +134,9 @@ static NSDictionary *offlineRender(NSString *path,int64_t startTick,int64_t endT
  BeatClock clock{rate,double(engine.project.bpm)};
  require(startTick>=0&&startTick<endTick&&endTick<=clock.bpm*BeatClock::ppq*MediaLimits::arrangementSeconds/60,
          @"Render range must be inside the first hour");
- auto begin=clock.frame(startTick),end=clock.frame(endTick);
+ // The full song may end between ticks, especially on a trimmed audio clip.
+ auto begin=clock.frame(startTick),end=exactEndFrame?:clock.frame(endTick);
+ require(end>begin&&clock.lower(end)==uint64_t(endTick),@"Inconsistent render end");
  require((end-begin)*8<UINT32_MAX-4096,@"Render exceeds WAV capacity");
  auto mix=Offline::stage();
  // A previous panic must not suppress notes at the first sample.

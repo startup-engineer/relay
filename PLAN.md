@@ -4,6 +4,8 @@
 
 ## Production checkpoint
 
+Keep three responsibilities separate. The arrangement owns finite placements. A clip maps its local time to its source. The transport can wrap playback and recording over an independent range. Derive song end from the compiled audio edges, enabled source passes, MIDI placements and automation endpoints. Never infer it from a viewport, loop or mute state. Use the exact frame for full export and the enclosing tick for display. See [control reference](CONTROL.md).
+
 Relay includes the [device chain](docs/device-chains.md) and all four [automation phases](docs/automation.md). Rust is the sole engine. AppKit, Core Audio, Core MIDI and AUv2 integration remain in the macOS host. Keep producer and agent workflows on the same project, revision and undo path.
 
 Switchback verification covered six lanes across two tracks, seek, playback, save and reopen. Gain, pan and send ran at sample resolution. ValhallaVintageVerb accepted scheduled ramps. AULowpass and Decapitator updated per block. Master output was nonzero with no reported render errors or overruns. This check did not evaluate sound quality or physical MIDI input.

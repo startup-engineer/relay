@@ -52,7 +52,7 @@ static void applyMix(unsigned i,NSDictionary *values,HistoryEdit edit){
   [scroll.rows[index] animateMix:Timing{}];
  },nil,laneBytes(before[@"values"][@"automation"]));
  // Replaying a source toggle must never start or rewind the transport.
- if(!edit.entry&&[values[@"loopEnabled"] boolValue])requestTransport(RelayKey::Play,PlayFrom::Cursor);
+ if(!headless&&!edit.entry&&[values[@"loopEnabled"] boolValue])requestTransport(RelayKey::Play,PlayFrom::Cursor);
 }
 static bool commitSampler(unsigned i,NSDictionary *values,HistoryEdit edit){
  auto before=inverseFields(i,values);
