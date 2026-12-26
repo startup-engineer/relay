@@ -18,6 +18,50 @@ Run from the checkout root. The offline engine tests create no audio device or M
 | `make build/sample-file-test` then `build/sample-file-test "/path/to/file.wav"` | Local stereo slice recall, boundary samples and silence |
 | `make undefined-check`, `make address-check`, `make thread-check` | Optional sanitizer runs. Check that instrumentation actually starts. |
 
+## Offline stretch comparisons
+
+This optional macOS bench compares identical 48 kHz stereo sources and target
+durations. It never opens a session. Keep binaries and audio local. The app
+does not link to the reference engines. Use the following dependencies for
+the reference run, with `pkg-config` resolving Rubber Band 4.0.0 and
+libsndfile 1.2.2. Point the environment variables at existing local checkouts.
+
+- [Signalsmith Stretch 1.3.2](https://github.com/Signalsmith-Audio/signalsmith-stretch/tree/88061fd4eda56a2353c5d65c74aa3f4ccf76f9da)
+- [Signalsmith Linear 0.6.6](https://github.com/Signalsmith-Audio/linear/tree/7bb1c8f36794d6980080ce817c91f8da8fe56a66)
+
+Supply three complete loops without lead-in or reverb tails outside the bar
+boundaries. The reference inputs are 16 beats of drums at 134 BPM, 8 beats
+of chords at 130 BPM and 32 beats of vocal at 134 BPM. The bench fits those
+beat counts at 120 and 145 BPM regardless of filenames. Use a fresh directory.
+
+```sh
+mkdir -p .local
+export SIGNALSMITH_STRETCH=/path/to/signalsmith-stretch
+export SIGNALSMITH_LINEAR=/path/to/linear
+tests/stretch-compare.sh .local/stretch-test drums.wav chords.wav vocal.wav
+```
+
+- Relay uses the shipping `Warp::prepare` worker with two endpoints, Beats
+  on drums and Stretch on the other inputs. The vocal crosses the worker's
+  eight-second window threshold. Rubber Band uses R3 offline, both passes,
+  linked channels and no internal threading. Signalsmith uses `presetDefault`,
+  seed 42, portable FFT and latency-compensated `exact`.
+- `timing.csv` measures preparation from file decode through output waveform
+  generation including any necessary buffer conversions. One warm-up produces
+  the listening files. Six subsequent runs rotate execution order and report
+  minimum, median, maximum and output seconds per wall second at the median.
+  File export and analysis are outside the timed interval. Measure render
+  callback load separately.
+- `quality.csv` reports unnormalized stereo peak and RMS, a 440 Hz crossing
+  estimate over the middle half of a sustained tone, and the mean absolute
+  timing error of 16 isolated impulses. The energy column measures the share
+  within ±2 ms of the detected peaks. These probes catch pitch shifts and
+  attack smearing. Listen to music for phasing, consonants and groove.
+- Output WAVs are floating point. Peaks can exceed 0 dBFS. Match loudness and
+  allow headroom **before** playback or conversion to integer formats. Use
+  the same start time to switch between engines, with no peak limiting or
+  per-engine processing. The two probe WAVs are test inputs, not audition clips.
+
 ## Before changing the renderer
 
 Build the benchmark once on the original revision. Preserve that executable throughout the change.
