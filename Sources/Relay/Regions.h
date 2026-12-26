@@ -107,7 +107,13 @@ struct RegionSchedule {
   unsigned start,end,source,count;
   const SampleData *asset;
   const StreamReader *reader=nullptr;
-  unsigned period=0,phase=0;
+  // A split preserves the project-frame grid of source restarts. Its origin
+  // may be negative when a trimmed clip starts at zero with nonzero phase.
+  unsigned period=0;
+  int origin=0;
+  unsigned projectRate=0;
+  double deviceRate=0;
+  double devicePeriod()const{return period*deviceRate/projectRate;}
 
   // Shared by playback, streaming and waveform drawing. Work is bounded by
   // the requested interval even for an hour-long placement or a late seek.
@@ -117,7 +123,30 @@ struct RegionSchedule {
     if(at<count)consume(begin,source+at,std::min(stop-begin,count-at));
     return;
    }
-   unsigned pos=(phase+at)%period;
+   if(projectRate!=deviceRate){
+    // Seek in project time, then round each absolute boundary once. Using
+    // the low edge of the device frame finds this pass or its predecessor.
+    double project=(begin-.5)*projectRate/deviceRate;
+    int64_t pass=origin+int64_t(std::max(0.,(project-origin)/period))*period;
+    auto edge=[&]{return std::llround(pass*deviceRate/projectRate);};
+    auto first=edge();
+    while(begin<stop){
+     pass+=period;
+     auto next=edge();
+     if(next>begin){
+      unsigned pos=begin-first,n=std::min<int64_t>(stop,next)-begin;
+      unsigned available=pos<count?std::min(n,count-pos):0;
+      if(available)consume(begin,source+pos,available);
+      // A rounded pass or a short decode can leave a fractional tail.
+      // Hold the final sample without reading beyond the source window.
+      for(unsigned i=available;i<n;++i)consume(begin+i,source+count-1,1);
+      begin+=n;
+     }
+     first=next;
+    }
+    return;
+   }
+   unsigned pos=(begin-origin)%period;
    while(begin<stop){
     unsigned n=std::min(stop-begin,period-pos);
     if(pos<count)consume(begin,source+pos,std::min(n,count-pos));
@@ -230,12 +259,12 @@ static RegionSchedule compileRegions(NSArray *rows,NSDictionary *header,double d
   require(repeat?integerIn(r[@"repeatFrames"],1,limit):!r[@"phaseFrames"],@"Invalid source repeat");
   unsigned width=repeat?[r[@"repeatFrames"] unsignedIntValue]:b-a;
   require(!r[@"phaseFrames"]||integerIn(r[@"phaseFrames"],0,width-1),@"Invalid source phase");
-  unsigned period=repeat?convert(width):0;
-  require(!repeat||period>0,@"Repeat is shorter than one device frame");
-  unsigned phase=repeat?convert([r[@"phaseFrames"] unsignedIntValue])%period:0;
+  require(!repeat||convert(width)>0,@"Repeat is shorter than one device frame");
+  unsigned window=repeat?std::max(1u,convert(offset+width)-source):end-start;
+  int origin=int(a)-[r[@"phaseFrames"] intValue];
   require(source<frames&&convert(offset+width)<=frames+(deviceRate!=hz),@"Region exceeds source audio");
   auto *reader=asset?asset->reader.get():nullptr;
-  plan.spans.push_back({start,end,source,std::min(repeat?period:end-start,frames-source),sample,reader,period,phase});
+  plan.spans.push_back({start,end,source,std::min(window,frames-source),sample,reader,repeat?width:0,origin,hz,deviceRate});
   previous=b;
  }
  if(used.count)plan.sources=[used copy];

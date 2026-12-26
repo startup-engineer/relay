@@ -70,6 +70,25 @@ void resample(unsigned n){
     pass.cancel();
 }
 
+// Deliberately short repeats exercise both the direct and converted clocks.
+void repeats(){
+    rate=48000;
+    for(unsigned i=0;i<32;i++){
+        auto track=std::make_unique<Track>(engine.nextID++);
+        track->sampler=std::make_unique<Sampler>();
+        track->audioLane=true;
+        track->sample.pcm.resize(512,.001f);
+        engine.voices.append(std::move(track));
+    }
+    auto row=@{@"id":@"loop",@"sourceOffsetFrames":@0,@"startFrame":@0,
+               @"repeatFrames":@17,@"lengthFrames":@1000000};
+    for(unsigned hz:{48000u,44100u}){
+        for(unsigned i=0;i<32;i++)
+            engine.voices[i]->regions=compileRegions(@[row],linearArrangement(hz),rate,256);
+        for(unsigned n:{64u,128u,256u})measure(hz==rate?"repeat32":"converted32",n);
+    }
+}
+
 // Exercise independent reader caches on the same backing file. This
 // measures callback cost and refill scheduling, not cold SSD throughput.
 void streaming(){
@@ -219,6 +238,7 @@ int main(int argc,char **argv){@autoreleasepool{
     ring.configure(48000*30);
     puts("workload,frames,median_us,p99_us,max_us,budget_us,misses");
     if(argc==1)samples(false);
+    else if(argc==2&&!strcmp(argv[1],"--repeats"))repeats();
     else if(argc==2&&!strcmp(argv[1],"--resources"))resourceQueries();
     else if(argc==2&&!strcmp(argv[1],"--streaming"))streaming();
     else if(argc==2&&!strcmp(argv[1],"--audio-recording"))samples(false,true);

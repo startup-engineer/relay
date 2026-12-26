@@ -131,7 +131,7 @@ static void paintLane(const SampleData &sample,const SliceMap &slices,bool sampl
      if(!span.period)trace(a,{span.source,span.count},audioBox,1,foreground,span.asset);
      else{
       double pixel=fpt*page.duration/(w*scale);
-      if(span.period<pixel)fill(NSMakeRect(left,NSMidY(audioBox),right-left,1),foreground);
+      if(span.devicePeriod()<pixel)fill(NSMakeRect(left,NSMidY(audioBox),right-left,1),foreground);
       else{
        unsigned from=std::max(double(span.start),floor(first*fpt));
        unsigned to=std::min(double(span.end),ceil((first+page.duration)*fpt));
